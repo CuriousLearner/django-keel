@@ -74,6 +74,7 @@ THIRD_PARTY_APPS = [
 {% if use_2fa -%}
     "django_otp",
     "django_otp.plugins.otp_totp",
+    "django_otp.plugins.otp_static",
 {% endif -%}
 {% if background_tasks in ['celery', 'both'] -%}
     "django_celery_beat",
