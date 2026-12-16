@@ -169,6 +169,15 @@ Description: {{ project_description }}"
    ```
 {% endif -%}
 
+**Upgrading from PostgreSQL 16:** the `db` service runs PostgreSQL 18, which can't open a volume created by PostgreSQL 16, so `db` exits with an error. If your local data is disposable, drop the volumes with `docker compose down -v`. To keep it, dump the database while `db` still runs PostgreSQL 16, then restore it after switching:
+
+```bash
+docker compose exec -T db pg_dump -U {{ project_slug }}_user {{ project_slug }}_db > backup.sql
+# after switching to PostgreSQL 18:
+docker compose down -v && docker compose up -d --wait db
+docker compose exec -T db psql -U {{ project_slug }}_user -d {{ project_slug }}_db < backup.sql
+```
+
 ### Using Justfile (Recommended)
 
 We provide a `Justfile` for common tasks:

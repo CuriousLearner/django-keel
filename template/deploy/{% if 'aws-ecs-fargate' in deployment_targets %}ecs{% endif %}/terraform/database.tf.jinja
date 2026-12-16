@@ -60,7 +60,7 @@ resource "aws_db_instance" "postgres" {
 
   identifier     = "${local.name_prefix}-postgres"
   engine         = "postgres"
-  engine_version = "15.4"
+  engine_version = "18"
 
   instance_class    = var.db_instance_class
   allocated_storage = var.db_allocated_storage
@@ -104,7 +104,7 @@ resource "aws_rds_cluster" "aurora" {
   cluster_identifier = "${local.name_prefix}-aurora"
   engine             = "aurora-postgresql"
   engine_mode        = "provisioned"
-  engine_version     = "15.3"
+  engine_version     = "18.6"
 
   database_name   = local.db_name
   master_username = local.db_username

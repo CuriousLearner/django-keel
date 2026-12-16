@@ -272,11 +272,11 @@ images:
 
 #### Option A: Simple PostgreSQL (Development/Testing)
 
-Uses the included `postgresql-simple.yaml` (default in kustomization).
+Uses the included `postgresql-simple.yaml`, a single-replica StatefulSet. `kustomization.yaml` lists `postgresql-cluster.yaml` by default, so replace that entry with `postgresql-simple.yaml`.
 
 #### Option B: CloudNativePG Operator (Production)
 
-For production, use the CloudNativePG operator for managed PostgreSQL:
+`kustomization.yaml` uses `postgresql-cluster.yaml` by default, which needs the CloudNativePG operator installed first:
 
 ```bash
 # Install CloudNativePG operator
@@ -285,20 +285,6 @@ kubectl apply -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg
 # Wait for operator
 kubectl wait --for=condition=Available --timeout=300s \
   deployment/cnpg-controller-manager -n cnpg-system
-
-# Update kustomization.yaml to use postgresql-cluster.yaml instead of postgresql-simple.yaml
-```
-
-Edit `kustomization.yaml`:
-```yaml
-resources:
-  - postgresql-cluster.yaml  # Use this instead of postgresql-simple.yaml
-  - redis.yaml
-  - deployment.yaml
-  - celery-worker.yaml
-  - service.yaml
-  - configmap.yaml
-  - secret.yaml
 ```
 
 ### Step 6: Deploy Using Overlays

@@ -445,6 +445,15 @@ def test_compose_env_file_is_optional(generate):
     assert web_env_file == [{"path": ".env", "required": False}]
 
 
+def test_compose_db_volume_uses_postgres_18_layout(generate):
+    """postgres:18+ images keep PGDATA under /var/lib/postgresql/<major>/docker
+    and refuse to start while /var/lib/postgresql/data is a mount, so the data
+    volume must be mounted at /var/lib/postgresql."""
+    project = generate()
+    compose = yaml.safe_load((project / "docker-compose.yml").read_text())
+    assert compose["services"]["db"]["volumes"] == ["postgres_data:/var/lib/postgresql"]
+
+
 def test_devcontainer_installs_dev_extras(generate):
     """The uv post-create step must install the dev extra (ruff, pytest, mypy),
     matching the repo's `uv sync --all-extras` convention; plain `uv sync` skips
