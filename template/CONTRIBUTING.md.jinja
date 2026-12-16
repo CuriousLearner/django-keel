@@ -26,18 +26,18 @@ Thank you for your interest in contributing! This document provides guidelines a
 2. Install dependencies
    ```bash
    {% if dependency_manager == 'uv' -%}
-   uv sync
+   uv sync --all-extras
    {% else -%}
    poetry install
    {% endif %}
    ```
 
-3. Set up pre-commit hooks
+3. Set up Git hooks with prek
    ```bash
    {% if dependency_manager == 'uv' -%}
-   uv run pre-commit install
+   uv run prek install
    {% else -%}
-   poetry run pre-commit install
+   poetry run prek install
    {% endif %}
    ```
 

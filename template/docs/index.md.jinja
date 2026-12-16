@@ -88,7 +88,7 @@ Welcome to the {{ project_name }} documentation!
 - **Code Quality**: Ruff for linting and formatting
 - **Type Checking**: ty for static type analysis
 - **Testing**: pytest with coverage reporting
-- **Pre-commit Hooks**: Automated code quality checks
+- **Git Hooks**: Automated code quality checks with prek
 {% if ci_provider != 'none' -%}
 - **CI/CD**: {% if ci_provider == 'github-actions' %}GitHub Actions{% elif ci_provider == 'gitlab-ci' %}GitLab CI{% else %}GitHub Actions + GitLab CI{% endif %}
 {% endif -%}

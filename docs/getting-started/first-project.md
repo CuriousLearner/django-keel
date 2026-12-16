@@ -104,7 +104,7 @@ my-awesome-project/
 ├── Justfile                   # Task runner
 ├── pyproject.toml            # Python dependencies
 ├── pytest.ini                # Pytest configuration
-├── .pre-commit-config.yaml   # Pre-commit hooks
+├── .pre-commit-config.yaml   # Git hooks (run by prek)
 ├── .env.example              # Environment variables template
 ├── README.md                 # Project README
 ├── CONTRIBUTING.md           # Contributing guide

@@ -39,7 +39,7 @@ Django Keel asks you what type of project you're building and configures everyth
 - **🧪 pytest** - Comprehensive test suite with coverage reporting
 - **✨ ruff** - Lightning-fast linting and formatting
 - **🔍 ty** - Type safety with django-stubs
-- **🪝 pre-commit** - Automated quality checks
+- **🪝 prek** - Git hooks for automated quality checks
 - **📦 Just** - Task runner recipes for everyday workflows
 - **🐳 Docker** - Complete local development environment
 
@@ -231,7 +231,7 @@ Visit:
 - **ruff** - 10-100x faster linting (13+ rule categories)
 - **ty + django-stubs** - Type checking
 - **pytest** - Coverage reporting via Codecov
-- **pre-commit** - Automated quality checks
+- **prek** - Git hooks for automated quality checks
 - **Just** - Task runner recipes for everyday workflows
 - **Docker Compose** - Complete dev environment
 - **MkDocs Material** - Beautiful documentation

@@ -20,8 +20,8 @@ cd django-keel
 # Install development dependencies
 pip install -e ".[dev]"
 
-# Install pre-commit hooks (automatically included in dev dependencies)
-pre-commit install
+# Install the Git hooks (prek is included in the dev dependencies)
+prek install
 ```
 
 ## Code Quality Standards
