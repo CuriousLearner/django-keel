@@ -169,10 +169,22 @@ def test_poetry_justfile_uses_poetry_run(generate):
 
 
 def test_uv_ci_installs_dev_extras(generate):
-    """CI needs --all-extras so ruff/mypy/pytest from the dev extra are installed."""
+    """CI needs --all-extras so ruff/ty/pytest from the dev extra are installed."""
     project = generate(dependency_manager="uv", ci_provider="github-actions")
     content = (project / ".github/workflows/ci.yml").read_text()
     assert "uv sync --all-extras" in content
+
+
+@pytest.mark.parametrize(
+    ("dependency_manager", "entry"),
+    [("uv", "uv run --extra dev ty check"), ("poetry", "poetry run ty check")],
+)
+def test_precommit_runs_ty_in_project_env(generate, dependency_manager, entry):
+    """ty resolves Django and the stubs from the project environment, not an isolated hook env."""
+    project = generate(dependency_manager=dependency_manager)
+    config = yaml.safe_load((project / ".pre-commit-config.yaml").read_text())
+    hooks = {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+    assert hooks["ty"]["entry"] == entry
 
 
 @pytest.mark.parametrize("dep_manager", ["uv", "poetry"])
@@ -484,7 +496,7 @@ def test_compose_db_volume_uses_postgres_18_layout(generate):
 
 
 def test_devcontainer_installs_dev_extras(generate):
-    """The uv post-create step must install the dev extra (ruff, pytest, mypy),
+    """The uv post-create step must install the dev extra (ruff, pytest, ty),
     matching the repo's `uv sync --all-extras` convention; plain `uv sync` skips
     optional-dependencies and leaves the devcontainer without dev tooling."""
     project = generate(dependency_manager="uv")

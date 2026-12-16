@@ -1,6 +1,11 @@
 """Billing models."""
+from typing import TYPE_CHECKING
+
 from django.conf import settings
 from django.db import models
+
+if TYPE_CHECKING:
+    from django_stubs_ext.db.models.manager import RelatedManager
 
 
 class StripeCustomer(models.Model):
@@ -14,6 +19,9 @@ class StripeCustomer(models.Model):
     stripe_customer_id = models.CharField(max_length=255, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    # Reverse accessors are invisible to ty (no Django plugin), so declare them.
+    subscriptions: "RelatedManager[Subscription]"
 
     class Meta:
         verbose_name = "Stripe Customer"

@@ -8,7 +8,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 {% else -%}
 from django.dispatch import receiver
-from djstripe import webhooks
+from djstripe.signals import WEBHOOK_SIGNALS
 from djstripe.models import Event, Subscription, Customer
 {% if use_teams -%}
 from apps.teams.models import Team
@@ -136,7 +136,7 @@ def handle_invoice_payment_failed(invoice):
 {% else -%}
 # Advanced mode using dj-stripe webhooks
 
-@receiver(webhooks.WEBHOOK_SIGNALS["customer.subscription.created"])
+@receiver(WEBHOOK_SIGNALS["customer.subscription.created"])
 def handle_subscription_created(sender, event, **kwargs):
     """Handle subscription.created event."""
     subscription = event.data["object"]
@@ -155,7 +155,7 @@ def handle_subscription_created(sender, event, **kwargs):
         logger.error(f"Subscription not found in database: {subscription['id']}")
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["customer.subscription.updated"])
+@receiver(WEBHOOK_SIGNALS["customer.subscription.updated"])
 def handle_subscription_updated(sender, event, **kwargs):
     """Handle subscription.updated event."""
     subscription = event.data["object"]
@@ -183,7 +183,7 @@ def handle_subscription_updated(sender, event, **kwargs):
         logger.error(f"Subscription not found: {subscription['id']}")
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["customer.subscription.deleted"])
+@receiver(WEBHOOK_SIGNALS["customer.subscription.deleted"])
 def handle_subscription_deleted(sender, event, **kwargs):
     """Handle subscription.deleted event."""
     subscription = event.data["object"]
@@ -204,7 +204,7 @@ def handle_subscription_deleted(sender, event, **kwargs):
 {% endif %}
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["invoice.payment_succeeded"])
+@receiver(WEBHOOK_SIGNALS["invoice.payment_succeeded"])
 def handle_invoice_payment_succeeded(sender, event, **kwargs):
     """Handle invoice.payment_succeeded event."""
     invoice = event.data["object"]
@@ -215,7 +215,7 @@ def handle_invoice_payment_succeeded(sender, event, **kwargs):
     # Reset usage counters
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["invoice.payment_failed"])
+@receiver(WEBHOOK_SIGNALS["invoice.payment_failed"])
 def handle_invoice_payment_failed(sender, event, **kwargs):
     """Handle invoice.payment_failed event."""
     invoice = event.data["object"]
@@ -225,7 +225,7 @@ def handle_invoice_payment_failed(sender, event, **kwargs):
     # Potentially suspend access
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["payment_intent.succeeded"])
+@receiver(WEBHOOK_SIGNALS["payment_intent.succeeded"])
 def handle_payment_intent_succeeded(sender, event, **kwargs):
     """Handle payment_intent.succeeded event for one-off payments."""
     payment_intent = event.data["object"]
@@ -246,7 +246,7 @@ def handle_payment_intent_succeeded(sender, event, **kwargs):
         logger.error(f"Payment intent not found: {payment_intent['id']}")
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["checkout.session.completed"])
+@receiver(WEBHOOK_SIGNALS["checkout.session.completed"])
 def handle_checkout_session_completed(sender, event, **kwargs):
     """Handle checkout.session.completed event."""
     session = event.data["object"]

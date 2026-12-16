@@ -78,7 +78,7 @@ uv run pytest
 
 # Check code quality
 uv run ruff check .
-uv run mypy .
+uv run ty check
 
 # Start development server
 uv run python manage.py runserver
@@ -213,7 +213,7 @@ uv run ruff check .
 uv run ruff format --check .
 
 # Type checking
-uv run mypy .
+uv run ty check
 
 # Tests
 uv run pytest -v
@@ -228,7 +228,7 @@ uv run pytest --cov --cov-report=term
 # Simulate CI pipeline
 docker compose up -d
 uv run ruff check .
-uv run mypy .
+uv run ty check
 uv run pytest --cov
 docker build -t test:latest .
 

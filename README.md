@@ -66,7 +66,7 @@ Before diving in, here's what's **included by default**, **optional**, or **plan
 | **Split Settings (dev/test/prod)**     | ✅ Included | 12-Factor App ready                      |
 | **Docker + Compose**                   | ✅ Included | Local development                        |
 | **pytest + coverage**                  | ✅ Included | Coverage reported to Codecov in CI       |
-| **ruff + mypy**                        | ✅ Included | Code quality enforced                    |
+| **ruff + ty**                          | ✅ Included | Code quality enforced                    |
 | **Health/readiness endpoints**         | ✅ Included | `/health/` and `/ready/`                 |
 
 ### API & Frontend
@@ -300,7 +300,7 @@ On every commit, the template repo's CI runs:
 - ✅ Template test suite (pytest) on Python 3.12/3.13/3.14
 - ✅ Project generation for all project types (saas, api, web-app, internal-tool) with structure checks and a scan for unrendered Jinja syntax
 - ✅ Project generation for every Python + Django version combination with version pin checks
-- ✅ Code quality on the template repo (ruff, mypy)
+- ✅ Code quality on the template repo (ruff, ty)
 - ✅ YAML validation (yamllint) and secret scanning (TruffleHog)
 - ✅ Documentation build with link checking
 
@@ -421,7 +421,7 @@ The repo CI does not build Docker images or run the generated project's test sui
   - Curated rule set (pycodestyle, pyflakes, isort, bugbear, pyupgrade, flake8-django, and more)
   - 100-character line length
   - Modern Python 3.12+ type hints
-- **mypy + django-stubs** for type checking
+- **ty + django-stubs** for type checking
 - **pytest** with coverage reporting (uploaded to Codecov in CI)
 - **pre-commit** hooks for automated quality checks
 - **Just** task runner with essential commands:

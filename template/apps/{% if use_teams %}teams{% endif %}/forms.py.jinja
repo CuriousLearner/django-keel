@@ -22,7 +22,7 @@ class TeamCreateForm(forms.ModelForm):
         """Auto-generate slug if not provided."""
         slug = self.cleaned_data.get("slug")
         if not slug:
-            slug = slugify(self.cleaned_data.get("name"))
+            slug = slugify(self.cleaned_data.get("name", ""))
         return slug
 
 

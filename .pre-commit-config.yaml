@@ -6,13 +6,14 @@ repos:
         args: [--fix]
       - id: ruff-format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+  - repo: local
     hooks:
-      - id: mypy
-        additional_dependencies:
-          - types-PyYAML
-        args: [--ignore-missing-imports]
+      - id: ty
+        name: ty
+        entry: ty check
+        language: system
+        pass_filenames: false
+        files: (\.pyi?|^pyproject\.toml)$
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

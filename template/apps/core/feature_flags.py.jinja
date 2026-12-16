@@ -4,8 +4,9 @@ from functools import wraps
 from typing import Any
 from django.shortcuts import redirect
 from django.contrib import messages
-from django.http import JsonResponse, Http404
+from django.http import HttpRequest, JsonResponse, Http404
 from django.utils.translation import gettext_lazy as _
+from django.views.generic import View
 from waffle import flag_is_active, switch_is_active, sample_is_active
 from waffle.decorators import waffle_flag, waffle_switch
 
@@ -30,12 +31,10 @@ def is_feature_enabled(feature_name, request=None, user=None):
         return flag_is_active(request, feature_name)
 
     if user:
-        # Create a minimal request-like object for waffle
-        class MinimalRequest:
-            def __init__(self, user):
-                self.user = user
-
-        return flag_is_active(MinimalRequest(user), feature_name)
+        # waffle checks flags against a request, so build a bare one for this user
+        request = HttpRequest()
+        request.user = user
+        return flag_is_active(request, feature_name)
 
     # No user context, check if it's a switch
     return switch_is_active(feature_name)
@@ -173,7 +172,7 @@ def feature_sample(
 
 # Class-based view mixins
 
-class FeatureFlagMixin:
+class FeatureFlagMixin(View):
     """
     Mixin to gate class-based views behind feature flags.
 
@@ -198,7 +197,7 @@ class FeatureFlagMixin:
         return super().dispatch(request, *args, **kwargs)
 
 
-class FeatureSwitchMixin:
+class FeatureSwitchMixin(View):
     """
     Mixin to gate class-based views behind switches.
 
@@ -222,7 +221,7 @@ class FeatureSwitchMixin:
         return super().dispatch(request, *args, **kwargs)
 
 
-class FeatureSampleMixin:
+class FeatureSampleMixin(View):
     """
     Mixin for A/B testing with samples.
 

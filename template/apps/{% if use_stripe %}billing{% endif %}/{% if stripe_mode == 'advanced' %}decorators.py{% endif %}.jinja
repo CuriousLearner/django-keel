@@ -2,9 +2,11 @@
 from functools import wraps
 
 from django.contrib import messages
+from django.contrib.auth.mixins import AccessMixin
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.utils.translation import gettext_lazy as _
+from django.views.generic import View
 
 from .utils import (
     has_active_subscription,
@@ -244,7 +246,7 @@ def usage_limit_check(
 
 # Class-based view mixins
 
-class SubscriptionRequiredMixin:
+class SubscriptionRequiredMixin(AccessMixin, View):
     """Mixin to require subscription for class-based views."""
 
     subscription_redirect_url = "/billing/subscribe/"
@@ -261,7 +263,7 @@ class SubscriptionRequiredMixin:
         return super().dispatch(request, *args, **kwargs)
 
 
-class FeatureRequiredMixin:
+class FeatureRequiredMixin(AccessMixin, View):
     """Mixin to require specific feature for class-based views."""
 
     required_feature = None
@@ -282,7 +284,7 @@ class FeatureRequiredMixin:
         return super().dispatch(request, *args, **kwargs)
 
 
-class PlanRequiredMixin:
+class PlanRequiredMixin(AccessMixin, View):
     """Mixin to require specific plan for class-based views."""
 
     required_plans: list[str] = []

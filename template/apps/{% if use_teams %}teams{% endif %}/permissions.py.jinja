@@ -2,11 +2,12 @@
 from django.contrib.auth.mixins import AccessMixin
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
+from django.views.generic import View
 
 from apps.teams.models import Team, TeamMember
 
 
-class TeamPermissionMixin(AccessMixin):
+class TeamPermissionMixin(AccessMixin, View):
     """Mixin to check team permissions."""
 
     def get_team(self):

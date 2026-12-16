@@ -62,6 +62,7 @@ class TeamCreateView(LoginRequiredMixin, CreateView):
 
     def get_success_url(self):
         """Redirect to team detail."""
+        assert self.object is not None  # set by form_valid() before this runs
         return reverse("teams:detail", kwargs={"team_slug": self.object.slug})
 
 
@@ -129,7 +130,7 @@ class TeamDeleteView(TeamOwnerRequiredMixin, DeleteView):
         self.object.is_active = False
         self.object.save()
         messages.success(request, _("Team deleted successfully!"))
-        return redirect(self.success_url)
+        return redirect(self.get_success_url())
 
 
 class TeamInvitationCreateView(TeamAdminRequiredMixin, CreateView):
@@ -152,7 +153,7 @@ class TeamInvitationCreateView(TeamAdminRequiredMixin, CreateView):
         response = super().form_valid(form)
 
         # Send invitation email
-        self.object.send_invitation_email()
+        form.instance.send_invitation_email()
 
         messages.success(
             self.request,

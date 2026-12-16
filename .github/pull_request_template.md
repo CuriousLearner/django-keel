@@ -110,7 +110,7 @@ Related to #
 
 ## Checklist
 <!-- Final pre-merge checklist -->
-- [ ] Code follows the project's style guidelines (ruff, mypy)
+- [ ] Code follows the project's style guidelines (ruff, ty)
 - [ ] Self-review completed
 - [ ] Comments added for complex logic
 - [ ] No unnecessary debug code or comments
