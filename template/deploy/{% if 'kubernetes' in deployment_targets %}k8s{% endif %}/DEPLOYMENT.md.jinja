@@ -117,7 +117,7 @@ Admin interface will be available at: http://localhost:8000/admin/
 ```bash
 # Create Django superuser
 kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
-  {% if dependency_manager == 'uv' -%}uv run {% endif %}python manage.py createsuperuser
+  python manage.py createsuperuser
 ```
 
 ### Verifying the Deployment
@@ -483,11 +483,11 @@ kubectl exec -it <pod-name> -- /bin/sh
 
 # Test database connectivity
 kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
-  {% if dependency_manager == 'uv' -%}uv run {% endif %}python manage.py dbshell
+  python manage.py dbshell
 
 # Run Django shell
 kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
-  {% if dependency_manager == 'uv' -%}uv run {% endif %}python manage.py shell
+  python manage.py shell
 ```
 
 ### Common Issues
