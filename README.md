@@ -267,6 +267,8 @@ copier update
 git reset --hard
 ```
 
+`copier update` moves your project to the latest release tag; pass `--vcs-ref=vX.Y.Z` to pick a specific release.
+
 Copier will:
 
 1. Show you a diff of changes
@@ -276,7 +278,7 @@ Copier will:
 
 ### Breaking Changes
 
-We mark breaking changes in the **CHANGELOG** with a `⚠️ BREAKING` label and provide migration guides.
+Breaking changes are listed under **⚠ BREAKING CHANGES** in the CHANGELOG and the GitHub release notes, together with migration guides.
 
 **Policy**: We aim for **no more than 2 major versions per year** to minimize disruption.
 

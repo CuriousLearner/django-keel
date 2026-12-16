@@ -331,11 +331,7 @@ gh repo create CuriousLearner/django-keel --public
 git push origin main
 ```
 
-2. **Tag a Release**:
-```bash
-git tag -a v0.1.0 -m "Initial release"
-git push origin v0.1.0
-```
+2. **Release**: merge the release PR that release-please keeps open on `main`. Merging it tags the version (`vX.Y.Z`) that `copier copy` checks out by default.
 
 3. **Use from GitHub**:
 ```bash

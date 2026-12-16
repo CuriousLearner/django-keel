@@ -1,59 +1,49 @@
 name: Release
 
+# release-please keeps a release PR open with the next version and CHANGELOG
+# entries from Conventional Commit titles. Merging it tags vX.Y.Z, the version
+# Copier checks out by default, and publishes the GitHub release.
 on:
   push:
-    tags:
-      - "v*.*.*"
+    branches: [main]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
-    name: Create Release
+  release-please:
+    name: Release PR and tag
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        id: release
         with:
-          fetch-depth: 0
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+  demo-project:
+    name: Attach demo project
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.14"
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
-      - name: Install dependencies
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Generate demo project
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-
-      - name: Run tests
-        run: pytest -v
-
-      - name: Extract version from tag
-        id: get_version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Extract changelog
-        id: changelog
-        run: |
-          VERSION=${{ steps.get_version.outputs.VERSION }}
-          sed -n "/## \[$VERSION\]/,/## \[/p" CHANGELOG.md | sed '$d' > release_notes.md
-          cat release_notes.md
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          body_path: release_notes.md
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate test project
-        run: |
-          pip install copier
-          copier copy . ../demo-project \
+          uvx --from 'copier>=9.19.1,<10' copier copy . ../demo-project \
+            --vcs-ref=HEAD \
             --data project_name="Demo Project" \
             --data project_slug="demo_project" \
             --data project_description="Demo project generated from django-keel" \
@@ -61,11 +51,11 @@ jobs:
             --data author_email="ci@django-keel.test" \
             --defaults \
             --trust
-          tar -czf demo-project.tar.gz -C ../ demo-project/
+          tar -czf demo-project.tar.gz -C .. demo-project
 
-      - name: Upload demo project
-        uses: softprops/action-gh-release@v3
-        with:
-          files: demo-project.tar.gz
+      - name: Attach to release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release upload "$TAG" demo-project.tar.gz

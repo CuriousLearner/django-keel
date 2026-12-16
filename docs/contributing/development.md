@@ -111,6 +111,10 @@ git commit -m "fix: resolve YAML indentation in docker-compose"
 git commit -m "docs: update installation guide"
 ```
 
+### Releases
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Pull requests are squash-merged, so the PR title becomes the commit message that decides the next version: `fix:` bumps the patch version, `feat:` the minor version, and a breaking change (`feat!:`) the minor version until 1.0. On every push to `main`, release-please updates an open release PR with the next version and the CHANGELOG entries. Merging that PR tags the release (`vX.Y.Z`), which `copier copy` and `copier update` check out by default, and publishes a GitHub release with a generated demo project attached.
+
 ## Project Structure
 
 ```
@@ -175,7 +179,6 @@ docker compose up -d
 - ✅ All tests pass (`pytest`)
 - ✅ Code is linted (`ruff check .`)
 - ✅ Code is formatted (`ruff format .`)
-- ✅ CHANGELOG.md is updated
 - ✅ Documentation is updated if needed
 - ✅ Commit messages follow conventional commits
 
