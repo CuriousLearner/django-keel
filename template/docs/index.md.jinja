@@ -123,7 +123,7 @@ cd {{ project_slug }}
 
 # Install dependencies
 {% if dependency_manager == 'uv' -%}
-uv sync
+uv sync --all-extras
 {% else -%}
 poetry install
 {% endif %}

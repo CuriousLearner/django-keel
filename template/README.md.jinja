@@ -79,7 +79,7 @@ Description: {{ project_description }}"
 2. **Install dependencies**
    {% if dependency_manager == 'uv' -%}
    ```bash
-   uv sync
+   uv sync --all-extras
    ```
    {% else -%}
    ```bash
@@ -125,7 +125,7 @@ Description: {{ project_description }}"
 1. **Install dependencies**
    {% if dependency_manager == 'uv' -%}
    ```bash
-   uv sync
+   uv sync --all-extras
    ```
    {% else -%}
    ```bash
