@@ -148,7 +148,7 @@ frontend_bundling:
   when: "{{ frontend == 'htmx-tailwind' }}"
   choices:
     Vite (Production-ready, bundled assets): vite
-    CDN (Simple, no build step): cdn
+    CDN (Prototyping only, no build step; use Vite in production): cdn
   default: "vite"
 
 # Async & Tasks

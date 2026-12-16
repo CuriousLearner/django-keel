@@ -1,5 +1,10 @@
 """Behavioral tests for optional features."""
 
+import ast
+import json
+import re
+from urllib.parse import urlsplit
+
 import pytest
 import yaml
 
@@ -263,6 +268,42 @@ def test_strict_security_profile_enables_csp(generate):
 
     pyproject = (project / "pyproject.toml").read_text()
     assert "django-csp" in pyproject
+
+
+@pytest.mark.parametrize("bundling", ["vite", "cdn"])
+def test_strict_csp_matches_frontend_scripts(generate, bundling):
+    """The strict CSP allows exactly the script origins the htmx-tailwind templates load."""
+    project = generate(
+        frontend="htmx-tailwind", frontend_bundling=bundling, security_profile="strict"
+    )
+
+    prod = ast.parse((project / "config/settings/prod.py").read_text())
+    (csp,) = (
+        ast.literal_eval(node.value)
+        for node in prod.body
+        if isinstance(node, ast.Assign)
+        and getattr(node.targets[0], "id", None) == "CONTENT_SECURITY_POLICY"
+    )
+    script_src = csp["DIRECTIVES"]["script-src"]
+
+    # 'self' covers django-vite's production bundle, served from STATIC_URL
+    origins = {"'self'"}
+    templates = "".join(p.read_text() for p in (project / "templates").rglob("*.html"))
+    for tag in re.findall(r"<script\b[^>]*>", templates):
+        src = re.search(r'\ssrc="([^"]+)"', tag)
+        assert src, f"inline script is blocked without a CSP nonce: {tag}"
+        url = urlsplit(src.group(1))
+        origins.add(f"{url.scheme}://{url.netloc}" if url.netloc else "'self'")
+        assert "/alpinejs" not in url.path, f"standard Alpine build needs 'unsafe-eval': {tag}"
+    assert set(script_src) == origins
+
+    if bundling == "vite":
+        assert "{% vite_asset" in templates
+        deps = json.loads((project / "frontend/package.json").read_text())["dependencies"]
+        assert "alpinejs" not in deps
+        assert 'from "@alpinejs/csp"' in (project / "frontend/src/main.js").read_text()
+    else:
+        assert "/@alpinejs/csp@" in templates
 
 
 # Search Backend Tests

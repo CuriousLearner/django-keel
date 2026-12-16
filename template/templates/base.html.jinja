@@ -10,14 +10,15 @@
     {% raw %}{% vite_hmr_client %}{% endraw %}
     {% raw %}{% vite_asset 'src/main.js' %}{% endraw %}
 {% elif frontend == 'htmx-tailwind' %}
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- CDN assets are for prototyping; use the Vite bundling option in production -->
+    <!-- Tailwind CSS browser build: compiles styles in the page at runtime -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js" integrity="sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j" crossorigin="anonymous"></script>
 
     <!-- HTMX -->
-    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js" integrity="sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg" crossorigin="anonymous"></script>
 
-    <!-- Alpine.js -->
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
+    <!-- Alpine.js CSP build: evaluates expressions without eval, so it works under a strict CSP -->
+    <script defer src="https://cdn.jsdelivr.net/npm/@alpinejs/csp@3.17.6/dist/cdn.min.js" integrity="sha384-ZhqDvbMi8/X+HL8i7aCYebHXgRRPShaPu/q79YlMyhkNawHdYdgmdAiASCiEVaZ8" crossorigin="anonymous"></script>
 {% endif %}
 
     {% raw %}{% block extra_head %}{% endblock %}{% endraw %}

@@ -1,14 +1,17 @@
 import { defineConfig } from "vite";
 import { resolve } from "path";
+import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  base: "/static/",
+  // Must match STATIC_URL + DJANGO_VITE "static_url_prefix" so dev server URLs resolve
+  base: "/static/dist/",
+  plugins: [tailwindcss()],
   build: {
     manifest: "manifest.json",
-    outDir: resolve(__dirname, "../static/dist"),
-    rollupOptions: {
+    outDir: resolve(import.meta.dirname, "../static/dist"),
+    rolldownOptions: {
       input: {
-        main: resolve(__dirname, "src/main.js"),
+        main: resolve(import.meta.dirname, "src/main.js"),
       },
     },
   },

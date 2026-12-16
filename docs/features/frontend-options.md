@@ -23,7 +23,7 @@ When you select HTMX + Tailwind, you can choose how assets are delivered:
 | Option | Best For | Build Step | External Dependencies |
 |--------|----------|------------|----------------------|
 | **Vite** (default) | Production apps | Yes | None |
-| **CDN** | Prototypes, MVPs | No | Yes (3 CDNs) |
+| **CDN** | Prototyping | No | Yes (jsDelivr) |
 
 **Vite (Recommended for Production)**
 
@@ -64,16 +64,20 @@ docker build -t myapp .  # Multi-stage build includes npm run build
 | Issue | Solution |
 |-------|----------|
 | Vite HMR not working in Docker | Ensure `VITE_DEV_SERVER_HOST=vite` is set in the Django web service environment |
-| Styles not updating | Check Tailwind is scanning `../templates/**/*.html` |
+| Styles not updating | Check the `@source` path in `frontend/src/styles.css` points at your templates |
 | Assets 404 in production | Run `python manage.py collectstatic` after building |
 | `django_vite` template errors | Ensure `DEBUG=False` uses built manifest, not dev server |
 
-**CDN (Simple, No Build Step)**
+**CDN (Prototyping Only, No Build Step)**
 
-- Assets loaded from external CDNs (tailwindcss, unpkg, jsdelivr)
+- htmx, Alpine.js and Tailwind's browser build load from jsDelivr at pinned versions with Subresource Integrity hashes
 - Zero configuration needed
-- Good for quick prototypes
-- Not recommended for production (external dependencies)
+- For prototyping only: Tailwind's browser build compiles styles in the page at runtime and is not intended for production, so use Vite in production
+- With `security_profile: strict`, the Content Security Policy allows `https://cdn.jsdelivr.net` in `script-src`
+
+#### Content Security Policy
+
+Both bundling options use Alpine's CSP build, which evaluates expressions without `eval`, so pages work under `security_profile: strict` (no `'unsafe-eval'`). The CSP build doesn't support arrow functions, template literals, destructuring, the spread operator, globals such as `window`, property assignments such as `user.name = 'x'`, or `x-html`; move that logic into components registered with `Alpine.data()`. Under the strict policy, htmx features that evaluate JavaScript are blocked: `hx-on`, `hx-vars`, `js:` values in `hx-vals`, and event filters in `hx-trigger`.
 
 ### Next.js
 

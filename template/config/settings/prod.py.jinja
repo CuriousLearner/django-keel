@@ -28,7 +28,12 @@ CSRF_COOKIE_SAMESITE = "Lax"
 CONTENT_SECURITY_POLICY = {
     "DIRECTIVES": {
         "default-src": ("'self'",),
+{% if frontend == 'htmx-tailwind' and frontend_bundling == 'cdn' -%}
+        # templates/base.html loads htmx, Alpine and Tailwind from jsDelivr
+        "script-src": ("'self'", "https://cdn.jsdelivr.net"),
+{% else -%}
         "script-src": ("'self'",),
+{% endif -%}
         "style-src": ("'self'", "'unsafe-inline'"),
         "img-src": ("'self'", "data:", "https:"),
         "font-src": ("'self'", "data:"),

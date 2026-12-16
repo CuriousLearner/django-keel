@@ -5,7 +5,7 @@ import "./styles.css";
 import htmx from "htmx.org";
 window.htmx = htmx;
 
-// Import Alpine.js
-import Alpine from "alpinejs";
+// Import Alpine.js (CSP build: evaluates expressions without eval, so it works under a strict CSP)
+import Alpine from "@alpinejs/csp";
 window.Alpine = Alpine;
 Alpine.start();
