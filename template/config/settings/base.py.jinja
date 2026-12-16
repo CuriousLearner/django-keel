@@ -4,7 +4,11 @@ Base settings for {{ project_name }} project.
 import os
 from pathlib import Path
 
+import django_stubs_ext
 import environ
+
+# Lets Django classes take type parameters at runtime, e.g. ModelAdmin[User].
+django_stubs_ext.monkeypatch()
 
 # Build paths
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
