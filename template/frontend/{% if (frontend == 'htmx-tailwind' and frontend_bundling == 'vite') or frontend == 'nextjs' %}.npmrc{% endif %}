@@ -1,0 +1,4 @@
+# Supply-chain hardening: no dependency install scripts, exact versions, 7-day release cooldown.
+ignore-scripts=true
+save-exact=true
+min-release-age=7

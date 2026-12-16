@@ -117,6 +117,12 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 Because copier checks out the latest release tag by default, pass `--vcs-ref=HEAD` when generating from a local checkout to test your working copy, as the commands in this guide and CI do.
 
+### Dependencies and GitHub Actions
+
+- Pin every `uses:` in `.github/workflows/` and `template/.github/workflows/` to a full commit SHA with a `# vX.Y.Z` comment naming the release (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`; dereference annotated tags with `git/tags/<sha>`). Dependabot keeps this repository's pins current; update the template's pins by hand.
+- Dependabot waits 7 days (`cooldown`) before proposing a new release.
+- Generated projects enforce the same 7-day window (`exclude-newer` for uv, `min-release-age` in `frontend/.npmrc`), so raise a version floor in `template/` only to a release at least 7 days old. A newer floor makes freshly generated projects, and CI, fail to resolve dependencies.
+
 ## Project Structure
 
 ```

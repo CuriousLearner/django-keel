@@ -5,8 +5,8 @@ FROM node:26-slim AS frontend-builder
 
 WORKDIR /app/frontend
 
-# Copy frontend files
-COPY frontend/package*.json ./
+# Copy frontend files (.npmrc first so npm ci skips dependency install scripts)
+COPY frontend/package*.json frontend/.npmrc ./
 
 # Install dependencies
 RUN npm ci

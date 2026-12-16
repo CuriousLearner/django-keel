@@ -93,6 +93,22 @@ Visit:
 {% endif -%}
 - Mailpit: http://localhost:8025
 
+## Dependency Supply Chain
+
+Where the tooling supports it, this project waits 7 days before using a new dependency release, which gives the ecosystem time to catch and pull a compromised one.
+
+{% if dependency_manager == 'uv' -%}
+- **Python:** `exclude-newer = "7 days"` in `pyproject.toml` makes uv resolve only releases at least 7 days old. It needs uv 0.9.17 or newer; older uv warns that it cannot parse `pyproject.toml` and skips the whole `[tool.uv]` table. To take an urgent fix sooner, exempt that package with `exclude-newer-package`.
+{% else -%}
+- **Python:** Poetry has no `pyproject.toml` setting for this. Poetry 2.4+ can enforce it with `poetry config solver.min-release-age 7`.
+{% endif -%}
+{% if (frontend == 'htmx-tailwind' and frontend_bundling == 'vite') or frontend == 'nextjs' -%}
+- **Frontend:** `frontend/.npmrc` sets `min-release-age=7`, stops dependencies from running install scripts (`ignore-scripts=true`) and saves exact versions (`save-exact=true`). Exempt a package with `min-release-age-exclude`.
+{% endif -%}
+{% if ci_provider in ['github-actions', 'both'] -%}
+- **Dependabot:** `.github/dependabot.yml` opens weekly update PRs with the same 7-day cooldown and groups minor and patch updates. Security updates skip the cooldown.
+- **GitHub Actions:** workflows pin each action to a full commit SHA with a version comment, and Dependabot updates both.
+{% endif %}
 ## Next Steps
 
 - [Architecture Overview](../architecture/overview.md)

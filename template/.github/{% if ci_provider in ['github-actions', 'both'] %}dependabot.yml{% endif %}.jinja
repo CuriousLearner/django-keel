@@ -1,0 +1,54 @@
+version: 2
+updates:
+{%- if dependency_manager == 'uv' %}
+  - package-ecosystem: "uv"
+{%- else %}
+  # Dependabot updates Poetry projects through its pip ecosystem.
+  - package-ecosystem: "pip"
+{%- endif %}
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+{% if (frontend == 'htmx-tailwind' and frontend_bundling == 'vite') or frontend == 'nextjs' %}
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+{% endif %}
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
