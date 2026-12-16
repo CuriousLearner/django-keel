@@ -74,6 +74,7 @@ python_version:
   type: str
   help: Python version
   choices:
+    - "3.15"
     - "3.14"
     - "3.13"
     - "3.12"
@@ -82,10 +83,16 @@ python_version:
 django_version:
   type: str
   help: Django version
+  # Choice validators, unlike a question validator, also apply to interactive picks.
   choices:
-    - "5.2"
-    - "6.0"
-  default: "6.0"
+    "5.2":
+      value: "5.2"
+      validator: "{% if python_version == '3.15' %}Django 5.2 does not support Python 3.15{% endif %}"
+    "6.0":
+      value: "6.0"
+      validator: "{% if python_version == '3.15' %}Django 6.0 does not support Python 3.15{% endif %}"
+    "6.1": "6.1"
+  default: "{% if python_version == '3.15' %}6.1{% else %}6.0{% endif %}"
 
 dependency_manager:
   type: str
@@ -154,17 +161,18 @@ frontend_bundling:
 background_tasks:
   type: str
   help: Background task processing
+  # shortcut: django-celery-beat 2.9.0 requires Django<6.1; drop these validators and the 6.1
+  # default once a release supports 6.1 (https://github.com/celery/django-celery-beat/issues/1079).
   choices:
-    Celery: celery
+    Celery:
+      value: celery
+      validator: "{% if django_version == '6.1' %}django-celery-beat does not support Django 6.1 yet{% endif %}"
     Temporal: temporal
-    Both: both
+    Both:
+      value: both
+      validator: "{% if django_version == '6.1' %}django-celery-beat does not support Django 6.1 yet{% endif %}"
     None: none
-  default: >-
-    {%- if project_type == 'saas' -%}celery
-    {%- elif project_type == 'api' -%}celery
-    {%- elif project_type == 'web-app' -%}celery
-    {%- elif project_type == 'internal-tool' -%}celery
-    {%- else -%}celery{%- endif -%}
+  default: "{% if django_version == '6.1' %}none{% else %}celery{% endif %}"
 
 use_channels:
   type: bool

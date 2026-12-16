@@ -17,7 +17,7 @@ Django Keel strictly adheres to the [12-Factor App](https://12factor.net/) metho
 
 ✅ **Implementation:**
 - All dependencies declared in `pyproject.toml`
-- Version pinning with `>=` for security updates
+- Version pinning with `>=` for security updates; Django uses `~=` to stay on the chosen release series
 - Isolated virtual environments (uv/poetry)
 - No system-wide packages assumed
 - Lock files (`uv.lock` or `poetry.lock`) for reproducibility
@@ -25,7 +25,7 @@ Django Keel strictly adheres to the [12-Factor App](https://12factor.net/) metho
 **Example:**
 ```toml
 dependencies = [
-    "django>=5.2,<7.0",
+    "django~=6.0.0",
     "psycopg[binary]>=3.2.0",
     "gunicorn>=22.0.0",
 ]
