@@ -99,7 +99,7 @@ jobs:
       - name: Generate ${{ matrix.project-type }} project
         run: |
           PROJECT_SLUG=$(echo "test_${{ matrix.project-type }}" | sed 's/-/_/g')
-          copier copy . ../test_${{ matrix.project-type }} \
+          copier copy --vcs-ref=HEAD . ../test_${{ matrix.project-type }} \
             --data project_name="Test ${{ matrix.project-type }}" \
             --data project_slug="${PROJECT_SLUG}" \
             --data project_description="A test project for ${{ matrix.project-type }}" \
@@ -185,7 +185,7 @@ jobs:
 
       - name: Generate project with Python ${{ matrix.python-version }} + Django ${{ matrix.django-version }}
         run: |
-          copier copy . ../test_versions \
+          copier copy --vcs-ref=HEAD . ../test_versions \
             --data project_name="Test Versions" \
             --data project_slug="test_versions" \
             --data project_description="Test Python ${{ matrix.python-version }} + Django ${{ matrix.django-version }}" \
@@ -308,7 +308,7 @@ jobs:
 
       - name: Validate ECS Terraform
         run: |
-          copier copy . ../iac_ecs \
+          copier copy --vcs-ref=HEAD . ../iac_ecs \
             --data project_name="IaC ECS" \
             --data project_slug="iac_ecs" \
             --data project_description="IaC validation" \
@@ -324,7 +324,7 @@ jobs:
 
       - name: Validate Kubernetes manifests (Helm + Kustomize)
         run: |
-          copier copy . ../iac_k8s \
+          copier copy --vcs-ref=HEAD . ../iac_k8s \
             --data project_name="IaC K8s" \
             --data project_slug="iac_k8s" \
             --data project_description="IaC validation" \
@@ -340,7 +340,7 @@ jobs:
 
       - name: Validate Ansible playbook
         run: |
-          copier copy . ../iac_ansible \
+          copier copy --vcs-ref=HEAD . ../iac_ansible \
             --data project_name="IaC Ansible" \
             --data project_slug="iac_ansible" \
             --data project_description="IaC validation" \

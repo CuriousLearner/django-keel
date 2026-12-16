@@ -22,7 +22,8 @@ From the django-keel directory:
 # Generate a project with default options
 # (some questions have no default, so pass them via --data; this is the same
 # form the template's CI uses in .github/workflows/ci.yml)
-copier copy . ../test-project \
+# --vcs-ref=HEAD renders your working copy; without it copier uses the latest release tag
+copier copy --vcs-ref=HEAD . ../test-project \
   --data project_name="Test Project" \
   --data project_description="A test project" \
   --data author_name="Your Name" \
@@ -31,7 +32,7 @@ copier copy . ../test-project \
   --trust
 
 # Or with specific options
-copier copy . ../my-api-project \
+copier copy --vcs-ref=HEAD . ../my-api-project \
   --data project_name="My API Project" \
   --data project_description="An API-only project" \
   --data author_name="Your Name" \
@@ -137,7 +138,7 @@ copier update
 ### API-Only Project
 
 ```bash
-copier copy ../django-keel ../api-only \
+copier copy --vcs-ref=HEAD ../django-keel ../api-only \
   --data api_style=drf \
   --data frontend=none \
   --data background_tasks=none
@@ -150,7 +151,7 @@ just test
 ### Full-Stack with HTMX
 
 ```bash
-copier copy ../django-keel ../fullstack-htmx \
+copier copy --vcs-ref=HEAD ../django-keel ../fullstack-htmx \
   --data api_style=both \
   --data frontend=htmx-tailwind \
   --data background_tasks=celery \
@@ -167,7 +168,7 @@ just dev
 ### SaaS with All Features
 
 ```bash
-copier copy ../django-keel ../saas-project \
+copier copy --vcs-ref=HEAD ../django-keel ../saas-project \
   --data api_style=both \
   --data frontend=nextjs \
   --data background_tasks=celery \
@@ -291,7 +292,7 @@ uv run python manage.py runserver 8001
 
 ```bash
 # Time template generation
-time copier copy . ../benchmark-test \
+time copier copy --vcs-ref=HEAD . ../benchmark-test \
   --data project_name="Benchmark Test" \
   --data project_description="A benchmark project" \
   --data author_name="Your Name" \

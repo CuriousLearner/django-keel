@@ -86,7 +86,7 @@ jobs:
 
       - name: Generate project (api=${{ matrix.api }}, frontend=${{ matrix.frontend }}, tasks=${{ matrix.background_tasks }}, stripe=${{ matrix.use_stripe }})
         run: |
-          copier copy . ../test-project \
+          copier copy --vcs-ref=HEAD . ../test-project \
             --data project_name="Test Project" \
             --data project_slug=test_project \
             --data project_description="A test project" \
