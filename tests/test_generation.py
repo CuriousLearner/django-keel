@@ -435,6 +435,16 @@ def test_devcontainer_compose_override_is_valid_yaml(generate):
     assert config["services"]["web"]["command"] == "sleep infinity"
 
 
+def test_answers_file_records_every_answer(generate, copier_answers):
+    """copier update re-asks with the recorded answers as defaults, so an answer missing
+    from .copier-answers.yml silently resets to the template default."""
+    project = generate(frontend="htmx-tailwind", frontend_bundling="cdn", django_version="5.2")
+    answers = yaml.safe_load((project / ".copier-answers.yml").read_text())
+    assert answers["frontend_bundling"] == "cdn"
+    assert str(answers["django_version"]) == "5.2"
+    assert set(copier_answers) <= set(answers)
+
+
 def test_compose_env_file_is_optional(generate):
     """A fresh project ships only .env.example, so the compose services must
     mark env_file: .env as required: false; otherwise the devcontainer (and a
