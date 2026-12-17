@@ -529,6 +529,31 @@ def test_answers_file_records_every_answer(generate, copier_answers, template_di
     assert set(copier_answers) <= set(answers)
 
 
+def test_generation_writes_uv_lockfile(template_dir, temp_dir):
+    """The Docker build installs from uv.lock, so generation must create it."""
+    from copier import run_copy
+
+    dest = temp_dir / "locked"
+    run_copy(
+        str(template_dir),
+        str(dest),
+        data={
+            "project_name": "T",
+            "project_slug": "t_app",
+            "project_description": "t",
+            "author_name": "A",
+            "author_email": "a@b.com",
+            "project_type": "api",
+        },
+        defaults=True,
+        unsafe=True,
+        vcs_ref="HEAD",
+    )
+
+    assert (dest / "uv.lock").is_file()
+    assert "COPY pyproject.toml uv.lock ./" in (dest / "Dockerfile").read_text()
+
+
 def test_compose_env_file_is_optional(generate):
     """A fresh project ships only .env.example, so the compose services must
     mark env_file: .env as required: false; otherwise the devcontainer (and a
@@ -679,6 +704,7 @@ def test_project_type_drives_smart_defaults(
         defaults=True,
         unsafe=True,
         vcs_ref="HEAD",
+        skip_tasks=True,
     )
 
     base_settings = (dest / "config/settings/base.py").read_text()

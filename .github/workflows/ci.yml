@@ -160,6 +160,115 @@ jobs:
           cd ../test_${{ matrix.project-type }}
           uv run pytest -q
 
+  test-production-image:
+    name: Production Image (${{ matrix.project-type }}, ${{ matrix.dependency-manager }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project-type: api
+            dependency-manager: uv
+            static-page: /admin/login/
+          - project-type: web-app  # Vite frontend build stage
+            dependency-manager: uv
+            static-page: /
+          - project-type: api  # Daphne, and Celery without Redis
+            dependency-manager: poetry
+            static-page: /admin/login/
+            extra-data: --data use_channels=true --data cache=none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Install Poetry
+        if: matrix.dependency-manager == 'poetry'
+        run: uv tool install poetry==2.2.1  # same version as the generated Dockerfile
+
+      - name: Generate project
+        run: |
+          uvx --from 'copier>=9.19.1,<10' copier copy . ../prod_app --vcs-ref=HEAD \
+            --data project_name="Prod App" \
+            --data project_slug=prod_app \
+            --data project_description="Production image test" \
+            --data author_name="Django Keel CI" \
+            --data author_email="ci@django-keel.test" \
+            --data project_type=${{ matrix.project-type }} \
+            --data dependency_manager=${{ matrix.dependency-manager }} \
+            ${{ matrix.extra-data }} \
+            --defaults \
+            --trust
+
+      - name: Build production image
+        run: docker build -t keel-prod-app ../prod_app
+
+      - name: Start Postgres and Redis
+        run: |
+          docker network create keel-prod
+          docker run -d --name keel-prod-db --network keel-prod \
+            -e POSTGRES_PASSWORD=postgres postgres:16-alpine
+          docker run -d --name keel-prod-redis --network keel-prod redis:7-alpine
+          timeout 60 sh -c 'until docker exec keel-prod-db pg_isready -h localhost; do sleep 1; done'
+
+      - name: Migrate and run deploy checks with production settings
+        run: |
+          cat > ../prod.env <<'EOF'
+          DJANGO_SETTINGS_MODULE=config.settings.prod
+          DJANGO_SECRET_KEY=ci-only-placeholder-secret-key-long-enough-for-check-deploy
+          DJANGO_ALLOWED_HOSTS=localhost
+          DATABASE_URL=postgres://postgres:postgres@keel-prod-db:5432/postgres
+          REDIS_URL=redis://keel-prod-redis:6379/0
+          CELERY_BROKER_URL=redis://keel-prod-redis:6379/1
+          EOF
+          manage() {
+            docker run --rm --network keel-prod --env-file ../prod.env keel-prod-app python manage.py "$@"
+          }
+          manage migrate --noinput
+          manage check --deploy --fail-level WARNING
+
+      - name: Start the app
+        run: |
+          docker run -d --name keel-prod-web --network keel-prod \
+            --env-file ../prod.env -p 8000:8000 keel-prod-app
+
+      - name: Smoke test
+        run: |
+          url=http://localhost:8000
+          https=(-H "X-Forwarded-Proto: https")
+
+          # django-alive's health check queries the database
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "${https[@]}" "$url/health/health/"
+
+          headers=$(curl -fsS -o /dev/null -D - "${https[@]}" "$url/health/health/")
+          echo "$headers"
+          grep -qi '^strict-transport-security: max-age=' <<<"$headers"
+          grep -qi '^x-content-type-options: nosniff' <<<"$headers"
+          grep -qi '^x-frame-options: deny' <<<"$headers"
+
+          redirect=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$url/health/health/")
+          echo "$redirect"
+          test "$redirect" = "301 https://localhost:8000/health/health/"
+
+          # Static files are collected at build time and served by WhiteNoise
+          assets=$(curl -fsS "${https[@]}" "$url${{ matrix.static-page }}" | grep -o '/static/[^"]*')
+          for asset in $assets; do
+            echo "$asset"
+            curl -fsS -o /dev/null "${https[@]}" "$url$asset"
+          done
+
+          # Tailwind only emits classes it finds in the Django templates
+          if [ "${{ matrix.project-type }}" = web-app ]; then
+            css_path=$(grep '\.css$' <<<"$assets")
+            css=$(curl -fsS "${https[@]}" "$url$css_path")
+            grep -q '\.max-w-7xl' <<<"$css"
+          fi
+
+      - name: Show app logs
+        if: failure()
+        run: docker logs keel-prod-web
+
   test-version-matrix:
     name: Test Python + Django Versions
     runs-on: ubuntu-latest
@@ -358,7 +467,7 @@ jobs:
 
   all-checks:
     name: All Checks Passed
-    needs: [lint, test, test-generation, test-version-matrix, validate-yaml, security, docs, validate-iac]
+    needs: [lint, test, test-generation, test-production-image, test-version-matrix, validate-yaml, security, docs, validate-iac]
     runs-on: ubuntu-latest
     steps:
       - name: Confirm all checks passed

@@ -21,14 +21,7 @@ spec:
         - name: celery-worker
           image: {{ project_slug | replace("_", "-") }}:latest
           imagePullPolicy: Never
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              {% if dependency_manager == 'uv' -%}
-              uv run celery -A config worker -l info
-              {% else -%}
-              celery -A config worker -l info
-              {% endif -%}
+          command: ["celery", "-A", "config", "worker", "-l", "info"]
           envFrom:
             - configMapRef:
                 name: {{ project_slug | replace("_", "-") }}-config
@@ -65,14 +58,7 @@ spec:
         - name: celery-beat
           image: {{ project_slug | replace("_", "-") }}:latest
           imagePullPolicy: Never
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              {% if dependency_manager == 'uv' -%}
-              uv run celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
-              {% else -%}
-              celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
-              {% endif -%}
+          command: ["celery", "-A", "config", "beat", "-l", "info", "--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"]
           envFrom:
             - configMapRef:
                 name: {{ project_slug | replace("_", "-") }}-config

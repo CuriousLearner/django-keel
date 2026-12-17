@@ -87,6 +87,9 @@ def generate_project(
         defaults=True,
         unsafe=True,
         vcs_ref="HEAD",
+        # The post-generation tasks lock dependencies over the network; the
+        # lockfile test runs them explicitly.
+        skip_tasks=True,
     )
 
     return project_dir

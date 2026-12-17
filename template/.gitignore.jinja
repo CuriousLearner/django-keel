@@ -39,12 +39,7 @@ db.sqlite3-journal
 .env
 .env.*
 !.env.example
-{% if dependency_manager == 'uv' -%}
 .venv/
-{% else -%}
-.venv/
-poetry.lock
-{% endif -%}
 {% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' -%}
 
 # Node
@@ -69,9 +64,6 @@ htmlcov/
 # Documentation
 site/
 docs/_build/
-
-# Docker
-.dockerignore
 
 # Temporary files
 *.bak

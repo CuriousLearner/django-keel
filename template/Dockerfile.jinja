@@ -11,14 +11,15 @@ COPY frontend/package*.json ./
 # Install dependencies
 RUN npm ci
 
-# Copy rest of frontend
+# Copy rest of frontend, plus the Django templates Tailwind scans for classes
 COPY frontend/ ./
+COPY templates/ /app/templates/
 
 # Build assets (outputs to ../static/dist per vite.config.js)
 RUN npm run build
 
 {% endif -%}
-FROM python:{{ python_version }}-slim as base
+FROM python:{{ python_version }}-slim AS base
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1 \
@@ -29,68 +30,46 @@ ENV PYTHONUNBUFFERED=1 \
 # Create app user
 RUN groupadd -r appuser && useradd -r -g appuser appuser
 
-# Install system dependencies
+# Install system dependencies (curl is used by container health checks)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq-dev \
     curl \
-    gcc \
-    python3-dev \
     && rm -rf /var/lib/apt/lists/*
-
-# Install just
-RUN curl --proto '=https' --tlsv1.2 -sSf https://just.systems/install.sh | bash -s -- --to /usr/local/bin
 
 WORKDIR /app
 
 {% if dependency_manager == 'uv' -%}
 # Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 
-# Copy dependency files and README (required by hatchling)
-COPY pyproject.toml ./
-COPY uv.lock* ./
-COPY README.md ./
+# Run commands from the project virtualenv without `uv run`
+ENV PATH="/app/.venv/bin:$PATH"
 
-# Copy package directories needed for editable install
-COPY apps/ ./apps/
-COPY config/ ./config/
+# Install dependencies from the lockfile; a missing or stale uv.lock fails the build
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
 
-# Install dependencies
-RUN uv sync --no-dev
-
-# Copy rest of application
+# Copy application and install the project itself
 COPY . .
-
-{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' -%}
-# Copy built frontend assets
-COPY --from=frontend-builder /app/static/dist ./static/dist
-{% endif -%}
-
+RUN uv sync --locked --no-dev
 {% else -%}
 # Install poetry (1.8+ required for package-mode in pyproject.toml)
 RUN pip install poetry==2.2.1
 
-# Copy dependency files and README (required by hatchling)
-COPY pyproject.toml ./
-COPY poetry.lock* ./
-COPY README.md ./
-
-# Copy package directories needed for editable install
-COPY apps/ ./apps/
-COPY config/ ./config/
-
-# Install dependencies
+# Install dependencies from the lockfile; a missing or stale poetry.lock fails the build
+COPY pyproject.toml poetry.lock ./
 RUN poetry config virtualenvs.create false \
     && poetry install --without dev --no-root --no-interaction --no-ansi
 
-# Copy rest of application
+# Copy application
 COPY . .
-
-{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' -%}
+{% endif -%}
+{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}
 # Copy built frontend assets
 COPY --from=frontend-builder /app/static/dist ./static/dist
-{% endif -%}
-{% endif -%}
+{% endif %}
+# Collect static files for WhiteNoise; this needs no secrets or database
+RUN {% if cache == 'none' and background_tasks in ['celery', 'both'] %}CELERY_BROKER_URL=memory:// {% endif %}DJANGO_SETTINGS_MODULE=config.settings.prod \
+    python manage.py collectstatic --noinput
 
 # Change ownership
 RUN chown -R appuser:appuser /app
@@ -102,15 +81,16 @@ EXPOSE 8000
 
 # Run application
 {% if use_channels -%}
-{% if dependency_manager == 'uv' -%}
-CMD ["uv", "run", "daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
-{% else -%}
 CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "config.asgi:application"]
-{% endif -%}
-{% else -%}
-{% if dependency_manager == 'uv' -%}
-CMD ["uv", "run", "gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2"]
 {% else -%}
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2"]
-{% endif -%}
-{% endif -%}
+{% endif %}
+# Devcontainer image: the production image plus the `just` task runner
+FROM base AS dev
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends just \
+    && rm -rf /var/lib/apt/lists/*
+USER appuser
+
+# Production image, the default build target
+FROM base AS production

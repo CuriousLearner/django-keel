@@ -310,6 +310,8 @@ just celery-flower
 
 ## Deployment
 
+The production image installs dependencies from the committed {% if dependency_manager == 'uv' %}`uv.lock`{% else %}`poetry.lock`{% endif %}{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %} and `frontend/package-lock.json`{% endif %}, and the build fails if a lockfile is missing or out of date. Project generation creates them; after changing dependencies, run {% if dependency_manager == 'uv' %}`uv lock`{% else %}`poetry lock`{% endif %}{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %} (and `npm install --prefix frontend` for frontend packages){% endif %} and commit the result.
+
 Each selected target ships a guide alongside its generated config:
 
 {% if 'render' in deployment_targets -%}

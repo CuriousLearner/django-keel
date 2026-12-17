@@ -21,24 +21,12 @@ spec:
         - name: migrate
           image: {{ project_slug | replace("_", "-") }}:latest
           imagePullPolicy: Never
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              {% if dependency_manager == 'uv' -%}
-              uv run python manage.py migrate --noinput &&
-              uv run python manage.py collectstatic --noinput
-              {% else -%}
-              python manage.py migrate --noinput &&
-              python manage.py collectstatic --noinput
-              {% endif -%}
+          command: ["python", "manage.py", "migrate", "--noinput"]
           envFrom:
             - configMapRef:
                 name: {{ project_slug | replace("_", "-") }}-config
             - secretRef:
                 name: {{ project_slug | replace("_", "-") }}-secrets
-          volumeMounts:
-            - name: static-files
-              mountPath: /app/staticfiles
       containers:
         - name: web
           image: {{ project_slug | replace("_", "-") }}:latest
@@ -51,9 +39,6 @@ spec:
                 name: {{ project_slug | replace("_", "-") }}-config
             - secretRef:
                 name: {{ project_slug | replace("_", "-") }}-secrets
-          volumeMounts:
-            - name: static-files
-              mountPath: /app/staticfiles
           livenessProbe:
             tcpSocket:
               port: http
@@ -75,6 +60,3 @@ spec:
             requests:
               cpu: 500m
               memory: 512Mi
-      volumes:
-        - name: static-files
-          emptyDir: {}

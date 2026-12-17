@@ -1,6 +1,6 @@
 _templates_suffix: .jinja
 _subdirectory: template
-_min_copier_version: "9.0.0"
+_min_copier_version: "9.6.0"
 
 # Single source of truth for the ruff version, referenced by the generated
 # pyproject pin, the pre-commit hook rev, and the post-generation format task
@@ -11,12 +11,19 @@ ruff_version:
   when: false
 
 # Post-generation: format and auto-fix the generated project with the same ruff
-# it pins, so it satisfies its own pre-commit/CI on first commit. Best-effort
-# (via uvx, `|| true`) so a missing uv or offline generation never aborts
-# project creation.
+# it pins, so it satisfies its own pre-commit/CI on first commit, then write the
+# lockfiles the Docker build installs from. Best-effort (`|| true`) so a missing
+# tool or offline generation never aborts project creation; the Docker build
+# then fails on the missing lockfile instead.
 _tasks:
   - "uvx --from 'ruff=={{ ruff_version }}' ruff check --fix --exit-zero . || true"
   - "uvx --from 'ruff=={{ ruff_version }}' ruff format . || true"
+  # Lock on first generation only: copier update runs tasks in its old and new
+  # renders too, and regenerated lockfiles would conflict with the project's own.
+  - command: "{{ dependency_manager }} lock || true"
+    when: "{{ _copier_operation == 'copy' }}"
+  - command: "npm install --package-lock-only --prefix frontend || true"
+    when: "{{ _copier_operation == 'copy' and frontend == 'htmx-tailwind' and frontend_bundling == 'vite' }}"
 
 # Metadata
 _metadata:
@@ -314,9 +321,6 @@ license:
     BSD 3-Clause: BSD-3-Clause
     Proprietary: Proprietary
   default: "MIT"
-
-# Post-generation instructions are now provided in the template's README
-# instead of using _tasks to avoid the "unsafe feature" warning
 
 # Compose services the local setup guides start. The app runs on the host, so the
 # containers that mount the project and run `uv run` (web, Celery, the Temporal
