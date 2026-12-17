@@ -6,7 +6,9 @@ def _current_token(device):
     """Current TOTP token for a device, computed the way django-otp verifies it."""
     from django_otp.oath import TOTP
 
-    return TOTP(device.bin_key, device.step, device.t0, device.digits, device.drift).token()
+    totp = TOTP(device.bin_key, device.step, device.t0, device.digits, device.drift)
+    # token() returns an int; users type the zero-padded code, e.g. "007786"
+    return str(totp.token()).zfill(device.digits)
 
 
 # 2FA Configuration Tests
@@ -335,6 +337,7 @@ def test_admin_2fa_enforcement(admin_user):
 def test_unconfirmed_device_not_used(user):
     """Test that unconfirmed devices cannot be used."""
     try:
+        from django_otp import match_token
         from django_otp.plugins.otp_totp.models import TOTPDevice
 
         device = TOTPDevice.objects.create(
@@ -343,8 +346,8 @@ def test_unconfirmed_device_not_used(user):
             confirmed=False  # Not confirmed
         )
 
-        # Unconfirmed device should not verify
+        # Login matching only considers confirmed devices
         token = _current_token(device)
-        assert not device.verify_token(token) or device.confirmed is False
+        assert match_token(user, token) is None
     except ImportError:
         pytest.skip("django-otp not installed")
