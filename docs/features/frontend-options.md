@@ -63,7 +63,7 @@ docker build -t myapp .  # Multi-stage build includes npm run build
 
 | Issue | Solution |
 |-------|----------|
-| Vite HMR not working in Docker | Ensure `VITE_DEV_SERVER_HOST=vite` is set in the Django web service environment |
+| Vite HMR not working in Docker | Leave `VITE_DEV_SERVER_HOST` at its default, `localhost`: django-vite writes it into the page, and the browser reaches the `vite` service through the published port 5173 |
 | Styles not updating | Check the `@source` path in `frontend/src/styles.css` points at your templates |
 | Assets 404 in production | Run `python manage.py collectstatic` after building |
 | `django_vite` template errors | Ensure `DEBUG=False` uses built manifest, not dev server |
@@ -73,7 +73,7 @@ docker build -t myapp .  # Multi-stage build includes npm run build
 - htmx, Alpine.js and Tailwind's browser build load from jsDelivr at pinned versions with Subresource Integrity hashes
 - Zero configuration needed
 - For prototyping only: Tailwind's browser build compiles styles in the page at runtime and is not intended for production, so use Vite in production
-- With `security_profile: strict`, the Content Security Policy allows `https://cdn.jsdelivr.net` in `script-src`
+- With `security_profile: strict`, the Content Security Policy allows exactly these three files in `script-src`, not the whole jsDelivr host, which also serves any npm package or GitHub file
 
 #### Content Security Policy
 

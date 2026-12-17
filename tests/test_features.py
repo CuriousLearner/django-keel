@@ -272,7 +272,11 @@ def test_strict_security_profile_enables_csp(generate):
 
 @pytest.mark.parametrize("bundling", ["vite", "cdn"])
 def test_strict_csp_matches_frontend_scripts(generate, bundling):
-    """The strict CSP allows exactly the script origins the htmx-tailwind templates load."""
+    """The strict CSP allows exactly the scripts the htmx-tailwind templates load.
+
+    External scripts are listed by full URL: a host-wide source would also allow any other
+    file that host serves.
+    """
     project = generate(
         frontend="htmx-tailwind", frontend_bundling=bundling, security_profile="strict"
     )
@@ -293,7 +297,7 @@ def test_strict_csp_matches_frontend_scripts(generate, bundling):
         src = re.search(r'\ssrc="([^"]+)"', tag)
         assert src, f"inline script is blocked without a CSP nonce: {tag}"
         url = urlsplit(src.group(1))
-        origins.add(f"{url.scheme}://{url.netloc}" if url.netloc else "'self'")
+        origins.add(src.group(1) if url.netloc else "'self'")
         assert "/alpinejs" not in url.path, f"standard Alpine build needs 'unsafe-eval': {tag}"
     assert set(script_src) == origins
 
