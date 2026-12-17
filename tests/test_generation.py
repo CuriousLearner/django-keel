@@ -169,12 +169,6 @@ def test_python_315_rejects_unsupported_django(generate, django_version):
         generate(python_version="3.15", django_version=django_version)
 
 
-def test_python_315_defaults_to_django_61(generate):
-    """With Python 3.15 the Django default must be a version that supports it."""
-    project = generate(python_version="3.15")
-    assert '"django~=6.1.0",' in (project / "pyproject.toml").read_text()
-
-
 @pytest.mark.parametrize("background_tasks", ["celery", "both"])
 def test_django_61_rejects_celery(generate, background_tasks):
     """django-celery-beat 2.9.0 requires Django<6.1, so the combination can't install."""
@@ -182,7 +176,7 @@ def test_django_61_rejects_celery(generate, background_tasks):
         generate(django_version="6.1", background_tasks=background_tasks)
 
 
-def test_python_315_defaults_produce_an_installable_project(template_dir, temp_dir):
+def test_python_315_defaults_pick_django_61_without_celery(template_dir, temp_dir):
     """Python 3.15 implies Django 6.1, so the background_tasks default must skip Celery.
 
     Driven with defaults=True so the copier.yml default expressions actually run.
