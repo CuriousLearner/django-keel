@@ -704,6 +704,7 @@ def test_project_type_drives_smart_defaults(
         defaults=True,
         unsafe=True,
         vcs_ref="HEAD",
+        skip_tasks=True,
     )
 
     base_settings = (dest / "config/settings/base.py").read_text()

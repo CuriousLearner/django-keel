@@ -1,6 +1,6 @@
 _templates_suffix: .jinja
 _subdirectory: template
-_min_copier_version: "9.3.0"
+_min_copier_version: "9.6.0"
 
 # Single source of truth for the ruff version, referenced by the generated
 # pyproject pin, the pre-commit hook rev, and the post-generation format task
@@ -18,9 +18,12 @@ ruff_version:
 _tasks:
   - "uvx --from 'ruff=={{ ruff_version }}' ruff check --fix --exit-zero . || true"
   - "uvx --from 'ruff=={{ ruff_version }}' ruff format . || true"
-  - "{{ dependency_manager }} lock || true"
+  # Lock on first generation only: copier update runs tasks in its old and new
+  # renders too, and regenerated lockfiles would conflict with the project's own.
+  - command: "{{ dependency_manager }} lock || true"
+    when: "{{ _copier_operation == 'copy' }}"
   - command: "npm install --package-lock-only --prefix frontend || true"
-    when: "{{ frontend == 'htmx-tailwind' and frontend_bundling == 'vite' }}"
+    when: "{{ _copier_operation == 'copy' and frontend == 'htmx-tailwind' and frontend_bundling == 'vite' }}"
 
 # Metadata
 _metadata:

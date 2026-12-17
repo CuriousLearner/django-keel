@@ -32,7 +32,6 @@ RUN groupadd -r appuser && useradd -r -g appuser appuser
 
 # Install system dependencies (curl is used by container health checks)
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq-dev \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
