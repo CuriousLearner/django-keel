@@ -10,8 +10,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0  # Needed so origin/main exists for the CHANGELOG diff
 
       - name: Check PR title follows conventional commits
         uses: amannn/action-semantic-pull-request@v6
@@ -32,18 +30,9 @@ jobs:
             revert
           requireScope: false
 
-      - name: Check for CHANGELOG update
-        run: |
-          if git diff --name-only origin/main...HEAD | grep -q "CHANGELOG.md"; then
-            echo "✅ CHANGELOG.md updated"
-          else
-            echo "⚠️ Warning: CHANGELOG.md not updated"
-            echo "Consider updating CHANGELOG.md for user-facing changes"
-          fi
-
       - name: Check file sizes
         run: |
-          find . -type f -size +1M | grep -v ".git" | while read file; do
+          find . -type f -size +1M | grep -v ".git" | while read -r file; do
             echo "⚠️ Large file detected: $file"
           done
 
@@ -97,7 +86,7 @@ jobs:
 
       - name: Generate project (api=${{ matrix.api }}, frontend=${{ matrix.frontend }}, tasks=${{ matrix.background_tasks }}, stripe=${{ matrix.use_stripe }})
         run: |
-          copier copy . ../test-project \
+          copier copy --vcs-ref=HEAD . ../test-project \
             --data project_name="Test Project" \
             --data project_slug=test_project \
             --data project_description="A test project" \
@@ -131,6 +120,6 @@ jobs:
           TOTAL_FILES=$(find template/ -type f | wc -l)
           echo "Total files: $TOTAL_FILES"
 
-          if [ $TOTAL_FILES -gt 1000 ]; then
+          if [ "$TOTAL_FILES" -gt 1000 ]; then
             echo "⚠️ Warning: Template has >1000 files"
           fi

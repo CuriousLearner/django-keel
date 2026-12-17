@@ -73,7 +73,7 @@ All tests must pass before merging. Use `pytest --collect-only -q` to see the cu
    pytest
 
    # Generate a test project manually
-   copier copy . /tmp/test-project
+   copier copy --vcs-ref=HEAD . /tmp/test-project
    cd /tmp/test-project
    cat .env.example > .env
    docker compose up -d
@@ -110,6 +110,12 @@ git commit -m "feat: add GitLab CI support"
 git commit -m "fix: resolve YAML indentation in docker-compose"
 git commit -m "docs: update installation guide"
 ```
+
+### Releases
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Pull requests are squash-merged, so the PR title becomes the commit message that decides the next version: `feat:` bumps the minor version, a breaking change (`feat!:`) also the minor version until 1.0, and every other type the patch version. Most changes here alter generated projects, so every type except `test:` and `style:` goes into the next release. On every push to `main`, release-please updates an open release PR with the next version and the CHANGELOG entries. Merging that PR tags the release (`vX.Y.Z`), which `copier copy` and `copier update` check out by default, and publishes a GitHub release with a generated demo project attached.
+
+Because copier checks out the latest release tag by default, pass `--vcs-ref=HEAD` when generating from a local checkout to test your working copy, as the commands in this guide and CI do.
 
 ## Project Structure
 
@@ -153,10 +159,10 @@ To test generated projects manually:
 
 ```bash
 # Basic project
-copier copy . /tmp/test-basic
+copier copy --vcs-ref=HEAD . /tmp/test-basic
 
 # With specific features
-copier copy . /tmp/test-full \
+copier copy --vcs-ref=HEAD . /tmp/test-full \
   --data api_style=both \
   --data background_tasks=celery \
   --data deployment_targets='["kubernetes"]'
@@ -175,7 +181,6 @@ docker compose up -d
 - ✅ All tests pass (`pytest`)
 - ✅ Code is linted (`ruff check .`)
 - ✅ Code is formatted (`ruff format .`)
-- ✅ CHANGELOG.md is updated
 - ✅ Documentation is updated if needed
 - ✅ Commit messages follow conventional commits
 
