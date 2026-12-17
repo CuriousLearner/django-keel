@@ -60,6 +60,12 @@ class TestFeatureFlagUtilities:
 
         assert is_feature_enabled("test_feature", user=user) is True
 
+    def test_is_feature_enabled_with_user_is_stable_for_rollouts(self, user):
+        """A percentage rollout gives a user-only check the same answer every time."""
+        Flag.objects.create(name="rollout", percent=50)
+
+        assert {is_feature_enabled("rollout", user=user) for _ in range(20)} == {False}
+
     def test_is_switch_enabled(self):
         """Test is_switch_enabled."""
         Switch.objects.create(name="test_switch", active=True)

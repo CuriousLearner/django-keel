@@ -31,10 +31,11 @@ def is_feature_enabled(feature_name, request=None, user=None):
         return flag_is_active(request, feature_name)
 
     if user:
-        # waffle checks flags against a request, so build a bare one for this user
+        # waffle checks flags against a request, so build a bare one for this user;
+        # read_only stops a percentage rollout from drawing a fresh random result per call
         request = HttpRequest()
         request.user = user
-        return flag_is_active(request, feature_name)
+        return flag_is_active(request, feature_name, read_only=True)
 
     # No user context, check if it's a switch
     return switch_is_active(feature_name)

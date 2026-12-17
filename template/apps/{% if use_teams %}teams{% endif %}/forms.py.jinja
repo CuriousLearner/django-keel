@@ -23,6 +23,9 @@ class TeamCreateForm(forms.ModelForm):
         slug = self.cleaned_data.get("slug")
         if not slug:
             slug = slugify(self.cleaned_data.get("name", ""))
+        if not slug:
+            # e.g. a name with no ASCII letters or digits; team URLs need an ASCII slug
+            raise forms.ValidationError(_("Enter a slug using letters, numbers, hyphens or underscores."))
         return slug
 
 
