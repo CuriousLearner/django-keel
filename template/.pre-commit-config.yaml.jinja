@@ -5,6 +5,9 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
       - id: check-yaml
+        # Kubernetes manifests hold several documents; Helm templates aren't plain YAML
+        args: [--allow-multiple-documents]
+        exclude: ^deploy/k8s/helm/.*/templates/
       - id: check-added-large-files
       - id: check-json
       - id: check-toml

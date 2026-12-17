@@ -41,7 +41,7 @@ dev = [
     "ruff>=0.17.7,<0.18",
     "ty>=1.4.0",
     "plumbum>=2.0.2",
-    "pre-commit>=4.7.0",
+    "prek>=0.6.1",
 ]
 
 [project.urls]

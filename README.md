@@ -423,7 +423,7 @@ The repo CI does not build Docker images or run the generated project's test sui
   - Modern Python 3.12+ type hints
 - **ty + django-stubs** for type checking
 - **pytest** with coverage reporting (uploaded to Codecov in CI)
-- **pre-commit** hooks for automated quality checks
+- **prek** Git hooks for automated quality checks
 - **Just** task runner with essential commands:
   ```bash
   just dev            # Start development server

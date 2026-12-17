@@ -215,15 +215,15 @@ just typecheck             # or: uv run ty check
 just check                 # lint + typecheck + test
 ```
 
-### Pre-commit Hooks
+### Git Hooks
 
-Install pre-commit hooks to run checks automatically:
+Install the Git hooks with prek to run checks automatically on every commit:
 
 ```bash
-uv run pre-commit install
+uv run prek install
 
 # Run manually
-uv run pre-commit run --all-files
+uv run prek run --all-files
 ```
 
 ## Deployment

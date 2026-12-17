@@ -51,7 +51,7 @@ Related to #
 - [ ] All template tests pass (`pytest`)
 - [ ] Generated project tests pass (`just test` in generated project)
 - [ ] Docker builds successfully
-- [ ] Pre-commit hooks pass
+- [ ] Git hooks pass (`prek run --all-files`)
 - [ ] Tested with multiple project types (if applicable)
 - [ ] Tested with different configuration combinations
 - [ ] Manual testing completed
