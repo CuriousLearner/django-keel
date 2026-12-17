@@ -113,7 +113,7 @@ git commit -m "docs: update installation guide"
 
 ### Releases
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please). Pull requests are squash-merged, so the PR title becomes the commit message that decides the next version: `fix:` bumps the patch version, `feat:` the minor version, and a breaking change (`feat!:`) the minor version until 1.0. On every push to `main`, release-please updates an open release PR with the next version and the CHANGELOG entries. Merging that PR tags the release (`vX.Y.Z`), which `copier copy` and `copier update` check out by default, and publishes a GitHub release with a generated demo project attached.
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Pull requests are squash-merged, so the PR title becomes the commit message that decides the next version: `feat:` bumps the minor version, a breaking change (`feat!:`) also the minor version until 1.0, and every other type the patch version. Most changes here alter generated projects, so every type except `test:` and `style:` goes into the next release. On every push to `main`, release-please updates an open release PR with the next version and the CHANGELOG entries. Merging that PR tags the release (`vX.Y.Z`), which `copier copy` and `copier update` check out by default, and publishes a GitHub release with a generated demo project attached.
 
 Because copier checks out the latest release tag by default, pass `--vcs-ref=HEAD` when generating from a local checkout to test your working copy, as the commands in this guide and CI do.
 

@@ -22,9 +22,6 @@ jobs:
     steps:
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
-        with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
 
   demo-project:
     name: Attach demo project
