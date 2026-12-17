@@ -21,7 +21,7 @@ This guide will help you get {{ project_name }} up and running.
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/CuriousLearner/django-keel
+git clone {{ git_repository_url or '<your-repository-url>' }}
 cd {{ project_slug }}
 ```
 
@@ -47,15 +47,27 @@ cp .env.example .env
 ### 4. Start Services
 
 ```bash
-docker compose up -d
+docker compose up -d {{ dev_backing_services }}
 ```
 
-This starts:
+This starts the backing services; the app itself runs on your machine:
 - PostgreSQL
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 - Redis
 {% endif -%}
 - Mailpit (email testing)
+{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' -%}
+- Vite dev server
+{% endif -%}
+{% if frontend == 'nextjs' -%}
+- Next.js dev server
+{% endif -%}
+{% if background_tasks in ['temporal', 'both'] -%}
+- Temporal server and UI
+{% endif -%}
+{% if observability_level == 'full' -%}
+- Jaeger (tracing)
+{% endif -%}
 
 ### 5. Database Setup
 

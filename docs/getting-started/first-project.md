@@ -152,7 +152,7 @@ Run everything locally without Docker. Requires local PostgreSQL and Redis (or c
 
 ```bash
 # 1. Install dependencies
-uv sync
+uv sync --all-extras
 
 # 2. Configure environment variables
 cp .env.example .env
@@ -254,7 +254,7 @@ If you get import errors:
 ```bash
 # Reinstall dependencies
 rm -rf .venv
-uv sync
+uv sync --all-extras
 ```
 
 ## Get Help

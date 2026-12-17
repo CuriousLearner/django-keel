@@ -310,3 +310,12 @@ license:
 
 # Post-generation instructions are now provided in the template's README
 # instead of using _tasks to avoid the "unsafe feature" warning
+
+# Compose services the local setup guides start. The app runs on the host, so the
+# containers that mount the project and run `uv run` (web, Celery, the Temporal
+# worker) are left out: they would rebuild the host's .venv for their own Python.
+# Not a prompt (when: false).
+dev_backing_services:
+  type: str
+  when: false
+  default: "db{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} redis{% endif %} mailpit{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %} vite{% endif %}{% if frontend == 'nextjs' %} nextjs{% endif %}{% if background_tasks in ['temporal', 'both'] %} temporal temporal-ui{% endif %}{% if observability_level == 'full' %} jaeger{% endif %}"

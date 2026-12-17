@@ -75,7 +75,7 @@ Notes:
 cd my-awesome-project
 
 # Install dependencies
-uv sync
+uv sync --all-extras
 
 # Start services
 docker compose up -d
@@ -441,7 +441,7 @@ docker compose exec redis redis-cli ping
 ```bash
 # Reinstall dependencies
 rm -rf .venv
-uv sync
+uv sync --all-extras
 ```
 
 ### Migration Conflicts

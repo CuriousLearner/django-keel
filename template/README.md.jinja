@@ -95,7 +95,8 @@ Description: {{ project_description }}"
 
 4. **Start development services**
    ```bash
-   docker compose up -d
+   # Backing services; the app itself runs on your machine
+   docker compose up -d {{ dev_backing_services }}
    ```
 
 5. **Create and apply migrations**
@@ -141,7 +142,8 @@ Description: {{ project_description }}"
 
 3. **Start development services**
    ```bash
-   docker compose up -d
+   # Backing services; the app itself runs on your machine
+   docker compose up -d {{ dev_backing_services }}
    ```
 
 4. **Create and apply migrations**

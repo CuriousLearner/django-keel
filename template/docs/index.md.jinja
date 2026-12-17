@@ -118,7 +118,7 @@ Welcome to the {{ project_name }} documentation!
 
 ```bash
 # Clone the repository
-git clone {{ git_repository_url }}
+git clone {{ git_repository_url or '<your-repository-url>' }}
 cd {{ project_slug }}
 
 # Install dependencies
@@ -128,8 +128,8 @@ uv sync --all-extras
 poetry install
 {% endif %}
 
-# Start development services
-docker compose up -d
+# Start backing services; the app itself runs on your machine
+docker compose up -d {{ dev_backing_services }}
 
 # Run migrations
 just migrate
