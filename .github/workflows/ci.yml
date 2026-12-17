@@ -106,6 +106,7 @@ jobs:
             --data author_name="Django Keel CI" \
             --data author_email="ci@django-keel.test" \
             --data project_type=${{ matrix.project-type }} \
+            --data use_2fa=${{ matrix.project-type == 'api' }} \
             --defaults \
             --trust
 
