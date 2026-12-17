@@ -239,7 +239,7 @@ signal.signal(signal.SIGTERM, graceful_shutdown)
 # Same services dev and prod
 services:
   db:
-    image: postgres:16
+    image: postgres:18
   redis:
     image: redis:7
   web:

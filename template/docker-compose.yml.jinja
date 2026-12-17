@@ -36,13 +36,13 @@ services:
         required: false
 
   db:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_DB: {{ project_slug }}_db
       POSTGRES_USER: {{ project_slug }}_user
       POSTGRES_PASSWORD: {{ project_slug }}_password
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     ports:
       - "5432:5432"
     healthcheck:

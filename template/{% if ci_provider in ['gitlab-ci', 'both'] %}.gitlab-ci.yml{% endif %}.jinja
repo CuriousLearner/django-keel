@@ -37,7 +37,7 @@ test:
   stage: test
   image: python:{{ python_version }}
   services:
-    - postgres:16-alpine
+    - postgres:18-alpine
 {% if cache == 'redis' %}
     - redis:7-alpine
 {% endif %}
