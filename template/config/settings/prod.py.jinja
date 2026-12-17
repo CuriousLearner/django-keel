@@ -28,7 +28,18 @@ CSRF_COOKIE_SAMESITE = "Lax"
 CONTENT_SECURITY_POLICY = {
     "DIRECTIVES": {
         "default-src": ("'self'",),
+{% if frontend == 'htmx-tailwind' and frontend_bundling == 'cdn' -%}
+        # Exactly the files templates/base.html loads: allowing the whole jsDelivr host
+        # would also allow any npm package or GitHub file it serves
+        "script-src": (
+            "'self'",
+            "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js",
+            "https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js",
+            "https://cdn.jsdelivr.net/npm/@alpinejs/csp@3.17.6/dist/cdn.min.js",
+        ),
+{% else -%}
         "script-src": ("'self'",),
+{% endif -%}
         "style-src": ("'self'", "'unsafe-inline'"),
         "img-src": ("'self'", "data:", "https:"),
         "font-src": ("'self'", "data:"),

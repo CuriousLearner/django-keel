@@ -227,7 +227,7 @@ Generated projects ship with production security defaults:
 
 ### security_profile: strict
 
-`security_profile: strict` adds a Content Security Policy via **django-csp** (dependency + middleware), with directives locked down to `'self'` plus minimal allowances for inline styles, data URIs, and HTTPS images.
+`security_profile: strict` adds a Content Security Policy via **django-csp** (dependency + middleware), with directives locked down to `'self'` plus minimal allowances for inline styles, data URIs, and HTTPS images. With `frontend_bundling: cdn`, `script-src` also allows the three pinned jsDelivr files the base template loads, by full URL rather than the whole host.
 
 ### Optional: SOPS
 

@@ -103,7 +103,7 @@ just dev
 ### Frontend Options
 
 - **`none`**: API-only backend
-- **`htmx-tailwind`**: HTMX + Tailwind CSS + Alpine.js (recommended for Django developers); assets bundled with Vite (`frontend_bundling: vite`, default) or loaded from CDN (`frontend_bundling: cdn`)
+- **`htmx-tailwind`**: HTMX + Tailwind CSS + Alpine.js (recommended for Django developers); assets bundled with Vite (`frontend_bundling: vite`, default) or loaded from CDN for prototyping (`frontend_bundling: cdn`)
 - **`nextjs`**: Generates a `frontend/README.md` with `npx create-next-app` instructions — you scaffold Next.js yourself
 
 ### Observability Levels

@@ -280,7 +280,7 @@ def test_htmx_frontend_templates_generated(generate):
     frontend_dir = project / "frontend"
     assert (frontend_dir / "package.json").exists()
     assert (frontend_dir / "vite.config.js").exists()
-    assert (frontend_dir / "tailwind.config.js").exists()
+    assert (frontend_dir / "src/styles.css").exists()
 
     # Check Django settings include django_vite
     settings = project / "config" / "settings" / "base.py"
@@ -305,7 +305,7 @@ def test_htmx_frontend_cdn_mode(generate):
     frontend_dir = project / "frontend"
     assert not (frontend_dir / "package.json").exists()
     assert not (frontend_dir / "vite.config.js").exists()
-    assert not (frontend_dir / "tailwind.config.js").exists()
+    assert not (frontend_dir / "src/styles.css").exists()
 
 
 def test_nextjs_frontend_generated(generate):
