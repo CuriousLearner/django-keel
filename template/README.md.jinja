@@ -169,13 +169,14 @@ Description: {{ project_description }}"
    ```
 {% endif -%}
 
-**Upgrading from PostgreSQL 16:** the `db` service runs PostgreSQL 18, which can't open a volume created by PostgreSQL 16, so `db` exits with an error. If your local data is disposable, drop the volumes with `docker compose down -v`. To keep it, dump the database while `db` still runs PostgreSQL 16, then restore it after switching:
+**Upgrading from PostgreSQL 16:** the `db` service runs PostgreSQL 18, which can't open a volume created by PostgreSQL 16, so `db` exits with an error. If your local data is disposable, drop the volumes with `docker compose down -v`. To keep it, dump the database while `db` still runs PostgreSQL 16 (if `db` already exited on 18, put back the previous `docker-compose.yml` and start `db` first), then restore it after switching. `test -s` stops the second step when the dump is empty, so a failed dump never reaches `down -v`:
 
 ```bash
+# 1. While db still runs PostgreSQL 16:
 docker compose exec -T db pg_dump -U {{ project_slug }}_user {{ project_slug }}_db > backup.sql
-# after switching to PostgreSQL 18:
-docker compose down -v && docker compose up -d --wait db
-docker compose exec -T db psql -U {{ project_slug }}_user -d {{ project_slug }}_db < backup.sql
+# 2. After switching to PostgreSQL 18:
+test -s backup.sql && docker compose down -v && docker compose up -d --wait db \
+  && docker compose exec -T db psql -U {{ project_slug }}_user -d {{ project_slug }}_db < backup.sql
 ```
 
 ### Using Justfile (Recommended)

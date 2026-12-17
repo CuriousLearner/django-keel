@@ -66,7 +66,7 @@ kubectl apply -k deploy/k8s/kustomize/overlays/prod
 The template ships a CloudNativePG cluster manifest at `deploy/k8s/operators/postgresql-cluster.yaml`. Install the operator first:
 
 ```bash
-kubectl apply -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.25/releases/cnpg-1.25.0.yaml
+kubectl apply -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.31/releases/cnpg-1.31.0.yaml
 ```
 
 See `deploy/k8s/README.md` in your generated project for the full walkthrough, including local development with Minikube.

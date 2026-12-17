@@ -67,7 +67,7 @@ docker images | grep {{ project_slug | replace("_", "-") }}
 
 ### Step 3: Configure for Local Testing
 
-The deployment includes a simple PostgreSQL StatefulSet for local testing. For production, consider using CloudNativePG or a managed database service.
+The base kustomization deploys a CloudNativePG cluster, so install the CloudNativePG operator first (see Choose Database Option below), or switch to the included single-replica PostgreSQL StatefulSet for a quick local test.
 
 Update the configmap for local testing:
 ```bash
@@ -141,7 +141,7 @@ kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-worker
 kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-beat
 
 # View PostgreSQL logs
-kubectl logs {{ project_slug | replace("_", "-") }}-pg-0
+kubectl logs {{ project_slug | replace("_", "-") }}-pg-1
 
 # View Redis logs
 kubectl logs deployment/{{ project_slug | replace("_", "-") }}-redis
@@ -184,7 +184,7 @@ The Kubernetes deployment includes:
 - **Web Pods**: Django application with Gunicorn (2 replicas)
 - **Celery Workers**: Background task processors (2 replicas)
 - **Celery Beat**: Periodic task scheduler (1 replica)
-- **PostgreSQL**: Database (StatefulSet with persistent volume)
+- **PostgreSQL**: CloudNativePG cluster (or the single-replica StatefulSet, Option A)
 - **Redis**: Cache and Celery broker (1 replica)
 
 ### Step 1: Prepare Container Registry
@@ -272,7 +272,7 @@ images:
 
 #### Option A: Simple PostgreSQL (Development/Testing)
 
-Uses the included `postgresql-simple.yaml`, a single-replica StatefulSet. `kustomization.yaml` lists `postgresql-cluster.yaml` by default, so replace that entry with `postgresql-simple.yaml`.
+Uses the included `postgresql-simple.yaml`, a single-replica StatefulSet. `kustomization.yaml` lists `postgresql-cluster.yaml` by default, so replace that entry with `postgresql-simple.yaml`, and point `DATABASE_URL` in `configmap.yaml` at it: `postgresql://{{ project_slug }}_user:changeme@{{ project_slug | replace("_", "-") }}-pg:5432/{{ project_slug }}_db`.
 
 #### Option B: CloudNativePG Operator (Production)
 
@@ -280,7 +280,7 @@ Uses the included `postgresql-simple.yaml`, a single-replica StatefulSet. `kusto
 
 ```bash
 # Install CloudNativePG operator
-kubectl apply -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.22/releases/cnpg-1.22.0.yaml
+kubectl apply -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.31/releases/cnpg-1.31.0.yaml
 
 # Wait for operator
 kubectl wait --for=condition=Available --timeout=300s \
@@ -511,14 +511,14 @@ kubectl describe pod <pod-name>
 
 ```bash
 # Check PostgreSQL status
-kubectl get pods -l component=postgresql
+kubectl get pods -l cnpg.io/cluster={{ project_slug | replace("_", "-") }}-pg
 
 # View PostgreSQL logs
-kubectl logs {{ project_slug | replace("_", "-") }}-pg-0
+kubectl logs {{ project_slug | replace("_", "-") }}-pg-1
 
 # Test connectivity from web pod
 kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
-  nc -zv {{ project_slug | replace("_", "-") }}-pg 5432
+  nc -zv {{ project_slug | replace("_", "-") }}-pg-rw 5432
 ```
 
 #### Celery Tasks Not Running
