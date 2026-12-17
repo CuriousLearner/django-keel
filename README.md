@@ -61,7 +61,7 @@ Before diving in, here's what's **included by default**, **optional**, or **plan
 
 | Feature                                | Status      | Notes                                    |
 | -------------------------------------- | ----------- | ---------------------------------------- |
-| **Django 6.0/5.2 + Python 3.12/3.13/3.14** | ✅ Included | Django 6.0 by default (`django_version`) |
+| **Django 6.1/6.0/5.2 + Python 3.12/3.13/3.14/3.15** | ✅ Included | Django 6.0 by default (`django_version`); Python 3.15 requires Django 6.1, which can't use Celery until django-celery-beat supports it |
 | **Custom User Model**                  | ✅ Included | Email-based authentication               |
 | **Split Settings (dev/test/prod)**     | ✅ Included | 12-Factor App ready                      |
 | **Docker + Compose**                   | ✅ Included | Local development                        |
@@ -153,8 +153,8 @@ When you press Enter on every prompt (choosing defaults for `project_type: custo
 project_type: custom # Or: saas, api, web-app, internal-tool
 
 # Tech Stack
-python_version: "3.14" # Or: "3.13", "3.12"
-django_version: "6.0" # Or: "5.2"
+python_version: "3.14" # Or: "3.15", "3.13", "3.12"
+django_version: "6.0" # Or: "6.1", "5.2"
 dependency_manager: uv # Or: poetry
 
 # Database & Cache
@@ -286,18 +286,18 @@ Breaking changes are listed under **⚠ BREAKING CHANGES** in the CHANGELOG and 
 
 ### Tested Combinations
 
-The template's CI generates a project for every combination of Python 3.12/3.13/3.14 and Django 5.2/6.0 and verifies the versions are correctly pinned in the generated `pyproject.toml`.
+The template's CI generates a project for every supported combination of Python 3.12/3.13/3.14/3.15 and Django 5.2/6.0/6.1 (Python 3.15 requires Django 6.1) and verifies the versions are correctly pinned in the generated `pyproject.toml`.
 
 ### Support Policy
 
-- **Python**: Last 2-3 minor versions (currently 3.12, 3.13, 3.14)
-- **Django**: Last 2-3 minor versions (currently 5.2, 6.0)
+- **Python**: Last 4 minor versions (currently 3.12, 3.13, 3.14, 3.15)
+- **Django**: Last 2-3 minor versions (currently 5.2, 6.0, 6.1)
 
 ### CI Testing
 
 On every commit, the template repo's CI runs:
 
-- ✅ Template test suite (pytest) on Python 3.12/3.13/3.14
+- ✅ Template test suite (pytest) on Python 3.12/3.13/3.14/3.15
 - ✅ Project generation for all project types (saas, api, web-app, internal-tool) with structure checks and a scan for unrendered Jinja syntax
 - ✅ Project generation for every Python + Django version combination with version pin checks
 - ✅ Code quality on the template repo (ruff, ty)
@@ -310,7 +310,7 @@ The repo CI does not build Docker images or run the generated project's test sui
 
 ### 🎯 Core
 
-- **Django 5.2/6.0** with Python 3.12/3.13/3.14 support
+- **Django 5.2/6.0/6.1** with Python 3.12/3.13/3.14/3.15 support
 - **uv** or **Poetry** for blazing-fast dependency management
 - **[12-Factor App](https://12factor.net/) aligned** - Implements all 12 factors in practice ([docs](docs/12-factor.md))
   - Single codebase with multiple deploys

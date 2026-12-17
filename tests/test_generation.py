@@ -137,7 +137,7 @@ def test_uv_pyproject_generated(generate):
     content = pyproject.read_text()
     assert "[project]" in content
     assert "dependencies" in content
-    assert "django>=" in content
+    assert '"django~=' in content
 
 
 def test_poetry_pyproject_generated(generate):
@@ -150,6 +150,59 @@ def test_poetry_pyproject_generated(generate):
     assert "[tool.poetry]" in content
     assert "[tool.poetry.dependencies]" in content
     assert "django" in content
+
+
+@pytest.mark.parametrize(
+    ("dependency_manager", "django_pin"),
+    [("uv", '"django~=5.2.0",'), ("poetry", 'django = "~=5.2.0"')],
+)
+def test_django_pinned_to_chosen_series(generate, dependency_manager, django_pin):
+    """Choosing 5.2 must install 5.2.x; a bare `>=5.2` resolves to the newest Django."""
+    project = generate(dependency_manager=dependency_manager, django_version="5.2")
+    assert django_pin in (project / "pyproject.toml").read_text()
+
+
+@pytest.mark.parametrize("django_version", ["5.2", "6.0"])
+def test_python_315_rejects_unsupported_django(generate, django_version):
+    """Django 5.2 and 6.0 do not support Python 3.15, so copier refuses the combination."""
+    with pytest.raises(ValueError, match=f"Django {django_version} does not support Python 3.15"):
+        generate(python_version="3.15", django_version=django_version)
+
+
+@pytest.mark.parametrize("background_tasks", ["celery", "both"])
+def test_django_61_rejects_celery(generate, background_tasks):
+    """django-celery-beat 2.9.0 requires Django<6.1, so the combination can't install."""
+    with pytest.raises(ValueError, match=r"django-celery-beat does not support Django 6\.1"):
+        generate(django_version="6.1", background_tasks=background_tasks)
+
+
+def test_python_315_defaults_pick_django_61_without_celery(template_dir, temp_dir):
+    """Python 3.15 implies Django 6.1, so the background_tasks default must skip Celery.
+
+    Driven with defaults=True so the copier.yml default expressions actually run.
+    """
+    from copier import run_copy
+
+    dest = temp_dir / "py315"
+    run_copy(
+        str(template_dir),
+        str(dest),
+        data={
+            "project_name": "T",
+            "project_slug": "t_app",
+            "project_description": "t",
+            "author_name": "A",
+            "author_email": "a@b.com",
+            "python_version": "3.15",
+        },
+        defaults=True,
+        unsafe=True,
+        vcs_ref="HEAD",
+    )
+
+    pyproject = (dest / "pyproject.toml").read_text()
+    assert '"django~=6.1.0",' in pyproject
+    assert "celery" not in pyproject
 
 
 def test_poetry_whitenoise_unconditional(generate):
