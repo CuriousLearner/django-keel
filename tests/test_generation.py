@@ -435,11 +435,13 @@ def test_devcontainer_compose_override_is_valid_yaml(generate):
     assert config["services"]["web"]["command"] == "sleep infinity"
 
 
-def test_answers_file_records_every_answer(generate, copier_answers):
+def test_answers_file_records_every_answer(generate, copier_answers, template_dir):
     """copier update re-asks with the recorded answers as defaults, so an answer missing
-    from .copier-answers.yml silently resets to the template default."""
+    from .copier-answers.yml silently resets to the template default, and it finds the
+    template through _src_path, which must be the source the project came from."""
     project = generate(frontend="htmx-tailwind", frontend_bundling="cdn", django_version="5.2")
     answers = yaml.safe_load((project / ".copier-answers.yml").read_text())
+    assert answers["_src_path"] == str(template_dir)
     assert answers["frontend_bundling"] == "cdn"
     assert str(answers["django_version"]) == "5.2"
     assert set(copier_answers) <= set(answers)
