@@ -179,10 +179,10 @@ jobs:
             static-page: /admin/login/
             extra-data: --data use_channels=true --data cache=none
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install Poetry
         if: matrix.dependency-manager == 'poetry'
@@ -351,6 +351,8 @@ jobs:
       - name: Check for secrets
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
+          # The action runs this scanner image tag (default: latest); keep it in step with the pin
+          version: 3.100.1
           path: ./
           # Only set on pull_request events; empty on push so the action
           # derives the commit range from the push payload itself.

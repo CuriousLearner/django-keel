@@ -641,12 +641,14 @@ def test_dependabot_covers_project_ecosystems(generate, answers, python_ecosyste
     assert all(u["cooldown"] == {"default-days": 7} for u in updates)
 
 
-def test_workflow_actions_pinned_to_commit_sha(generate, template_dir):
-    """Every action in this repo's and generated workflows is pinned to a commit SHA."""
-    project = generate(deployment_targets=["flyio", "aws-ecs-fargate"])
+def test_workflow_actions_pinned_to_commit_sha(template_dir):
+    """Every action in this repo's and the template's workflows is pinned to a commit SHA.
+
+    Reads the workflow templates directly so every option branch (Poetry, Sentry) is covered.
+    """
     workflows = [
         *(template_dir / ".github/workflows").glob("*.yml"),
-        *(project / ".github/workflows").glob("*.yml"),
+        *(template_dir / "template/.github/workflows").glob("*.jinja"),
     ]
     assert len(workflows) > 4
 
