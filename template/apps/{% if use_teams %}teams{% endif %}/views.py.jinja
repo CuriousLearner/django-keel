@@ -179,6 +179,7 @@ class TeamInvitationAcceptView(LoginRequiredMixin, View):
             TeamInvitation,
             token=token,
             status="pending",
+            team__is_active=True,
         )
 
         if not invitation.is_valid():

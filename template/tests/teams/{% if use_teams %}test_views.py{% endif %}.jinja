@@ -248,6 +248,25 @@ class TestTeamInvitationViews:
             user=user
         ).exists()
 
+    def test_accept_invitation_for_deleted_team(self, client, user, team, team_owner):
+        """A soft-deleted team's pending invitations can no longer be accepted."""
+        invitation = TeamInvitation.objects.create(
+            team=team,
+            email=user.email,
+            role="member",
+            invited_by=team_owner
+        )
+        team.is_active = False
+        team.save()
+
+        client.force_login(user)
+        response = client.get(
+            reverse("teams:invitation_accept", kwargs={"token": invitation.token})
+        )
+
+        assert response.status_code == 404
+        assert not TeamMember.objects.filter(team=team, user=user).exists()
+
     def test_accept_invitation_wrong_email(self, client, user, team, team_owner):
         """Test accepting invitation with wrong email."""
         invitation = TeamInvitation.objects.create(
