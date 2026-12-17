@@ -124,13 +124,17 @@ class TeamDeleteView(TeamOwnerRequiredMixin, DeleteView):
         """Filter to active teams only."""
         return Team.objects.filter(is_active=True)
 
-    def delete(self, request, *args, **kwargs):
-        """Soft delete the team."""
-        self.object = self.get_object()
+    def form_valid(self, form):
+        """Soft delete the team; DeleteView's POST handler would delete the row."""
         self.object.is_active = False
         self.object.save()
-        messages.success(request, _("Team deleted successfully!"))
+        messages.success(self.request, _("Team deleted successfully!"))
         return redirect(self.get_success_url())
+
+    def delete(self, request, *args, **kwargs):
+        """Soft delete on HTTP DELETE as well."""
+        self.object = self.get_object()
+        return self.form_valid(self.get_form())
 
 
 class TeamInvitationCreateView(TeamAdminRequiredMixin, CreateView):
@@ -175,6 +179,7 @@ class TeamInvitationAcceptView(LoginRequiredMixin, View):
             TeamInvitation,
             token=token,
             status="pending",
+            team__is_active=True,
         )
 
         if not invitation.is_valid():

@@ -248,6 +248,25 @@ class TestTeamInvitationViews:
             user=user
         ).exists()
 
+    def test_accept_invitation_for_deleted_team(self, client, user, team, team_owner):
+        """A soft-deleted team's pending invitations can no longer be accepted."""
+        invitation = TeamInvitation.objects.create(
+            team=team,
+            email=user.email,
+            role="member",
+            invited_by=team_owner
+        )
+        team.is_active = False
+        team.save()
+
+        client.force_login(user)
+        response = client.get(
+            reverse("teams:invitation_accept", kwargs={"token": invitation.token})
+        )
+
+        assert response.status_code == 404
+        assert not TeamMember.objects.filter(team=team, user=user).exists()
+
     def test_accept_invitation_wrong_email(self, client, user, team, team_owner):
         """Test accepting invitation with wrong email."""
         invitation = TeamInvitation.objects.create(
@@ -395,3 +414,29 @@ class TestTeamMemberViews:
             user=team_owner
         )
         assert owner_member.is_active is True
+
+
+@pytest.mark.django_db
+class TestTeamDeleteView:
+    """Test TeamDeleteView."""
+
+    def test_post_soft_deletes_team(self, client, team_owner, team):
+        """The confirm form deactivates the team and keeps its rows."""
+        client.force_login(team_owner)
+        response = client.post(reverse("teams:delete", kwargs={"team_slug": team.slug}))
+
+        assert response.status_code == 302
+        assert response["Location"] == reverse("teams:list")
+        team.refresh_from_db()
+        assert team.is_active is False
+        assert TeamMember.objects.filter(team=team, user=team_owner).exists()
+
+    def test_http_delete_soft_deletes_team(self, client, team_owner, team):
+        """HTTP DELETE deactivates the team the same way as the form."""
+        client.force_login(team_owner)
+        response = client.delete(reverse("teams:delete", kwargs={"team_slug": team.slug}))
+
+        assert response.status_code == 302
+        assert response["Location"] == reverse("teams:list")
+        team.refresh_from_db()
+        assert team.is_active is False
