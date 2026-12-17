@@ -1,0 +1,10 @@
+"""Tests for runtime typing support."""
+from django.contrib import admin
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
+
+def test_django_classes_are_subscriptable_at_runtime():
+    """Base settings call django_stubs_ext.monkeypatch(), so ModelAdmin[User] works."""
+    assert admin.ModelAdmin[User] is admin.ModelAdmin

@@ -2,6 +2,7 @@
 
 import json
 import py_compile
+import tomllib
 
 import pytest
 import yaml
@@ -183,6 +184,22 @@ def test_coverage_targets_apps_and_config(generate, dep_manager):
     # pytest.ini is the single canonical pytest config
     assert "[tool.pytest.ini_options]" not in pyproject
     assert (project / "pytest.ini").exists()
+
+
+@pytest.mark.parametrize("dep_manager", ["uv", "poetry"])
+def test_django_stubs_ext_is_a_runtime_dependency(generate, dep_manager):
+    """Settings call django_stubs_ext.monkeypatch(); prod installs skip dev deps."""
+    project = generate(dependency_manager=dep_manager)
+    data = tomllib.loads((project / "pyproject.toml").read_text())
+    runtime = (
+        data["project"]["dependencies"]
+        if dep_manager == "uv"
+        else data["tool"]["poetry"]["dependencies"]
+    )
+    assert any(dep.startswith("django-stubs-ext") for dep in runtime)
+
+    settings = (project / "config/settings/base.py").read_text()
+    assert "django_stubs_ext.monkeypatch()" in settings
 
 
 # API Style Tests
