@@ -18,12 +18,16 @@ repos:
         args: [--fix, --exit-non-zero-on-fix]
       - id: ruff-format
 
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.4.1
+  - repo: local
     hooks:
-      - id: mypy
-        additional_dependencies:
-          - django-stubs
-{%- if api_style in ['drf', 'both'] %}
-          - djangorestframework-stubs
+      - id: ty
+        name: ty
+{%- if dependency_manager == 'uv' %}
+        entry: uv run --extra dev ty check
+        files: (\.pyi?|^pyproject\.toml|^uv\.lock)$
+{%- else %}
+        entry: poetry run ty check
+        files: (\.pyi?|^pyproject\.toml|^poetry\.lock)$
 {%- endif %}
+        language: system
+        pass_filenames: false

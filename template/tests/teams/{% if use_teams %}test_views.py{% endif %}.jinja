@@ -101,6 +101,16 @@ class TestTeamCreateView:
         assert response.status_code == 302
         assert Team.objects.filter(slug="another-team").exists()
 
+    def test_create_team_name_without_ascii_slug(self, client, user):
+        """A name that slugifies to nothing asks for a slug instead of failing."""
+        client.force_login(user)
+
+        response = client.post(reverse("teams:create"), {"name": "日本チーム"})
+
+        assert response.status_code == 200
+        assert "slug" in response.context["form"].errors
+        assert not Team.objects.filter(name="日本チーム").exists()
+
 
 @pytest.mark.django_db
 class TestTeamDetailView:

@@ -26,7 +26,7 @@ lint:
 
 # Type check
 typecheck:
-    {% if dependency_manager == 'uv' -%}uv run {% else -%}poetry run {% endif %}mypy .
+    {% if dependency_manager == 'uv' -%}uv run {% else -%}poetry run {% endif %}ty check
 
 # Run all quality checks
 check: lint typecheck test

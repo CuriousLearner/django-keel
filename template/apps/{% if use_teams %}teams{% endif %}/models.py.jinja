@@ -1,9 +1,15 @@
 """Teams and multi-tenancy models."""
 import secrets
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+
+if TYPE_CHECKING:
+    from django_stubs_ext.db.models.manager import RelatedManager
 
 
 class Team(models.Model):
@@ -53,6 +59,9 @@ class Team(models.Model):
     created_at = models.DateTimeField(_("created at"), auto_now_add=True)
     updated_at = models.DateTimeField(_("updated at"), auto_now=True)
     is_active = models.BooleanField(_("active"), default=True)
+
+    # Reverse accessors are invisible to ty (no Django plugin), so declare them.
+    members: "RelatedManager[TeamMember]"
 
     class Meta:
         verbose_name = _("team")
@@ -115,7 +124,8 @@ class TeamMember(models.Model):
     # Metadata
     is_active = models.BooleanField(_("active"), default=True)
     joined_at = models.DateTimeField(_("joined at"), auto_now_add=True)
-    added_by = models.ForeignKey(
+    # settings.AUTH_USER_MODEL is untyped, so ty can't rule out the deprecated `null: bool` overload.
+    added_by = models.ForeignKey(  # ty: ignore[deprecated]
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
         null=True,
@@ -215,7 +225,7 @@ class TeamInvitation(models.Model):
                 self.token = secrets.token_urlsafe(32)
             if not self.expires_at:
                 # Default: 7 days expiry
-                self.expires_at = timezone.now() + timezone.timedelta(days=7)
+                self.expires_at = timezone.now() + timedelta(days=7)
         super().save(*args, **kwargs)
 
     def is_valid(self):

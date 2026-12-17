@@ -143,7 +143,7 @@ just test                  # Run tests
 just test-cov              # Run tests with coverage
 just lint                  # Lint code
 just format                # Format code
-just typecheck             # Type check with mypy
+just typecheck             # Type check with ty
 just shell                 # Django shell
 just makemigrations        # Create migrations
 just migrate               # Run migrations
@@ -209,7 +209,7 @@ just lint                  # or: uv run ruff check .
 just format                # or: uv run ruff format .
 
 # Type check
-just typecheck             # or: uv run mypy .
+just typecheck             # or: uv run ty check
 
 # Run all checks
 just check                 # lint + typecheck + test

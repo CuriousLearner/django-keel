@@ -34,8 +34,8 @@ jobs:
       - name: Run ruff format check
         run: ruff format --check .
 
-      - name: Run mypy
-        run: mypy tests/ --ignore-missing-imports
+      - name: Run ty
+        run: ty check
 
   test:
     name: Test Suite
@@ -144,15 +144,12 @@ jobs:
           cd ../test_${{ matrix.project-type }}
           uv sync --all-extras
 
-      - name: Lint generated project (ruff + mypy)
-        env:
-          DJANGO_SETTINGS_MODULE: config.settings.dev
-          SECRET_KEY: ci-not-a-real-secret
+      - name: Lint generated project (ruff + ty)
         run: |
           cd ../test_${{ matrix.project-type }}
           uv run ruff check .
           uv run ruff format --check .
-          uv run mypy .
+          uv run ty check
 
       - name: Run generated project's test suite
         env:

@@ -39,7 +39,7 @@ dev = [
     "pyyaml>=6.0.5",
     "types-PyYAML>=6.0.12.20261215",
     "ruff>=0.17.7,<0.18",
-    "mypy>=2.4.1",
+    "ty>=1.4.0",
     "plumbum>=2.0.2",
     "pre-commit>=4.7.0",
 ]
@@ -93,6 +93,10 @@ lines-after-imports = 2
 "tests/*" = ["F811"]
 # Django migrations are auto-generated and don't need to follow all rules
 "*/migrations/*" = ["E501", "RUF012"]
+
+[tool.ty.src]
+# template/ code is type-checked inside rendered projects (CI test-generation job), not here.
+exclude = ["template/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

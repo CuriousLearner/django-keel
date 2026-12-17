@@ -3,13 +3,13 @@ import logging
 from functools import wraps
 
 from django.contrib import admin, messages
-from django.contrib.auth import get_user_model
 from django.shortcuts import redirect, get_object_or_404
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import View
 
-User = get_user_model()
+from apps.users.models import User
+
 logger = logging.getLogger(__name__)
 
 
@@ -200,7 +200,7 @@ def prevent_while_impersonating(view_func):
 
 
 # Class-based view mixin
-class PreventWhileImpersonatingMixin:
+class PreventWhileImpersonatingMixin(View):
     """Mixin to prevent access while impersonating."""
 
     def dispatch(self, request, *args, **kwargs):
