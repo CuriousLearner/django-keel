@@ -82,7 +82,7 @@ What type of project are you building?
 
 ```bash
 cd my-saas
-uv sync
+uv sync --all-extras
 docker compose up -d
 just migrate
 ```

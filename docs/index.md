@@ -93,7 +93,7 @@ copier copy gh:CuriousLearner/django-keel your-project-name
 
 # Start developing
 cd your-project-name
-uv sync
+uv sync --all-extras
 docker compose up -d
 just migrate
 just createsuperuser
