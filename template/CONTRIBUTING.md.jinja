@@ -27,18 +27,18 @@ Thank you for your interest in contributing! This document provides guidelines a
    ```bash
    {% if dependency_manager == 'uv' -%}
    uv sync --all-extras
-   {% else -%}
+   {%- else -%}
    poetry install
-   {% endif %}
+   {%- endif %}
    ```
 
 3. Set up Git hooks with prek
    ```bash
    {% if dependency_manager == 'uv' -%}
    uv run prek install
-   {% else -%}
+   {%- else -%}
    poetry run prek install
-   {% endif %}
+   {%- endif %}
    ```
 
 4. Start development services
