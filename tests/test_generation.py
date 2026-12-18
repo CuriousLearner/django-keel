@@ -41,6 +41,7 @@ def test_project_has_valid_yaml_files(generate):
     yaml_files = [
         project / ".pre-commit-config.yaml",
         project / ".github" / "workflows" / "ci.yml",
+        project / ".github" / "dependabot.yml",
     ]
 
     for yaml_file in yaml_files:
@@ -240,6 +241,13 @@ def test_precommit_runs_ty_in_project_env(generate, dependency_manager, entry):
     assert hooks["ty"]["entry"] == entry
 
 
+def test_uv_project_applies_release_cooldown(generate):
+    """uv must only resolve releases older than the 7-day supply-chain cooldown."""
+    project = generate(dependency_manager="uv")
+    pyproject = tomllib.loads((project / "pyproject.toml").read_text())
+    assert pyproject["tool"]["uv"]["exclude-newer"] == "7 days"
+
+
 @pytest.mark.parametrize("dep_manager", ["uv", "poetry"])
 def test_coverage_targets_apps_and_config(generate, dep_manager):
     """Coverage must measure apps/config (where code lives), from one config location."""
@@ -346,6 +354,7 @@ def test_htmx_frontend_templates_generated(generate):
     assert (frontend_dir / "package.json").exists()
     assert (frontend_dir / "vite.config.js").exists()
     assert (frontend_dir / "src/styles.css").exists()
+    assert "ignore-scripts=true" in (frontend_dir / ".npmrc").read_text()
 
     # Check Django settings include django_vite
     settings = project / "config" / "settings" / "base.py"
@@ -371,6 +380,7 @@ def test_htmx_frontend_cdn_mode(generate):
     assert not (frontend_dir / "package.json").exists()
     assert not (frontend_dir / "vite.config.js").exists()
     assert not (frontend_dir / "src/styles.css").exists()
+    assert not (frontend_dir / ".npmrc").exists()
 
 
 def test_nextjs_frontend_generated(generate):
@@ -390,6 +400,7 @@ def test_nextjs_frontend_generated(generate):
         assert dep in pkg["dependencies"]
     assert (frontend_dir / "app/layout.js").exists()
     assert (frontend_dir / "app/page.js").exists()
+    assert "ignore-scripts=true" in (frontend_dir / ".npmrc").read_text()
 
 
 def test_nextjs_wired_into_compose(generate):

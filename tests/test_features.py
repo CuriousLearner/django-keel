@@ -607,12 +607,55 @@ def test_billing_decorators_absent_in_basic_mode(generate):
 
 
 def test_gitlab_ci_skips_github_deploy_workflows(generate):
-    """GitHub deploy workflows should not generate for GitLab-only CI."""
+    """GitHub deploy workflows and Dependabot should not generate for GitLab-only CI."""
     project = generate(ci_provider="gitlab-ci", deployment_targets=["flyio", "aws-ecs-fargate"])
 
     assert (project / ".gitlab-ci.yml").exists()
     assert not (project / ".github/workflows/deploy-flyio.yml").exists()
     assert not (project / ".github/workflows/deploy-ecs.yml").exists()
+    assert not (project / ".github/dependabot.yml").exists()
+
+
+@pytest.mark.parametrize(
+    ("answers", "python_ecosystem", "has_npm"),
+    [
+        ({"dependency_manager": "uv", "frontend": "nextjs"}, "uv", True),
+        ({"dependency_manager": "poetry", "frontend": "htmx-tailwind"}, "pip", True),
+        (
+            {"dependency_manager": "uv", "frontend": "htmx-tailwind", "frontend_bundling": "cdn"},
+            "uv",
+            False,
+        ),
+    ],
+)
+def test_dependabot_covers_project_ecosystems(generate, answers, python_ecosystem, has_npm):
+    """Dependabot watches every manifest the project ships, each with a 7-day cooldown."""
+    project = generate(**answers)
+    updates = yaml.safe_load((project / ".github/dependabot.yml").read_text())["updates"]
+
+    directories = {u["package-ecosystem"]: u["directory"] for u in updates}
+    expected = {python_ecosystem: "/", "docker": "/", "github-actions": "/"}
+    if has_npm:
+        expected["npm"] = "/frontend"
+    assert directories == expected
+    assert all(u["cooldown"] == {"default-days": 7} for u in updates)
+
+
+def test_workflow_actions_pinned_to_commit_sha(template_dir):
+    """Every action in this repo's and the template's workflows is pinned to a commit SHA.
+
+    Reads the workflow templates directly so every option branch (Poetry, Sentry) is covered.
+    """
+    workflows = [
+        *(template_dir / ".github/workflows").glob("*.yml"),
+        *(template_dir / "template/.github/workflows").glob("*.jinja"),
+    ]
+    assert len(workflows) > 4
+
+    for workflow in workflows:
+        for line in workflow.read_text().splitlines():
+            if line.strip().removeprefix("- ").startswith("uses:"):
+                assert re.search(r"@[0-9a-f]{40} # v?\d", line), f"{workflow}: {line.strip()}"
 
 
 def test_jwt_without_api_skips_simplejwt(generate):

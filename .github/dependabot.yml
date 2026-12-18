@@ -5,33 +5,33 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
       - "python"
-    reviewers:
-      - "CuriousLearner"
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
       - "github-actions"
-    reviewers:
-      - "CuriousLearner"
 
   # Docker
   - package-ecosystem: "docker"
     directory: "/template"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - "dependencies"
       - "docker"
-    reviewers:
-      - "CuriousLearner"

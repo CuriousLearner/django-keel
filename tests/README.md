@@ -250,7 +250,7 @@ These tests are designed to run in CI/CD pipelines. Example GitHub Actions workf
     pytest -v --cov=. --cov-report=xml
 
 - name: Upload coverage
-  uses: codecov/codecov-action@v3
+  uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
 ```
 
 ## Troubleshooting
