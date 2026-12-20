@@ -35,7 +35,7 @@ def stripe_webhook(request):
         # Invalid payload
         logger.error("Invalid webhook payload")
         return HttpResponse(status=400)
-    except stripe.error.SignatureVerificationError:
+    except stripe.SignatureVerificationError:
         # Invalid signature
         logger.error("Invalid webhook signature")
         return HttpResponse(status=400)

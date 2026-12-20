@@ -141,10 +141,11 @@ def post_event(client, event_type, subscription, secret=WEBHOOK_SECRET):
 @pytest.mark.django_db
 def test_subscription_created_event_stores_subscription(client, stripe_customer):
     """A customer.subscription.created event stores the subscription and its billing period."""
-    with stripe_returns("active"):
+    with stripe_returns("active") as retrieve:
         response = post_event(client, "customer.subscription.created", stripe_subscription("active"))
 
     assert response.status_code == 200
+    assert retrieve.call_args.args == ("sub_test123",)
     subscription = stripe_customer.subscriptions.get(stripe_subscription_id="sub_test123")
     assert subscription.status == "active"
     assert subscription.plan_name == "Pro"
