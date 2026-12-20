@@ -168,8 +168,11 @@ otlp_exporter = OTLPSpanExporter(
 span_processor = BatchSpanProcessor(otlp_exporter)
 tracer_provider.add_span_processor(span_processor)
 
-# Auto-instrument
-DjangoInstrumentor().instrument()
+# Auto-instrument. Tracing starts after MetricsMiddleware because tracing checks
+# the Host header, which rejects Prometheus scrapes that reach each pod by IP
+DjangoInstrumentor().instrument(
+    middleware_position=MIDDLEWARE.index("apps.core.metrics.MetricsMiddleware") + 1,  # noqa: F405
+)
 PsycopgInstrumentor().instrument()
 {% if background_tasks in ['celery', 'both'] -%}
 CeleryInstrumentor().instrument()

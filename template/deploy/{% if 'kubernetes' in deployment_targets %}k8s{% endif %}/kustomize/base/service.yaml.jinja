@@ -4,6 +4,7 @@ metadata:
   name: {{ project_slug | replace("_", "-") }}-web
   labels:
     app: {{ project_slug | replace("_", "-") }}
+    app.kubernetes.io/name: {{ project_slug | replace("_", "-") }}
     component: web
 spec:
   type: ClusterIP

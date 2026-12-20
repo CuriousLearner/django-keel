@@ -1,0 +1,39 @@
+"""Tests for the Prometheus metrics endpoint."""
+import pytest
+
+TOKEN = "metrics-test-token"
+
+
+@pytest.fixture(autouse=True)
+def metrics_token(settings):
+    settings.METRICS_TOKEN = TOKEN
+
+
+@pytest.mark.parametrize("authorization", [None, "Bearer wrong", TOKEN, f"Basic {TOKEN}"])
+def test_metrics_refuses_requests_without_the_token(client, authorization):
+    """Anonymous or wrong-token requests never see the metrics."""
+    headers = {"Authorization": authorization} if authorization else {}
+    response = client.get("/metrics", headers=headers)
+
+    assert response.status_code == 403
+    assert b"django_http" not in response.content
+
+
+def test_metrics_refused_while_token_unset(client, settings):
+    """With no token configured, nobody can read the metrics."""
+    settings.METRICS_TOKEN = ""
+
+    assert client.get("/metrics", headers={"Authorization": "Bearer "}).status_code == 403
+
+
+def test_prometheus_scrapes_a_pod_by_ip_over_http(client, settings):
+    """Prometheus reaches each pod by IP over plain HTTP, past the host check and redirect."""
+    settings.SECURE_SSL_REDIRECT = True
+    pod = {"Host": "10.0.0.7:8000"}
+
+    response = client.get("/metrics", headers={**pod, "Authorization": f"Bearer {TOKEN}"})
+
+    assert response.status_code == 200
+    assert b"django_http_requests_before_middlewares_total" in response.content
+    # The bypass covers /metrics only
+    assert client.get("/", headers=pod).status_code == 400

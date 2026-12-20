@@ -82,6 +82,6 @@ See `deploy/k8s/README.md` in your generated project for the full walkthrough, i
 
 ## Monitoring
 
-With `observability_level: full`, the template also generates a Prometheus ServiceMonitor and a Grafana dashboard under `deploy/k8s/monitoring/`.
+With `observability_level: full`, the template also generates a Prometheus ServiceMonitor and a Grafana dashboard under `deploy/k8s/monitoring/`. The ServiceMonitor scrapes the web Service with the bearer token in `METRICS_TOKEN`, so add that key to the app Secret (`your-project-secrets`); the app refuses `/metrics` without it.
 
 For full monitoring setup, see the observability documentation.

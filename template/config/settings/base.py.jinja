@@ -121,6 +121,7 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
 {% if observability_level == 'full' -%}
+    "apps.core.metrics.MetricsMiddleware",
     "django_prometheus.middleware.PrometheusBeforeMiddleware",
 {% endif -%}
     "django.middleware.security.SecurityMiddleware",
@@ -153,6 +154,11 @@ MIDDLEWARE = [
 {% endif -%}
 ]
 
+{% if observability_level == 'full' -%}
+# Bearer token Prometheus must send to read /metrics; while empty, nobody can
+METRICS_TOKEN = env("METRICS_TOKEN", default="")
+
+{% endif -%}
 ROOT_URLCONF = "config.urls"
 
 TEMPLATES = [
