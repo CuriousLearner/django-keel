@@ -29,7 +29,7 @@ class Team(models.Model):
 - `get_member_count()` - Active members count
 - `get_active_members()` - Queryset of active memberships
 - `has_member(user)` - Check membership
-- `add_user(user, role, added_by)` - Add team member
+- `add_user(user, role, added_by)` - Add team member, or reactivate one who was removed
 
 ### TeamMember
 
@@ -47,6 +47,8 @@ class TeamMember(models.Model):
 - `owner` - Full control, can delete team, manage billing
 - `admin` - Manage members, can't delete team or change billing
 - `member` - Read/write access, can't manage team
+
+The `owner` role only comes from creating the team. The invitation and member forms offer `admin` and `member`.
 
 **Methods:**
 - `is_owner()` - Check if owner
@@ -72,7 +74,7 @@ The token is generated on save with `secrets.token_urlsafe(32)`, and `expires_at
 
 **Methods:**
 - `is_valid()` - Check if still pending and not expired
-- `accept(user)` - Accept invitation and create membership
+- `accept(user)` - Accept invitation and create the membership, or reactivate a removed one
 - `decline()` - Decline invitation
 - `send_invitation_email()` - Send invite email
 
@@ -81,14 +83,10 @@ The token is generated on save with `secrets.token_urlsafe(32)`, and `expires_at
 ### Create Team
 
 ```python
-from apps.teams.models import Team, TeamMember
+from apps.teams.models import Team
 
-# Create team
+# Create team; the owner membership is auto-created via signal
 team = Team.objects.create(name="Acme Corp", slug="acme-corp", owner=request.user)
-
-# Owner membership is auto-created via signal
-# But you can also create manually:
-TeamMember.objects.create(team=team, user=request.user, role="owner", added_by=request.user)
 ```
 
 ### Invite Member
@@ -185,11 +183,8 @@ Django Keel includes automatic signal handlers:
 **On Team Creation:**
 - Auto-create owner membership
 
-**On Member Addition (with Stripe advanced mode):**
-- Update Stripe subscription quantity for per-seat billing
-
-**On Member Removal:**
-- Update Stripe subscription quantity
+**On Member Join, Removal or Leave (with Stripe advanced mode):**
+- Set the Stripe subscription quantity to the active member count once the transaction commits
 
 ## URL Patterns
 

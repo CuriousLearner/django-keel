@@ -184,20 +184,24 @@ def test_api_endpoint(authenticated_api_client):
 {% if background_tasks in ['celery', 'both'] -%}
 ### Testing Celery Tasks
 
+Tasks run eagerly in tests (`CELERY_TASK_ALWAYS_EAGER`), so `delay()` runs the task in place:
+
 ```python
-from apps.core.tasks import example_task
+from apps.core.tasks import send_email_task
 
 
-@pytest.mark.django_db
-def test_celery_task():
-    """Test Celery task execution."""
-    result = example_task.delay()
-    assert result is not None
+def test_send_email_task_sends_email(mailoutbox):
+    """Test that send_email_task sends the email."""
+    send_email_task.delay("Welcome", "Hello", ["user@example.com"])
+
+    assert len(mailoutbox) == 1
 ```
 
 {% endif -%}
 {% if use_channels -%}
 ### Testing WebSockets
+
+The project ships no consumer. Once you add one and route it in `config/asgi.py`, test it with `WebsocketCommunicator`:
 
 ```python
 import pytest

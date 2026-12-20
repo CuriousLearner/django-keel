@@ -188,7 +188,7 @@ class TeamInvitationAcceptView(LoginRequiredMixin, View):
             return redirect("teams:list")
 
         # Check if user email matches
-        if invitation.email != request.user.email:
+        if invitation.email.lower() != request.user.email.lower():
             messages.error(
                 request,
                 _("This invitation is for a different email address."),

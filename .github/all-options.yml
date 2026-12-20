@@ -1,0 +1,29 @@
+# Copier answers that turn every option on, so the generated tests gated behind
+# options run too. CI renders it with `copier copy --data-file`.
+project_type: saas
+api_style: both
+frontend: htmx-tailwind
+frontend_bundling: vite
+background_tasks: both
+use_channels: true
+auth_backend: both
+use_2fa: true
+cache: redis
+observability_level: full
+use_sentry: true
+deployment_targets:
+  - kubernetes
+  - render
+  - flyio
+  - aws-ecs-fargate
+  - aws-ec2-ansible
+  - docker
+media_storage: aws-s3
+security_profile: strict
+use_sops: true
+use_teams: true
+use_stripe: true
+stripe_mode: advanced
+use_search: postgres-fts
+use_i18n: true
+ci_provider: both
