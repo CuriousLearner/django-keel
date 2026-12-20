@@ -334,7 +334,7 @@ def checkout_view(request):
     return redirect(session.url)
 ```
 
-With Teams enabled, a subscription is billed to a team. The pricing page lists the teams the user owns, and the generated `CheckoutView` refuses any other team (`TeamMember.can_manage_billing()`). The chosen team's ID goes into the Checkout Session metadata, and the `checkout.session.completed` handler links the subscription to that team. A team with an active or trialing subscription is sent to the subscription page instead of starting a second one. Cancelling keeps the team: the `customer.subscription.deleted` handler records the `canceled` status, and paid access ends because `get_active_subscription()` only returns active or trialing subscriptions.
+With Teams enabled, a subscription is billed to a team. The pricing page lists the teams the user owns, and the generated `CheckoutView` refuses any other team (`TeamMember.can_manage_billing()`). The chosen team's ID goes into the Checkout Session metadata, and the `checkout.session.completed` handler links the subscription to that team. Until a team's subscription has ended (`canceled` or `incomplete_expired`), checkout sends the owner to the customer portal instead of starting a second one, so a `past_due`, `unpaid`, `incomplete` or `paused` subscription gets its payment fixed rather than replaced. Cancelling keeps the team: the `customer.subscription.deleted` handler records the `canceled` status, and paid access ends because `get_active_subscription()` only returns active or trialing subscriptions, and only for teams that haven't been deleted.
 
 #### Get User's Subscription
 

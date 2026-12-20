@@ -77,17 +77,22 @@ class TestTeamCheckout:
         with pytest.raises(Subscription.DoesNotExist):
             handle_checkout_session_completed(sender=None, event=SimpleNamespace(data={"object": session}))
 
-    @pytest.mark.parametrize("status", ["active", "trialing"])
-    def test_subscribed_team_is_sent_to_manage_it(self, client, user, team, status):
+    @pytest.mark.parametrize(
+        "status", ["active", "trialing", "past_due", "unpaid", "incomplete", "paused"]
+    )
+    def test_team_whose_subscription_can_still_bill_is_sent_to_the_portal(
+        self, client, user, team, status
+    ):
         subscribe(team, status)
         client.force_login(user)
         response, create_session = post_checkout(client, team_id=team.pk)
 
-        assert response.url == reverse("billing:subscription")
+        assert response.url == reverse("billing:customer_portal")
         create_session.assert_not_called()
 
-    def test_team_whose_subscription_ended_can_subscribe_again(self, client, user, team):
-        subscribe(team, "canceled")
+    @pytest.mark.parametrize("status", ["canceled", "incomplete_expired"])
+    def test_team_whose_subscription_ended_can_subscribe_again(self, client, user, team, status):
+        subscribe(team, status)
         client.force_login(user)
         response, _ = post_checkout(client, team_id=team.pk)
 
@@ -106,6 +111,23 @@ class TestTeamCheckout:
         assert team.subscription_status == "canceled"
         assert get_active_subscription(user) is None
         assert not check_feature_access(user, "api_access")
+
+    @pytest.mark.parametrize(
+        ("status", "paid"), [("active", True), ("trialing", True), ("past_due", False), ("unpaid", False)]
+    )
+    def test_only_active_or_trialing_subscriptions_grant_access(self, user, team, status, paid):
+        subscription = subscribe(team, status)
+
+        assert get_active_subscription(user) == (subscription if paid else None)
+
+    def test_deleted_team_grants_no_access(self, user, team):
+        subscription = subscribe(team, "active")
+        assert get_active_subscription(user) == subscription
+
+        team.is_active = False
+        team.save()
+
+        assert get_active_subscription(user) is None
 {% else -%}
 @pytest.mark.django_db
 def test_checkout_sends_no_team_metadata(client, user):
