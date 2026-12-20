@@ -8,10 +8,10 @@ resources:
 
 # Production-specific configurations
 replicas:
-  - name: {{ project_slug | replace("_", "-") }}-web
+  - name: {{ project_slug_dns }}-web
     count: 3
 {% if background_tasks in ['celery', 'both'] %}
-  - name: {{ project_slug | replace("_", "-") }}-celery-worker
+  - name: {{ project_slug_dns }}-celery-worker
     count: 2
 {% endif %}
 
@@ -19,14 +19,14 @@ replicas:
 patches:
   - target:
       kind: Deployment
-      name: {{ project_slug | replace("_", "-") }}-web
+      name: {{ project_slug_dns }}-web
     patch: |-
       - op: replace
         path: /spec/replicas
         value: 3
   - target:
       kind: ConfigMap
-      name: {{ project_slug | replace("_", "-") }}-config
+      name: {{ project_slug_dns }}-config
     patch: |-
       - op: replace
         path: /data/DEBUG

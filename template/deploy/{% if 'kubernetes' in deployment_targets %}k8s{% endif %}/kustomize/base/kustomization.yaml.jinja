@@ -17,6 +17,6 @@ resources:
 {% endif %}
 
 images:
-  - name: {{ project_slug | replace("_", "-") }}
-    newName: {{ project_slug | replace("_", "-") }}
+  - name: {{ project_slug_dns }}
+    newName: {{ project_slug_dns }}
     newTag: latest

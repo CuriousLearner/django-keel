@@ -160,19 +160,19 @@ jobs:
         with:
           context: .
           push: false
-          tags: {{ project_slug }}:{% raw %}${{ github.sha }}{% endraw %}
+          tags: {{ project_slug_dns }}:{% raw %}${{ github.sha }}{% endraw %}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
-          image: {{ project_slug }}:{% raw %}${{ github.sha }}{% endraw %}
+          image: {{ project_slug_dns }}:{% raw %}${{ github.sha }}{% endraw %}
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: {{ project_slug }}:{% raw %}${{ github.sha }}{% endraw %}
+          image-ref: {{ project_slug_dns }}:{% raw %}${{ github.sha }}{% endraw %}
           format: "sarif"
           output: "trivy-results.sarif"
 

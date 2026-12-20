@@ -43,6 +43,13 @@ project_slug:
   default: "{{ project_name.lower().replace(' ', '_').replace('-', '_') }}"
   validator: "{% if not project_slug.isidentifier() %}Must be valid Python identifier{% endif %}"
 
+# The slug for names that must be lowercase and hyphenated: Kubernetes, AWS and Fly.io
+# resources, hostnames and image names. Not a prompt (when: false).
+project_slug_dns:
+  type: str
+  default: "{{ project_slug | lower | replace('_', '-') | trim('-') }}"
+  when: false
+
 project_description:
   type: str
   help: Project description

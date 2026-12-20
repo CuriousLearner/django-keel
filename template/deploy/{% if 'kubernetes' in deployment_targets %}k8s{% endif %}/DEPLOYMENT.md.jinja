@@ -59,10 +59,10 @@ minikube addons enable metrics-server
 eval $(minikube docker-env)
 
 # Build the image (from your project root)
-docker build -t {{ project_slug | replace("_", "-") }}:latest .
+docker build -t {{ project_slug_dns }}:latest .
 
 # Verify the image
-docker images | grep {{ project_slug | replace("_", "-") }}
+docker images | grep {{ project_slug_dns }}
 ```
 
 ### Step 3: Configure for Local Testing
@@ -84,7 +84,7 @@ data:
 
 Create the app Secret, as in [Step 2: Configure Secrets](#step-2-configure-secrets):
 ```bash
-kubectl create secret generic {{ project_slug | replace("_", "-") }}-secrets \
+kubectl create secret generic {{ project_slug_dns }}-secrets \
   --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 ```
 
@@ -98,7 +98,7 @@ kubectl apply -k deploy/k8s/kustomize/base
 kubectl get pods -w
 
 # Wait for all pods to be ready (this may take 2-3 minutes)
-kubectl wait --for=condition=Ready pod -l app={{ project_slug | replace("_", "-") }} --timeout=300s
+kubectl wait --for=condition=Ready pod -l app={{ project_slug_dns }} --timeout=300s
 ```
 
 ### Step 5: Access the Application
@@ -107,7 +107,7 @@ The simplest way to access your application locally is via port-forward:
 
 ```bash
 # Forward local port 8000 to the service
-kubectl port-forward service/{{ project_slug | replace("_", "-") }}-web 8000:80
+kubectl port-forward service/{{ project_slug_dns }}-web 8000:80
 
 # In another terminal, test the connection
 curl http://localhost:8000/
@@ -122,7 +122,7 @@ Admin interface will be available at: http://localhost:8000/admin/
 
 ```bash
 # Create Django superuser
-kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
+kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
   python manage.py createsuperuser
 ```
 
@@ -132,25 +132,25 @@ Check all components are running:
 
 ```bash
 # View all resources
-kubectl get all -l app={{ project_slug | replace("_", "-") }}
+kubectl get all -l app={{ project_slug_dns }}
 
 # Check pod status
 kubectl get pods
 
 # View logs from web pods
-kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-web
+kubectl logs -f deployment/{{ project_slug_dns }}-web
 
 # Check celery workers
-kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-worker
+kubectl logs -f deployment/{{ project_slug_dns }}-celery-worker
 
 # Check celery beat scheduler
-kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-beat
+kubectl logs -f deployment/{{ project_slug_dns }}-celery-beat
 
 # View PostgreSQL logs
-kubectl logs {{ project_slug | replace("_", "-") }}-pg-1
+kubectl logs {{ project_slug_dns }}-pg-1
 
 # View Redis logs
-kubectl logs deployment/{{ project_slug | replace("_", "-") }}-redis
+kubectl logs deployment/{{ project_slug_dns }}-redis
 ```
 
 ### Accessing minikube Services
@@ -162,7 +162,7 @@ Alternative access methods:
 minikube ip
 
 # Use minikube service command (creates automatic port-forward)
-minikube service {{ project_slug | replace("_", "-") }}-web --url
+minikube service {{ project_slug_dns }}-web --url
 
 # Access minikube dashboard
 minikube dashboard
@@ -197,30 +197,30 @@ The Kubernetes deployment includes:
 
 ```bash
 # Build and tag image
-docker build -t {{ project_slug | replace("_", "-") }}:v1.0.0 .
+docker build -t {{ project_slug_dns }}:v1.0.0 .
 
 # Tag for your registry
-docker tag {{ project_slug | replace("_", "-") }}:v1.0.0 \
-  <your-registry>/{{ project_slug | replace("_", "-") }}:v1.0.0
+docker tag {{ project_slug_dns }}:v1.0.0 \
+  <your-registry>/{{ project_slug_dns }}:v1.0.0
 
 # Push to registry
-docker push <your-registry>/{{ project_slug | replace("_", "-") }}:v1.0.0
+docker push <your-registry>/{{ project_slug_dns }}:v1.0.0
 ```
 
 ### Step 2: Configure Secrets
 
 **IMPORTANT**: Never commit secrets to version control!
 
-The manifests read secrets from a `{{ project_slug | replace("_", "-") }}-secrets` Secret that they don't create, so `kubectl apply -k` never overwrites it. Create it with a generated `DJANGO_SECRET_KEY`:
+The manifests read secrets from a `{{ project_slug_dns }}-secrets` Secret that they don't create, so `kubectl apply -k` never overwrites it. Create it with a generated `DJANGO_SECRET_KEY`:
 
 ```bash
-kubectl create secret generic {{ project_slug | replace("_", "-") }}-secrets \
+kubectl create secret generic {{ project_slug_dns }}-secrets \
   --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 ```
 
 Add any other secret your settings read, such as `EMAIL_HOST_PASSWORD`, with more `--from-literal` flags.
 
-PostgreSQL needs no Secret from you: CloudNativePG generates the database password into the `{{ project_slug | replace("_", "-") }}-pg-app` Secret, and the manifests read `DATABASE_URL` from its `uri` key.
+PostgreSQL needs no Secret from you: CloudNativePG generates the database password into the `{{ project_slug_dns }}-pg-app` Secret, and the manifests read `DATABASE_URL` from its `uri` key.
 
 ### Step 3: Configure Application Settings
 
@@ -230,11 +230,11 @@ Edit `deploy/k8s/kustomize/base/configmap.yaml`:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-config
+  name: {{ project_slug_dns }}-config
 data:
   DEBUG: "False"
   DJANGO_SETTINGS_MODULE: "config.settings.prod"
-  DJANGO_ALLOWED_HOSTS: "your-domain.com,{{ project_slug | replace("_", "-") }}-web"
+  DJANGO_ALLOWED_HOSTS: "your-domain.com,{{ project_slug_dns }}-web"
   SECURE_SSL_REDIRECT: "True"  # Enable for production with HTTPS
   EMAIL_HOST: "smtp.your-email-provider.com"
   EMAIL_PORT: "587"
@@ -247,8 +247,8 @@ Edit `deploy/k8s/kustomize/base/kustomization.yaml`:
 
 ```yaml
 images:
-  - name: {{ project_slug | replace("_", "-") }}
-    newName: <your-registry>/{{ project_slug | replace("_", "-") }}
+  - name: {{ project_slug_dns }}
+    newName: <your-registry>/{{ project_slug_dns }}
     newTag: v1.0.0
 ```
 
@@ -256,11 +256,11 @@ images:
 
 #### Option A: Simple PostgreSQL (Development/Testing)
 
-Uses the included `postgresql-simple.yaml`, a single-replica StatefulSet. `kustomization.yaml` lists `postgresql-cluster.yaml` by default, so replace that entry with `postgresql-simple.yaml`, and create the `{{ project_slug | replace("_", "-") }}-pg-app` Secret the manifests read `DATABASE_URL` from:
+Uses the included `postgresql-simple.yaml`, a single-replica StatefulSet. `kustomization.yaml` lists `postgresql-cluster.yaml` by default, so replace that entry with `postgresql-simple.yaml`, and create the `{{ project_slug_dns }}-pg-app` Secret the manifests read `DATABASE_URL` from:
 
 ```bash
-kubectl create secret generic {{ project_slug | replace("_", "-") }}-pg-app \
-  --from-literal=uri="postgresql://{{ project_slug }}_user:changeme@{{ project_slug | replace("_", "-") }}-pg:5432/{{ project_slug }}_db"
+kubectl create secret generic {{ project_slug_dns }}-pg-app \
+  --from-literal=uri="postgresql://{{ project_slug }}_user:changeme@{{ project_slug_dns }}-pg:5432/{{ project_slug }}_db"
 ```
 
 #### Option B: CloudNativePG Operator (Production)
@@ -297,12 +297,12 @@ kubectl apply -k deploy/k8s/kustomize/base
 
 ```bash
 # Check rollout status
-kubectl rollout status deployment/{{ project_slug | replace("_", "-") }}-web
-kubectl rollout status deployment/{{ project_slug | replace("_", "-") }}-celery-worker
-kubectl rollout status deployment/{{ project_slug | replace("_", "-") }}-celery-beat
+kubectl rollout status deployment/{{ project_slug_dns }}-web
+kubectl rollout status deployment/{{ project_slug_dns }}-celery-worker
+kubectl rollout status deployment/{{ project_slug_dns }}-celery-beat
 
 # Verify all pods are running
-kubectl get pods -l app={{ project_slug | replace("_", "-") }}
+kubectl get pods -l app={{ project_slug_dns }}
 
 # Check services and endpoints
 kubectl get svc,endpoints
@@ -327,7 +327,7 @@ Create Ingress resource:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-ingress
+  name: {{ project_slug_dns }}-ingress
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
@@ -336,7 +336,7 @@ spec:
   tls:
     - hosts:
         - your-domain.com
-      secretName: {{ project_slug | replace("_", "-") }}-tls
+      secretName: {{ project_slug_dns }}-tls
   rules:
     - host: your-domain.com
       http:
@@ -345,7 +345,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ project_slug | replace("_", "-") }}-web
+                name: {{ project_slug_dns }}-web
                 port:
                   number: 80
 ```
@@ -447,19 +447,19 @@ Both URLs skip the `ALLOWED_HOSTS` check and the HTTPS redirect, because the kub
 
 ```bash
 # Tail logs from web pods
-kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-web
+kubectl logs -f deployment/{{ project_slug_dns }}-web
 
 # View logs from specific pod
 kubectl logs <pod-name>
 
 # View migration logs
-kubectl logs job/{{ project_slug | replace("_", "-") }}-migrate
+kubectl logs job/{{ project_slug_dns }}-migrate
 
 # View logs from all celery workers
-kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-worker --all-containers=true
+kubectl logs -f deployment/{{ project_slug_dns }}-celery-worker --all-containers=true
 
 # Use stern for multi-pod log tailing
-stern {{ project_slug | replace("_", "-") }}-web
+stern {{ project_slug_dns }}-web
 ```
 
 ### Debug Pod Issues
@@ -475,11 +475,11 @@ kubectl top pods
 kubectl exec -it <pod-name> -- /bin/sh
 
 # Test database connectivity
-kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
+kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
   python manage.py dbshell
 
 # Run Django shell
-kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
+kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
   python manage.py shell
 ```
 
@@ -504,28 +504,28 @@ kubectl describe pod <pod-name>
 
 ```bash
 # Check PostgreSQL status
-kubectl get pods -l cnpg.io/cluster={{ project_slug | replace("_", "-") }}-pg
+kubectl get pods -l cnpg.io/cluster={{ project_slug_dns }}-pg
 
 # View PostgreSQL logs
-kubectl logs {{ project_slug | replace("_", "-") }}-pg-1
+kubectl logs {{ project_slug_dns }}-pg-1
 
 # Test connectivity from web pod
-kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
-  nc -zv {{ project_slug | replace("_", "-") }}-pg-rw 5432
+kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
+  nc -zv {{ project_slug_dns }}-pg-rw 5432
 ```
 
 #### Celery Tasks Not Running
 
 ```bash
 # Check celery worker logs
-kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-worker
+kubectl logs -f deployment/{{ project_slug_dns }}-celery-worker
 
 # Check celery beat logs
-kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-beat
+kubectl logs -f deployment/{{ project_slug_dns }}-celery-beat
 
 # Verify Redis connectivity
-kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
-  nc -zv {{ project_slug | replace("_", "-") }}-redis-master 6379
+kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
+  nc -zv {{ project_slug_dns }}-redis-master 6379
 ```
 
 ## Scaling
@@ -534,10 +534,10 @@ kubectl exec -it deployment/{{ project_slug | replace("_", "-") }}-web -- \
 
 ```bash
 # Scale web pods
-kubectl scale deployment/{{ project_slug | replace("_", "-") }}-web --replicas=5
+kubectl scale deployment/{{ project_slug_dns }}-web --replicas=5
 
 # Scale celery workers
-kubectl scale deployment/{{ project_slug | replace("_", "-") }}-celery-worker --replicas=4
+kubectl scale deployment/{{ project_slug_dns }}-celery-worker --replicas=4
 ```
 
 ### Horizontal Pod Autoscaling
@@ -548,12 +548,12 @@ Create HPA for web pods:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-web-hpa
+  name: {{ project_slug_dns }}-web-hpa
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ project_slug | replace("_", "-") }}-web
+    name: {{ project_slug_dns }}-web
   minReplicas: 2
   maxReplicas: 10
   metrics:
@@ -582,37 +582,37 @@ kubectl apply -f hpa.yaml
 
 ```bash
 # Build new version
-docker build -t {{ project_slug | replace("_", "-") }}:v1.1.0 .
-docker tag {{ project_slug | replace("_", "-") }}:v1.1.0 <your-registry>/{{ project_slug | replace("_", "-") }}:v1.1.0
-docker push <your-registry>/{{ project_slug | replace("_", "-") }}:v1.1.0
+docker build -t {{ project_slug_dns }}:v1.1.0 .
+docker tag {{ project_slug_dns }}:v1.1.0 <your-registry>/{{ project_slug_dns }}:v1.1.0
+docker push <your-registry>/{{ project_slug_dns }}:v1.1.0
 
 # Set newTag to v1.1.0 in deploy/k8s/kustomize/base/kustomization.yaml, then apply.
 # A Job's spec can't change, so delete the previous migrate Job if it is still there;
 # the new one runs the new migrations.
-kubectl delete job {{ project_slug | replace("_", "-") }}-migrate --ignore-not-found
+kubectl delete job {{ project_slug_dns }}-migrate --ignore-not-found
 kubectl apply -k deploy/k8s/kustomize/overlays/prod
 
 # Watch rollout
-kubectl rollout status deployment/{{ project_slug | replace("_", "-") }}-web
+kubectl rollout status deployment/{{ project_slug_dns }}-web
 
 # Check rollout history
-kubectl rollout history deployment/{{ project_slug | replace("_", "-") }}-web
+kubectl rollout history deployment/{{ project_slug_dns }}-web
 ```
 
 ### Rollback
 
 ```bash
 # Rollback to previous version
-kubectl rollout undo deployment/{{ project_slug | replace("_", "-") }}-web
+kubectl rollout undo deployment/{{ project_slug_dns }}-web
 
 # Rollback to specific revision
-kubectl rollout undo deployment/{{ project_slug | replace("_", "-") }}-web --to-revision=2
+kubectl rollout undo deployment/{{ project_slug_dns }}-web --to-revision=2
 
 # Pause rollout (for issues)
-kubectl rollout pause deployment/{{ project_slug | replace("_", "-") }}-web
+kubectl rollout pause deployment/{{ project_slug_dns }}-web
 
 # Resume rollout
-kubectl rollout resume deployment/{{ project_slug | replace("_", "-") }}-web
+kubectl rollout resume deployment/{{ project_slug_dns }}-web
 ```
 
 ## Production Checklist
@@ -647,7 +647,7 @@ Before deploying to production:
 - [ ] Test disaster recovery procedures
 
 ### Observability
-- [ ] Set up Prometheus monitoring{% if observability_level == 'full' %}: add `METRICS_TOKEN` to the `{{ project_slug | replace("_", "-") }}-secrets` Secret, then apply `monitoring/prometheus-servicemonitor.yaml`{% endif %}
+- [ ] Set up Prometheus monitoring{% if observability_level == 'full' %}: add `METRICS_TOKEN` to the `{{ project_slug_dns }}-secrets` Secret, then apply `monitoring/prometheus-servicemonitor.yaml`{% endif %}
 - [ ] Configure Grafana dashboards
 - [ ] Set up log aggregation (ELK/Loki)
 - [ ] Configure Sentry for error tracking

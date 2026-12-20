@@ -1,10 +1,10 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-web
+  name: {{ project_slug_dns }}-web
   labels:
-    app: {{ project_slug | replace("_", "-") }}
-    app.kubernetes.io/name: {{ project_slug | replace("_", "-") }}
+    app: {{ project_slug_dns }}
+    app.kubernetes.io/name: {{ project_slug_dns }}
     component: web
 spec:
   type: ClusterIP
@@ -14,5 +14,5 @@ spec:
       protocol: TCP
       name: http
   selector:
-    app: {{ project_slug | replace("_", "-") }}
+    app: {{ project_slug_dns }}
     component: web

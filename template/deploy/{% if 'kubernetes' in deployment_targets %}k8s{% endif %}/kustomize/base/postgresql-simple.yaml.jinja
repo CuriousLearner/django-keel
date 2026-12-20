@@ -1,31 +1,31 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-pg
+  name: {{ project_slug_dns }}-pg
 spec:
   ports:
     - port: 5432
       targetPort: 5432
   selector:
-    app: {{ project_slug | replace("_", "-") }}
+    app: {{ project_slug_dns }}
     component: postgresql
   clusterIP: None
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-pg
+  name: {{ project_slug_dns }}-pg
 spec:
-  serviceName: {{ project_slug | replace("_", "-") }}-pg
+  serviceName: {{ project_slug_dns }}-pg
   replicas: 1
   selector:
     matchLabels:
-      app: {{ project_slug | replace("_", "-") }}
+      app: {{ project_slug_dns }}
       component: postgresql
   template:
     metadata:
       labels:
-        app: {{ project_slug | replace("_", "-") }}
+        app: {{ project_slug_dns }}
         component: postgresql
     spec:
       containers:

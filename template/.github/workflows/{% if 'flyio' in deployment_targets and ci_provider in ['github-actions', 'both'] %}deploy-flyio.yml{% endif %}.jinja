@@ -85,7 +85,7 @@ jobs:
       - name: Deploy to Staging
         run: |
           flyctl deploy \
-            --app {{ project_slug }}-staging \
+            --app {{ project_slug_dns }}-staging \
             --config fly.toml \
             --build-arg ENVIRONMENT=staging \
             --strategy rolling \
@@ -97,10 +97,10 @@ jobs:
           sleep 30
 
           # Check health endpoint
-          curl -f https://{{ project_slug }}-staging.fly.dev/health/health/ || exit 1
+          curl -f https://{{ project_slug_dns }}-staging.fly.dev/health/health/ || exit 1
 
           # Run basic smoke tests
-          flyctl ssh console --app {{ project_slug }}-staging -C "python manage.py check --deploy"
+          flyctl ssh console --app {{ project_slug_dns }}-staging -C "python manage.py check --deploy"
 
       - name: Notify deployment
         if: always()
@@ -130,7 +130,7 @@ jobs:
 
     environment:
       name: production
-      url: https://{{ project_slug }}.fly.dev
+      url: https://{{ project_slug_dns }}.fly.dev
 
     env:
       FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
@@ -144,12 +144,12 @@ jobs:
       - name: Backup database
         run: |
           # Create database backup before deployment
-          flyctl postgres backup create --app {{ project_slug }}-db
+          flyctl postgres backup create --app {{ project_slug_dns }}-db
 
       - name: Deploy to Production
         run: |
           flyctl deploy \
-            --app {{ project_slug }} \
+            --app {{ project_slug_dns }} \
             --config fly.toml \
             --build-arg ENVIRONMENT=production \
             --strategy canary \
@@ -161,28 +161,28 @@ jobs:
           sleep 60
 
           # Check health endpoint
-          curl -f https://{{ project_slug }}.fly.dev/health/health/ || exit 1
+          curl -f https://{{ project_slug_dns }}.fly.dev/health/health/ || exit 1
 
           # Run deployment checks
-          flyctl ssh console --app {{ project_slug }} -C "python manage.py check --deploy"
+          flyctl ssh console --app {{ project_slug_dns }} -C "python manage.py check --deploy"
 
           # Check migrations
-          flyctl ssh console --app {{ project_slug }} -C "python manage.py showmigrations --list | grep '\[X\]'"
+          flyctl ssh console --app {{ project_slug_dns }} -C "python manage.py showmigrations --list | grep '\[X\]'"
 
       - name: Scale production
         if: success()
         run: |
           # Ensure minimum production capacity
-          flyctl scale count 2 --app {{ project_slug }}
+          flyctl scale count 2 --app {{ project_slug_dns }}
 
           # Set autoscaling
-          flyctl autoscale set min=2 max=10 --app {{ project_slug }}
+          flyctl autoscale set min=2 max=10 --app {{ project_slug_dns }}
 
       - name: Rollback on failure
         if: failure()
         run: |
           echo "Deployment failed, initiating rollback..."
-          flyctl deploy --app {{ project_slug }} --image-label stable
+          flyctl deploy --app {{ project_slug_dns }} --image-label stable
 
       {% if use_sentry -%}
       - name: Create Sentry release
@@ -223,7 +223,7 @@ jobs:
 
     environment:
       name: preview-pr-{% raw %}${{ github.event.number }}{% endraw %}
-      url: https://{{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}.fly.dev
+      url: https://{{ project_slug_dns }}-pr-{% raw %}${{ github.event.number }}{% endraw %}.fly.dev
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,7 +234,7 @@ jobs:
       - name: Generate preview app name
         id: app-name
         run: |
-          echo "name={{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}" >> "$GITHUB_OUTPUT"
+          echo "name={{ project_slug_dns }}-pr-{% raw %}${{ github.event.number }}{% endraw %}" >> "$GITHUB_OUTPUT"
 
       - name: Create or update preview app
         env:
@@ -332,7 +332,7 @@ jobs:
 
       - name: Delete preview app
         run: |
-          APP_NAME="{{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}"
+          APP_NAME="{{ project_slug_dns }}-pr-{% raw %}${{ github.event.number }}{% endraw %}"
 
           # Delete app
           flyctl apps destroy $APP_NAME --yes || true

@@ -1,25 +1,25 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-web
+  name: {{ project_slug_dns }}-web
   labels:
-    app: {{ project_slug | replace("_", "-") }}
+    app: {{ project_slug_dns }}
     component: web
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: {{ project_slug | replace("_", "-") }}
+      app: {{ project_slug_dns }}
       component: web
   template:
     metadata:
       labels:
-        app: {{ project_slug | replace("_", "-") }}
+        app: {{ project_slug_dns }}
         component: web
     spec:
       containers:
         - name: web
-          image: {{ project_slug | replace("_", "-") }}:latest
+          image: {{ project_slug_dns }}:latest
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
@@ -28,13 +28,13 @@ spec:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ project_slug | replace("_", "-") }}-pg-app
+                  name: {{ project_slug_dns }}-pg-app
                   key: uri
           envFrom:
             - configMapRef:
-                name: {{ project_slug | replace("_", "-") }}-config
+                name: {{ project_slug_dns }}-config
             - secretRef:
-                name: {{ project_slug | replace("_", "-") }}-secrets
+                name: {{ project_slug_dns }}-secrets
           livenessProbe:
             httpGet:
               path: /health/alive/

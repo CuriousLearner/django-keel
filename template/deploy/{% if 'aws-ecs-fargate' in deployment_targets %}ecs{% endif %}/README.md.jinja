@@ -105,13 +105,13 @@ The script will:
 aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin <account-id>.dkr.ecr.us-east-1.amazonaws.com
 
 # Build image
-docker build -t {{ project_slug | lower | replace('_', '-') }} .
+docker build -t {{ project_slug_dns }} .
 
 # Tag image
-docker tag {{ project_slug | lower | replace('_', '-') }}:latest <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug | lower | replace('_', '-') }}-production:latest
+docker tag {{ project_slug_dns }}:latest <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug_dns }}-production:latest
 
 # Push to ECR
-docker push <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug | lower | replace('_', '-') }}-production:latest
+docker push <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug_dns }}-production:latest
 ```
 
 #### 2. Configure Terraform
@@ -124,14 +124,14 @@ terraform init
 
 # Create terraform.tfvars
 cat > terraform.tfvars <<EOF
-project_name     = "{{ project_slug | lower | replace('_', '-') }}"
+project_name     = "{{ project_slug_dns }}"
 environment      = "production"
 aws_region       = "us-east-1"
 # ECR repository is automatically created by Terraform
 # container_image is only needed if using external image
 django_secret_key = "$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')"
 django_debug      = false
-allowed_hosts    = "{{ project_slug | lower | replace('_', '-') }}.example.com"
+allowed_hosts    = "{{ project_slug_dns }}.example.com"
 EOF
 ```
 
@@ -387,18 +387,18 @@ SECURITY_GROUP=$(aws ec2 describe-security-groups \
 
 # Run migration
 TASK_ARN=$(aws ecs run-task \
-  --cluster {{ project_slug | lower | replace('_', '-') }}-{environment}-cluster \
+  --cluster {{ project_slug_dns }}-{environment}-cluster \
   --task-definition "$MIGRATE_TASK_DEF" \
   --launch-type FARGATE \
   --network-configuration "awsvpcConfiguration={subnets=[$SUBNET_IDS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
   --query 'tasks[0].taskArn' --output text)
 
 # Wait for completion
-aws ecs wait tasks-stopped --cluster {{ project_slug | lower | replace('_', '-') }}-{environment}-cluster --tasks "$TASK_ARN"
+aws ecs wait tasks-stopped --cluster {{ project_slug_dns }}-{environment}-cluster --tasks "$TASK_ARN"
 
 # Check exit code
 aws ecs describe-tasks \
-  --cluster {{ project_slug | lower | replace('_', '-') }}-{environment}-cluster \
+  --cluster {{ project_slug_dns }}-{environment}-cluster \
   --tasks "$TASK_ARN" \
   --query 'tasks[0].containers[0].exitCode'
 ```
@@ -448,7 +448,7 @@ A pre-configured dashboard is created with:
 - Database connection count and CPU usage
 - All metrics updated in real-time
 
-Access via: AWS Console → CloudWatch → Dashboards → `{{ project_slug | lower | replace('_', '-') }}-{environment}-dashboard`
+Access via: AWS Console → CloudWatch → Dashboards → `{{ project_slug_dns }}-{environment}-dashboard`
 
 ### Logs
 
@@ -456,18 +456,18 @@ View logs:
 
 ```bash
 # Stream logs
-aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow
+aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow
 
 # Filter for errors
 aws logs filter-log-events \
-  --log-group-name /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} \
+  --log-group-name /ecs/{{ project_slug_dns }}-{environment} \
   --filter-pattern "ERROR"
 
 # View specific service logs
-aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow --filter-pattern "app"
-aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow --filter-pattern "migrate"
+aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --filter-pattern "app"
+aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --filter-pattern "migrate"
 {% if background_tasks in ['celery', 'both'] -%}
-aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow --filter-pattern "celery"
+aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --filter-pattern "celery"
 {% endif -%}
 ```
 

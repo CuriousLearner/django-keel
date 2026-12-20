@@ -2,7 +2,7 @@
 # Copy this file to terraform.tfvars and update with your values
 
 # Project Configuration
-project_name = "{{ project_slug | lower | replace('_', '-') }}"
+project_name = "{{ project_slug_dns }}"
 environment  = "production"
 aws_region   = "us-east-1"
 
@@ -16,7 +16,7 @@ container_memory = 1024  # Must be compatible with CPU
 # Django Configuration
 django_secret_key = "<generate-with-python-manage.py>"
 django_debug      = false
-allowed_hosts     = "{{ project_slug | lower | replace('_', '-') }}.example.com"
+allowed_hosts     = "{{ project_slug_dns }}.example.com"
 
 # Auto-scaling Configuration
 desired_count = 2

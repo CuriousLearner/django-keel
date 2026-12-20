@@ -12,7 +12,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Configuration
-APP_NAME="{{ project_slug }}"
+APP_NAME="{{ project_slug_dns }}"
 ENV_FILE=".env.fly"
 
 # Functions
@@ -57,7 +57,7 @@ create_env_file() {
 # Generated on $(date)
 
 # App Configuration
-export APP_NAME="{{ project_slug }}"
+export APP_NAME="{{ project_slug_dns }}"
 export ENVIRONMENT="production"
 export FLY_REGION="iad"
 
@@ -75,7 +75,7 @@ export SENTRY_DSN=""
 # AWS S3 Configuration
 export AWS_ACCESS_KEY_ID=""
 export AWS_SECRET_ACCESS_KEY=""
-export AWS_STORAGE_BUCKET_NAME="{{ project_slug }}-media"
+export AWS_STORAGE_BUCKET_NAME="{{ project_slug_dns }}-media"
 export AWS_S3_REGION_NAME="us-east-1"
 {% endif %}
 

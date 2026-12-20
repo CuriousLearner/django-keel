@@ -4,6 +4,7 @@ import ast
 import json
 import re
 import subprocess
+import tomllib
 from urllib.parse import urlsplit
 
 import pytest
@@ -646,7 +647,7 @@ def test_helm_chart_structure(generate):
     assert (chart / "templates/deployment.yaml").exists()
 
     chart_meta = yaml.safe_load((chart / "Chart.yaml").read_text())
-    assert chart_meta["name"] == "test_project"
+    assert chart_meta["name"] == "test-project"
 
 
 def test_kubernetes_names_use_dns_safe_slug(generate):
@@ -665,6 +666,39 @@ def test_kubernetes_names_use_dns_safe_slug(generate):
     assert "docker build -t test-project:latest ." in readme
     assert "svc/test-project-web 8000:80\n" in readme
     assert "test_project-" not in readme
+
+
+@pytest.mark.parametrize("slug", ["My_Shop", "_My_Shop_"])
+def test_infrastructure_names_lowercase_and_hyphenate_the_slug(generate, slug):
+    """The slug is a Python identifier, so it can hold uppercase letters and underscores, which
+    Kubernetes, AWS and Fly.io names and hostnames reject."""
+    project = generate(
+        project_slug=slug,
+        deployment_targets=["kubernetes", "aws-ecs-fargate", "flyio", "render"],
+        media_storage="aws-s3",
+    )
+
+    for resource in _kustomize_base_resources(project):
+        assert resource["metadata"]["name"].startswith("my-shop-"), resource["kind"]
+    chart = project / "deploy/k8s/helm" / slug
+    assert yaml.safe_load((chart / "Chart.yaml").read_text())["name"] == "my-shop"
+    assert yaml.safe_load((chart / "values.yaml").read_text())["image"]["repository"] == "my-shop"
+
+    ecs = yaml.safe_load((project / ".github/workflows/deploy-ecs.yml").read_text())
+    assert ecs["env"]["ECR_REPOSITORY"].startswith("my-shop-${{")
+    assert 'default     = "my-shop"' in (project / "deploy/ecs/terraform/variables.tf").read_text()
+
+    assert tomllib.loads((project / "fly.toml").read_text())["app"] == "my-shop"
+    assert 'APP_NAME="my-shop"' in (project / "deploy/flyio/deploy.sh").read_text()
+    fly = (project / ".github/workflows/deploy-flyio.yml").read_text()
+    assert "--app my-shop-staging" in fly
+    assert "https://my-shop.fly.dev" in fly
+
+    services = yaml.safe_load((project / "render.yaml").read_text())["services"]
+    web = next(service for service in services if service["type"] == "web")
+    assert {"key": "AWS_STORAGE_BUCKET_NAME", "value": "my-shop-media"} in web["envVars"]
+    render_readme = (project / "deploy/render/README.md").read_text()
+    assert "DJANGO_ALLOWED_HOSTS=my-shop.onrender.com\n" in render_readme
 
 
 def test_render_yaml_is_valid_yaml_with_redis(generate):
