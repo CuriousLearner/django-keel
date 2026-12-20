@@ -103,7 +103,7 @@ just dev
 Visit:
 - **Application**: http://localhost:8000
 - **Admin**: http://localhost:8000/admin/
-- **API Docs**: http://localhost:8000/api/schema/swagger/
+- **API Docs**: http://localhost:8000/api/docs/
 - **Mailpit**: http://localhost:8025
 
 [Detailed Quick Start Guide →](getting-started/first-project.md)

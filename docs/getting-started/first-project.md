@@ -176,7 +176,7 @@ Visit the following URLs to verify your setup:
 
 - **Application**: [http://localhost:8000](http://localhost:8000)
 - **Admin Panel**: [http://localhost:8000/admin/](http://localhost:8000/admin/)
-- **API Documentation**: [http://localhost:8000/api/schema/swagger/](http://localhost:8000/api/schema/swagger/)
+- **API Documentation**: [http://localhost:8000/api/docs/](http://localhost:8000/api/docs/)
 - **Mailpit** (email testing): [http://localhost:8025](http://localhost:8025)
 
 ## Run the Tests

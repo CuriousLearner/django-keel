@@ -364,7 +364,7 @@ just migrate
 1. Create serializer in `apps/api/serializers.py`
 2. Create viewset in `apps/api/views.py`
 3. Register in router in `apps/api/urls.py`
-4. View auto-generated docs at `/api/schema/swagger/`
+4. View auto-generated docs at `/api/docs/`
 
 ### Background Task (Celery)
 
