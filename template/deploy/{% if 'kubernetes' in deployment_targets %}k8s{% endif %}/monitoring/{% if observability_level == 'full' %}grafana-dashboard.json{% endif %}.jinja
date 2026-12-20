@@ -6,7 +6,7 @@
         "title": "Request Rate",
         "targets": [
           {
-            "expr": "rate(django_http_requests_total[5m])"
+            "expr": "sum(rate(django_http_requests_total_by_method_total[5m]))"
           }
         ]
       },
@@ -14,7 +14,7 @@
         "title": "Response Time (p95)",
         "targets": [
           {
-            "expr": "histogram_quantile(0.95, django_http_request_duration_seconds_bucket)"
+            "expr": "histogram_quantile(0.95, sum by (le) (rate(django_http_requests_latency_seconds_by_view_method_bucket[5m])))"
           }
         ]
       }
