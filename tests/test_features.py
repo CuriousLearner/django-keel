@@ -616,6 +616,19 @@ def test_gitlab_ci_skips_github_deploy_workflows(generate):
     assert not (project / ".github/dependabot.yml").exists()
 
 
+def test_ecs_aws_names_use_hyphenated_slug(generate):
+    """ALB, RDS, ElastiCache and S3 names reject underscores, so ECS names
+    resources after the slug with hyphens."""
+    project = generate(project_slug="my_shop", deployment_targets=["aws-ecs-fargate"])
+    ecs = project / "deploy/ecs"
+
+    assert 'default     = "my-shop"' in (ecs / "terraform/variables.tf").read_text()
+    assert 'project_name = "my-shop"' in (ecs / "terraform/terraform.tfvars.example").read_text()
+    assert 'PROJECT_NAME="my-shop"' in (ecs / "deploy.sh").read_text()
+    for path in [ecs / "deploy.sh", *(ecs / "terraform").iterdir()]:
+        assert "my_shop" not in path.read_text(), f"{path.name} uses the raw slug"
+
+
 @pytest.mark.parametrize(
     ("answers", "python_ecosystem", "has_npm"),
     [

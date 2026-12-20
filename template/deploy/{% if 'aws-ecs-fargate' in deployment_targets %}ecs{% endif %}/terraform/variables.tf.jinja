@@ -1,9 +1,9 @@
 # Input variables for ECS Fargate deployment
 
 variable "project_name" {
-  description = "Name of the project"
+  description = "Project name used in AWS resource names (lowercase letters, digits and hyphens)"
   type        = string
-  default     = "{{ project_slug }}"
+  default     = "{{ project_slug | lower | replace('_', '-') }}"
 }
 
 variable "environment" {
