@@ -84,7 +84,7 @@
 {% if use_2fa -%}
   - Two-factor authentication (TOTP)
 {% endif -%}
-  - User impersonation for staff support
+  - User impersonation for support (superusers only)
 
 {% if api_style != 'none' -%}
 - **api**: API layer
@@ -96,7 +96,7 @@
 {% if api_style == 'graphql-strawberry' or api_style == 'both' -%}
   - GraphQL schema (Strawberry)
   - Type-safe resolvers
-  - GraphQL Playground
+  - GraphiQL explorer (only when `DEBUG` is on)
 {% endif -%}
   - Authentication ({% if auth_backend in ['jwt', 'both'] %}JWT tokens{% else %}session + token{% endif %})
   - Permissions and throttling
@@ -317,10 +317,10 @@ Feature gating allows access to premium features
    - Token refresh mechanism
 {% else -%}
    - Session-based (django-allauth)
-   - Token-based (JWT for API)
+   - Token-based (JWT for API), only for verified email addresses{% if use_2fa %} and accounts without 2FA{% endif %}
 {% endif -%}
 {% if use_2fa -%}
-   - Two-factor authentication (TOTP)
+   - Two-factor authentication (TOTP and recovery codes via django-allauth), required on the admin login too
 {% endif -%}
 
 2. **Authorization**
@@ -425,7 +425,9 @@ Feature gating allows access to premium features
 {% endif -%}
 
 ### Database Optimization
+{% if not use_channels -%}
 - Connection pooling (production)
+{% endif -%}
 - Select/prefetch related for N+1 prevention
 - Database indexes on frequently queried fields
 - Query optimization with Django Debug Toolbar (dev)

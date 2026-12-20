@@ -16,7 +16,7 @@ terraform {
 
   # Optional: Configure backend for state storage
   # backend "s3" {
-  #   bucket = "{{ project_slug }}-terraform-state"
+  #   bucket = "{{ project_slug | lower | replace('_', '-') }}-terraform-state"
   #   key    = "ecs-fargate/terraform.tfstate"
   #   region = "us-east-1"
   # }

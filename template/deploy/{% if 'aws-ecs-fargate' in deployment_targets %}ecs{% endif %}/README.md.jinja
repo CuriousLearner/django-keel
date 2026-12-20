@@ -103,13 +103,13 @@ The script will:
 aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin <account-id>.dkr.ecr.us-east-1.amazonaws.com
 
 # Build image
-docker build -t {{ project_slug }} .
+docker build -t {{ project_slug | lower | replace('_', '-') }} .
 
 # Tag image
-docker tag {{ project_slug }}:latest <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug }}:latest
+docker tag {{ project_slug | lower | replace('_', '-') }}:latest <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug | lower | replace('_', '-') }}-production:latest
 
 # Push to ECR
-docker push <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug }}:latest
+docker push <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug | lower | replace('_', '-') }}-production:latest
 ```
 
 #### 2. Configure Terraform
@@ -122,14 +122,14 @@ terraform init
 
 # Create terraform.tfvars
 cat > terraform.tfvars <<EOF
-project_name     = "{{ project_slug }}"
+project_name     = "{{ project_slug | lower | replace('_', '-') }}"
 environment      = "production"
 aws_region       = "us-east-1"
 # ECR repository is automatically created by Terraform
 # container_image is only needed if using external image
 django_secret_key = "$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')"
 django_debug      = false
-allowed_hosts    = "{{ project_slug }}.example.com"
+allowed_hosts    = "{{ project_slug | lower | replace('_', '-') }}.example.com"
 EOF
 ```
 
@@ -219,26 +219,32 @@ S3 (Static/Media Files)
 
 ### Environment Variables
 
-Set these in AWS Secrets Manager or Systems Manager Parameter Store:
+Terraform sets every container's environment from `terraform.tfvars`; secrets are stored in Secrets Manager and injected when the task starts:
 
-```bash
-DJANGO_SECRET_KEY=<your-secret-key>
-DATABASE_URL=postgresql://...
-ALLOWED_HOSTS={{ project_slug }}.example.com
-DEBUG=False
-{% if cache == 'redis' -%}
-REDIS_URL=redis://...
-{% endif -%}
-{% if background_tasks in ['celery', 'both'] -%}
-CELERY_BROKER_URL=redis://...
-{% endif -%}
-{% if use_sentry -%}
-SENTRY_DSN=<your-sentry-dsn>
-{% endif -%}
-AWS_STORAGE_BUCKET_NAME={{ project_slug }}-media
-AWS_ACCESS_KEY_ID=<from-iam>
-AWS_SECRET_ACCESS_KEY=<from-iam>
-```
+| Variable | Set from |
+|----------|----------|
+| `DJANGO_SECRET_KEY` | `django_secret_key` (secret) |
+| `DATABASE_URL` | the RDS/Aurora endpoint (secret) |
+| `DJANGO_ALLOWED_HOSTS` | `allowed_hosts` |
+| `DEBUG` | `django_debug` |
+| `AWS_STORAGE_BUCKET_NAME` | the media bucket (`create_s3_buckets`) |
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+| `REDIS_URL` | the ElastiCache node (`enable_redis`) |
+{%- endif %}
+{%- if background_tasks in ['celery', 'both'] %}
+| `CELERY_BROKER_URL` | the ElastiCache node (`enable_redis`) |
+{%- endif %}
+{%- if use_sentry %}
+| `SENTRY_DSN` | `sentry_dsn` (secret, when set) |
+| `SENTRY_ENVIRONMENT` | `environment` |
+{%- endif %}
+{%- if use_stripe %}
+| `STRIPE_LIVE_MODE` | `stripe_live_mode` |
+| `STRIPE_TEST_SECRET_KEY`, or `STRIPE_LIVE_SECRET_KEY` in live mode | `stripe_secret_key` (secret, when set) |
+| `STRIPE_TEST_PUBLIC_KEY`, or `STRIPE_LIVE_PUBLIC_KEY` in live mode | `stripe_publishable_key` |
+{%- endif %}
+
+The tasks reach S3 through their IAM role, so no AWS access keys are needed.
 
 ### Task Definition
 
@@ -390,18 +396,18 @@ SECURITY_GROUP=$(aws ec2 describe-security-groups \
 
 # Run migration
 TASK_ARN=$(aws ecs run-task \
-  --cluster {{ project_slug }}-{environment}-cluster \
+  --cluster {{ project_slug | lower | replace('_', '-') }}-{environment}-cluster \
   --task-definition "$MIGRATE_TASK_DEF" \
   --launch-type FARGATE \
   --network-configuration "awsvpcConfiguration={subnets=[$SUBNET_IDS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
   --query 'tasks[0].taskArn' --output text)
 
 # Wait for completion
-aws ecs wait tasks-stopped --cluster {{ project_slug }}-{environment}-cluster --tasks "$TASK_ARN"
+aws ecs wait tasks-stopped --cluster {{ project_slug | lower | replace('_', '-') }}-{environment}-cluster --tasks "$TASK_ARN"
 
 # Check exit code
 aws ecs describe-tasks \
-  --cluster {{ project_slug }}-{environment}-cluster \
+  --cluster {{ project_slug | lower | replace('_', '-') }}-{environment}-cluster \
   --tasks "$TASK_ARN" \
   --query 'tasks[0].containers[0].exitCode'
 ```
@@ -432,7 +438,7 @@ Comprehensive monitoring with automated alerting (enabled via `enable_monitoring
 - **Low Storage**: < 5GB free space
 - **High Connections**: > 80 concurrent connections
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 **Redis Alarms:**
 - **High CPU**: > 75% for 10 minutes
 - **High Memory**: > 80% for 10 minutes
@@ -451,7 +457,7 @@ A pre-configured dashboard is created with:
 - Database connection count and CPU usage
 - All metrics updated in real-time
 
-Access via: AWS Console → CloudWatch → Dashboards → `{{ project_slug }}-{environment}-dashboard`
+Access via: AWS Console → CloudWatch → Dashboards → `{{ project_slug | lower | replace('_', '-') }}-{environment}-dashboard`
 
 ### Logs
 
@@ -459,18 +465,18 @@ View logs:
 
 ```bash
 # Stream logs
-aws logs tail /ecs/{{ project_slug }}-{environment} --follow
+aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow
 
 # Filter for errors
 aws logs filter-log-events \
-  --log-group-name /ecs/{{ project_slug }}-{environment} \
+  --log-group-name /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} \
   --filter-pattern "ERROR"
 
 # View specific service logs
-aws logs tail /ecs/{{ project_slug }}-{environment} --follow --filter-pattern "app"
-aws logs tail /ecs/{{ project_slug }}-{environment} --follow --filter-pattern "migrate"
+aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow --filter-pattern "app"
+aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow --filter-pattern "migrate"
 {% if background_tasks in ['celery', 'both'] -%}
-aws logs tail /ecs/{{ project_slug }}-{environment} --follow --filter-pattern "celery"
+aws logs tail /ecs/{{ project_slug | lower | replace('_', '-') }}-{environment} --follow --filter-pattern "celery"
 {% endif -%}
 ```
 

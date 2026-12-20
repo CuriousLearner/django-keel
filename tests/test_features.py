@@ -78,6 +78,10 @@ def test_channels_asgi_when_enabled(generate):
     test_settings = (project / "config/settings/test.py").read_text()
     assert "InMemoryChannelLayer" in test_settings
 
+    # Production keeps base's CONN_MAX_AGE of 0: persistent connections pile up under ASGI
+    assert 'env.int("CONN_MAX_AGE", default=0)' in content
+    assert "CONN_MAX_AGE" not in (project / "config/settings/prod.py").read_text()
+
 
 def test_wsgi_when_channels_disabled(generate):
     """Test that WSGI is used when Channels is disabled."""
@@ -205,25 +209,27 @@ def test_base_template_generated_for_all_frontends(generate):
 
 
 def test_2fa_packages_when_enabled(generate):
-    """Test that 2FA packages are included when enabled."""
+    """2FA is allauth's MFA, and the admin login goes through allauth so it can't skip it."""
     project = generate(use_2fa=True)
 
-    settings = project / "config/settings/base.py"
-    content = settings.read_text()
-
-    assert "django_otp" in content
-    assert "django_otp.plugins.otp_totp" in content
-    assert "django_otp.middleware.OTPMiddleware" in content
+    assert '"allauth.mfa"' in (project / "config/settings/base.py").read_text()
+    assert "django-allauth[socialaccount,mfa]" in (project / "pyproject.toml").read_text()
+    urls = (project / "config/urls.py").read_text()
+    assert "admin.site.login = secure_admin_login(admin.site.login)" in urls
 
 
 def test_2fa_excluded_when_disabled(generate):
     """Test that 2FA is excluded when disabled."""
     project = generate(use_2fa=False)
 
-    settings = project / "config/settings/base.py"
-    content = settings.read_text()
+    assert "allauth.mfa" not in (project / "config/settings/base.py").read_text()
+    assert "secure_admin_login" not in (project / "config/urls.py").read_text()
 
-    assert "django_otp" not in content
+
+def test_2fa_requires_allauth(generate):
+    """2FA is allauth's MFA, so copier refuses it for a JWT-only project."""
+    with pytest.raises(ValueError, match="2FA requires django-allauth"):
+        generate(auth_backend="jwt", use_2fa=True)
 
 
 # i18n Feature Tests
@@ -418,6 +424,16 @@ def test_compose_has_redis_when_celery_without_redis_cache(generate):
     assert "redis_data" in compose["volumes"]
 
 
+def test_helm_migrates_in_pre_install_and_pre_upgrade_hook(generate):
+    """The chart runs migrate once per install or upgrade, before the pods roll out."""
+    project = generate(deployment_targets=["kubernetes"])
+
+    job = (project / "deploy/k8s/helm/test_project/templates/migrate-job.yaml").read_text()
+    assert "kind: Job" in job
+    assert '"helm.sh/hook": pre-install,pre-upgrade' in job
+    assert 'command: ["python", "manage.py", "migrate", "--noinput"]' in job
+
+
 def test_kustomize_excludes_celery_when_disabled(generate):
     """Test that kustomize base has no celery resources without celery."""
     project = generate(background_tasks="none", deployment_targets=["kubernetes"])
@@ -426,6 +442,59 @@ def test_kustomize_excludes_celery_when_disabled(generate):
     kustomization = yaml.safe_load((base / "kustomization.yaml").read_text())
     assert "celery-worker.yaml" not in kustomization["resources"]
     assert not (base / "celery-worker.yaml").exists()
+
+
+def _kustomize_base_resources(project):
+    """Load every resource the kustomize base lists."""
+    base = project / "deploy/k8s/kustomize/base"
+    kustomization = yaml.safe_load((base / "kustomization.yaml").read_text())
+    return [
+        doc
+        for name in kustomization["resources"]
+        for doc in yaml.safe_load_all((base / name).read_text())
+    ]
+
+
+def test_kustomize_base_ships_no_placeholder_secrets(generate):
+    """Secrets come from Secrets created outside the manifests, never from placeholders."""
+    project = generate(deployment_targets=["kubernetes"])
+    resources = _kustomize_base_resources(project)
+
+    assert [r for r in resources if r["kind"] == "Secret"] == []
+    assert "changeme" not in yaml.safe_dump(resources)
+    config = next(r for r in resources if r["kind"] == "ConfigMap")
+    assert "*" not in config["data"]["DJANGO_ALLOWED_HOSTS"].split(",")
+    # CloudNativePG only generates the app Secret when initdb names none.
+    operators = yaml.safe_load(
+        (project / "deploy/k8s/operators/postgresql-cluster.yaml").read_text()
+    )
+    for cluster in [next(r for r in resources if r["kind"] == "Cluster"), operators]:
+        assert cluster["metadata"]["name"] == "test-project-pg"
+        assert "secret" not in cluster["spec"]["bootstrap"]["initdb"]
+
+
+def test_kustomize_workloads_use_generated_database_url_and_migrate_once(generate):
+    """App containers read DATABASE_URL from the CloudNativePG app Secret; one Job migrates."""
+    project = generate(background_tasks="celery", deployment_targets=["kubernetes"])
+    workloads = [
+        r for r in _kustomize_base_resources(project) if r["kind"] in ("Deployment", "Job")
+    ]
+    pods = [w["spec"]["template"]["spec"] for w in workloads]
+    containers = [
+        c for pod in pods for c in pod["containers"] if c["image"] == "test-project:latest"
+    ]
+
+    assert [c["name"] for c in containers] == ["web", "migrate", "celery-worker", "celery-beat"]
+    assert not any("initContainers" in pod for pod in pods)
+    database_url = {
+        "name": "DATABASE_URL",
+        "valueFrom": {"secretKeyRef": {"name": "test-project-pg-app", "key": "uri"}},
+    }
+    for container in containers:
+        assert container["imagePullPolicy"] == "IfNotPresent"
+        assert database_url in container["env"]
+    [job] = [w["spec"]["template"]["spec"] for w in workloads if w["kind"] == "Job"]
+    assert job["containers"][0]["command"][2:] == ["migrate", "--noinput"]
 
 
 def test_helm_chart_structure(generate):
@@ -439,6 +508,24 @@ def test_helm_chart_structure(generate):
 
     chart_meta = yaml.safe_load((chart / "Chart.yaml").read_text())
     assert chart_meta["name"] == "test_project"
+
+
+def test_kubernetes_names_use_dns_safe_slug(generate):
+    """Kubernetes rejects underscores in release, host, Secret and image names the docs use."""
+    project = generate(deployment_targets=["kubernetes"])
+    k8s = project / "deploy/k8s"
+
+    values = yaml.safe_load((k8s / "helm/test_project/values.yaml").read_text())
+    assert values["image"]["repository"] == "test-project"
+    assert values["ingress"]["hosts"][0]["host"] == "test-project.example.com"
+    assert values["ingress"]["tls"] == [
+        {"secretName": "test-project-tls", "hosts": ["test-project.example.com"]}
+    ]
+    readme = (k8s / "README.md").read_text()
+    assert "helm install test-project ./helm/test_project\n" in readme
+    assert "docker build -t test-project:latest ." in readme
+    assert "svc/test-project-web 8000:80\n" in readme
+    assert "test_project-" not in readme
 
 
 def test_render_yaml_is_valid_yaml_with_redis(generate):
@@ -596,7 +683,7 @@ def test_all_features_enabled_generates_successfully(generate):
     # Optional features
     assert "django_celery" in content
     assert "channels" in content
-    assert "django_otp" in content
+    assert "allauth.mfa" in content
     assert "parler" in content
 
     # Ensure Python syntax is valid
@@ -633,6 +720,19 @@ def test_gitlab_ci_skips_github_deploy_workflows(generate):
     assert not (project / ".github/workflows/deploy-flyio.yml").exists()
     assert not (project / ".github/workflows/deploy-ecs.yml").exists()
     assert not (project / ".github/dependabot.yml").exists()
+
+
+def test_ecs_aws_names_use_hyphenated_slug(generate):
+    """ALB, RDS, ElastiCache and S3 names reject underscores, so ECS names
+    resources after the slug with hyphens."""
+    project = generate(project_slug="my_shop", deployment_targets=["aws-ecs-fargate"])
+    ecs = project / "deploy/ecs"
+
+    assert 'default     = "my-shop"' in (ecs / "terraform/variables.tf").read_text()
+    assert 'project_name = "my-shop"' in (ecs / "terraform/terraform.tfvars.example").read_text()
+    assert 'PROJECT_NAME="my-shop"' in (ecs / "deploy.sh").read_text()
+    for path in [ecs / "deploy.sh", *(ecs / "terraform").iterdir()]:
+        assert "my_shop" not in path.read_text(), f"{path.name} uses the raw slug"
 
 
 @pytest.mark.parametrize(

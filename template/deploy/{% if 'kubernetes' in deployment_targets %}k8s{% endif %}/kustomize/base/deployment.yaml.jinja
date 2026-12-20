@@ -17,23 +17,19 @@ spec:
         app: {{ project_slug | replace("_", "-") }}
         component: web
     spec:
-      initContainers:
-        - name: migrate
-          image: {{ project_slug | replace("_", "-") }}:latest
-          imagePullPolicy: Never
-          command: ["python", "manage.py", "migrate", "--noinput"]
-          envFrom:
-            - configMapRef:
-                name: {{ project_slug | replace("_", "-") }}-config
-            - secretRef:
-                name: {{ project_slug | replace("_", "-") }}-secrets
       containers:
         - name: web
           image: {{ project_slug | replace("_", "-") }}:latest
-          imagePullPolicy: Never
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
               name: http
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ project_slug | replace("_", "-") }}-pg-app
+                  key: uri
           envFrom:
             - configMapRef:
                 name: {{ project_slug | replace("_", "-") }}-config

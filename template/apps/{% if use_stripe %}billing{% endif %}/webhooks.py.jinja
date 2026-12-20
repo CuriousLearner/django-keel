@@ -272,7 +272,9 @@ def handle_checkout_session_completed(sender, event, **kwargs):
             team.save()
 
             logger.info(f"Linked subscription to team: {team.name}")
-        except (Team.DoesNotExist, Subscription.DoesNotExist) as e:
+        # A Subscription dj-stripe hasn't synced yet raises instead: the webhook
+        # then fails and Stripe retries it, so the link isn't lost.
+        except Team.DoesNotExist as e:
             logger.error(f"Error linking subscription to team: {e}")
 {% endif %}
 {% endif -%}

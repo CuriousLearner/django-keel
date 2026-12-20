@@ -60,7 +60,7 @@ Modern, type-safe GraphQL framework with Python 3.12+ support.
 ### What You Get
 
 - **Strawberry** - Modern, Python 3.10+ GraphQL library
-- **GraphiQL** interface for development
+- **GraphiQL** interface, served only when `DEBUG` is on
 - **Type-safe** schema with Python type hints
 - **Async support** for high performance
 - **Django integration** for authentication and permissions
@@ -91,7 +91,12 @@ class Query:
 schema = strawberry.Schema(query=Query)
 ```
 
-Visit `/api/graphql/` for GraphiQL interface.
+The generated `apps/api/schema.py` starts with a single `me` query that returns the logged-in
+user and refuses anonymous requests. `/api/graphql/` itself accepts anonymous requests, so check
+the user in every field that returns private data, for example with strawberry-django's
+`IsAuthenticated` or `HasPerm` extensions.
+
+With `DEBUG` on, visit `/api/graphql/` for the GraphiQL interface.
 
 ## Both DRF + GraphQL
 
@@ -114,7 +119,8 @@ apps/api/
 ├── views.py          # DRF views
 ├── schema.py         # Strawberry GraphQL schema
 ├── graphql_urls.py   # GraphQL endpoint (/api/graphql/)
-└── auth_urls.py      # JWT auth endpoints (with JWT auth)
+├── auth_urls.py      # JWT auth endpoints (with JWT auth)
+└── auth.py           # Who may get JWTs (with allauth + JWT)
 ```
 
 ## No API
@@ -147,7 +153,7 @@ Choose this for traditional Django views-only projects.
 ### Both Allauth + JWT
 
 - Session-based for web
-- JWT for mobile/API clients
+- JWT for mobile/API clients, only for verified email addresses and accounts without 2FA ([details](authentication.md))
 - Flexible authentication options
 
 ## CORS Configuration
@@ -217,7 +223,7 @@ def test_products_query(client):
         }
     }
     """
-    response = client.post("/api/graphql/", {"query": query})
+    response = client.post("/api/graphql/", {"query": query}, content_type="application/json")
     assert response.status_code == 200
     assert "data" in response.json()
 ```

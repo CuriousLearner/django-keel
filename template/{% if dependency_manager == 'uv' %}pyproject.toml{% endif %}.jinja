@@ -31,14 +31,10 @@ dependencies = [
     "strawberry-graphql-django>=0.86.0",
 {% endif -%}
 {% if auth_backend in ['allauth', 'both'] -%}
-    "django-allauth[socialaccount]>=0.63.0",
+    "django-allauth[socialaccount{% if use_2fa %},mfa{% endif %}]>=65.23.1",
 {% endif -%}
 {% if auth_backend in ['jwt', 'both'] and api_style != 'none' -%}
-    "djangorestframework-simplejwt>=5.3.0",
-{% endif -%}
-{% if use_2fa -%}
-    "django-otp>=1.4.0",
-    "qrcode>=7.4.0",
+    "djangorestframework-simplejwt>=5.4.0",  # 5.4+ applies USER_AUTHENTICATION_RULE on refresh
 {% endif -%}
 {% if background_tasks in ['celery', 'both'] -%}
     "celery[redis]>=5.4.0",
@@ -174,8 +170,7 @@ ignore = [
 "*/migrations/*" = ["E501", "DJ"]  # ignore in migrations
 "tests/**" = ["S"]  # allow assert/test-only patterns
 "config/settings/*.py" = ["F403", "F405", "E402", "I001"]  # star + conditional/ordered imports
-"config/wsgi.py" = ["E402"]  # signal handlers imported after app init
-"config/asgi.py" = ["E402", "I001"]  # signal handlers + conditional imports
+"config/asgi.py" = ["E402", "I001"]  # routing imported after Django init + conditional imports
 
 [tool.ruff.lint.isort]
 known-first-party = ["{{ project_slug }}", "apps", "config"]

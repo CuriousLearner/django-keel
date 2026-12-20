@@ -3,14 +3,14 @@
 replicaCount: 2
 
 # Environment injection for all pods (web, celery worker/beat). Both refs must
-# exist in the namespace before install; the kustomize base ships matching
-# ConfigMap/Secret manifests, or create them from your .env file.
+# exist in the namespace before install; create them from your .env file, with
+# DJANGO_SECRET_KEY and DATABASE_URL in the Secret.
 envFrom:
   configMapName: {{ project_slug | replace("_", "-") }}-config
   secretName: {{ project_slug | replace("_", "-") }}-secrets
 
 image:
-  repository: {{ project_slug }}
+  repository: {{ project_slug | replace("_", "-") }}
   pullPolicy: IfNotPresent
   tag: "latest"
 
@@ -25,14 +25,14 @@ ingress:
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
   hosts:
-    - host: {{ project_slug }}.example.com
+    - host: {{ project_slug | replace("_", "-") }}.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:
-    - secretName: {{ project_slug }}-tls
+    - secretName: {{ project_slug | replace("_", "-") }}-tls
       hosts:
-        - {{ project_slug }}.example.com
+        - {{ project_slug | replace("_", "-") }}.example.com
 
 resources:
   limits:
@@ -41,19 +41,6 @@ resources:
   requests:
     cpu: 250m
     memory: 256Mi
-
-postgresql:
-  enabled: true
-  auth:
-    database: {{ project_slug }}_db
-    username: {{ project_slug }}_user
-    password: changeme
-
-{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
-redis:
-  enabled: true
-  architecture: standalone
-{% endif %}
 
 {% if background_tasks in ['celery', 'both'] -%}
 celery:

@@ -11,7 +11,7 @@ Welcome to the {{ project_name }} documentation!
 ### Core
 - **Django {{ django_version }}** with Python {{ python_version }}
 - **Package Management**: {{ dependency_manager }}
-- **Database**: {{ database }} with connection pooling
+- **Database**: {{ database }}{% if not use_channels %} with connection pooling{% endif %}
 {% if cache == 'redis' -%}
 - **Caching**: Redis for high performance
 {% endif -%}
@@ -54,7 +54,7 @@ Welcome to the {{ project_name }} documentation!
 {% endif -%}
 {% endif -%}
 - **Feature Flags**: django-waffle for A/B testing and gradual rollouts
-- **User Impersonation**: Staff can impersonate users for support/debugging
+- **User Impersonation**: Superusers can impersonate users for support/debugging
 
 ### Observability & Monitoring
 {% if observability_level != 'minimal' -%}

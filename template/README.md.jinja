@@ -24,7 +24,7 @@
 {% endif -%}
 - **Authentication**: {% if auth_backend == 'allauth' %}django-allauth{% elif auth_backend == 'jwt' %}JWT{% else %}django-allauth + JWT{% endif %}
 {% if use_2fa -%}
-- **2FA**: TOTP-based two-factor authentication
+- **2FA**: TOTP and recovery codes via django-allauth, set up at `/accounts/2fa/`. The admin login goes through allauth too, so staff need a verified email address and, once enrolled, their code
 {% endif -%}
 {% if observability_level != 'minimal' -%}
 - **Observability**: {% if observability_level == 'standard' %}Structured logging + Sentry{% else %}OpenTelemetry + Prometheus + Grafana + Sentry{% endif %}

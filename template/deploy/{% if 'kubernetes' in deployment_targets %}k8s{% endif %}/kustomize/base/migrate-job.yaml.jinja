@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ project_slug | replace("_", "-") }}-migrate
+spec:
+  # Deleted five minutes after it finishes, so a later `kubectl apply -k` migrates again
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: {{ project_slug | replace("_", "-") }}:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "manage.py", "migrate", "--noinput"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ project_slug | replace("_", "-") }}-pg-app
+                  key: uri
+          envFrom:
+            - configMapRef:
+                name: {{ project_slug | replace("_", "-") }}-config
+            - secretRef:
+                name: {{ project_slug | replace("_", "-") }}-secrets

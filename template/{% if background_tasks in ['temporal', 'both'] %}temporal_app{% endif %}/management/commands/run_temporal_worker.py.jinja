@@ -59,7 +59,7 @@ class Command(BaseCommand):
             temporal_address: Address of the Temporal server
         """
         # Connect to Temporal server
-        client = await Client.connect(temporal_address)
+        client = await Client.connect(temporal_address, namespace=settings.TEMPORAL_NAMESPACE)
 
         # Create worker with workflows and activities
         worker = Worker(
