@@ -8,6 +8,21 @@
     app_user: {{ project_slug }}
     app_dir: /opt/{{ project_slug }}
     python_version: "{{ python_version }}"
+{%- raw %}
+    # The app's settings: written to the systemd EnvironmentFile and passed to the
+    # manage.py tasks. Supply the variables with --extra-vars or a vars file.
+    app_env:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
+      DJANGO_SECRET_KEY: "{{ django_secret_key }}"
+      DJANGO_ALLOWED_HOSTS: "{{ domain_name }}"
+      DATABASE_URL: "{{ database_url }}"
+{%- endraw %}
+{%- if cache == 'redis' %}
+      REDIS_URL: "{% raw %}{{ redis_url }}{% endraw %}"
+{%- endif %}
+{%- if background_tasks in ['celery', 'both'] %}
+      CELERY_BROKER_URL: "{% raw %}{{ celery_broker_url }}{% endraw %}"
+{%- endif %}
 
   tasks:
     - name: Update apt cache
@@ -18,12 +33,17 @@
     - name: Install system dependencies
       apt:
         name:
+          - acl  # lets Ansible become the unprivileged app user
           - python{{ python_version }}
           - python{{ python_version }}-venv
           - python3-pip
           - postgresql-client
           - caddy
           - git
+{%- if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}
+          - nodejs
+          - npm
+{%- endif %}
         state: present
 {% raw %}
     - name: Create application user
@@ -31,7 +51,7 @@
         name: "{{ app_user }}"
         system: yes
         shell: /bin/bash
-        home: "{{ app_dir }}"
+        # Keeps the default home (/home/<user>): app_dir must be empty for the clone
 
     - name: Create application directory
       file:
@@ -74,21 +94,48 @@
       shell: ~/.local/bin/poetry install --without dev --no-root
       args:
         chdir: "{{ app_dir }}"
+      environment:
+        POETRY_VIRTUALENVS_IN_PROJECT: "true"  # the service runs from app_dir/.venv
       become_user: "{{ app_user }}"
 {% endraw %}
 {% endif %}
-    - name: Run database migrations
-      shell: {% if dependency_manager == 'uv' %}~/.local/bin/uv run {% else %}~/.local/bin/poetry run {% endif %}python manage.py migrate --noinput
+{%- if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}
+{%- raw %}
+    - name: Build frontend assets
+      command: "{{ item }}"
       args:
-        chdir: "{% raw %}{{ app_dir }}{% endraw %}"
-      become_user: "{% raw %}{{ app_user }}{% endraw %}"
+        chdir: "{{ app_dir }}/frontend"
+      loop:
+        - npm ci
+        - npm run build
+      become_user: "{{ app_user }}"
+{% endraw %}
+{% endif %}
+{%- raw %}
+    - name: Write app environment file
+      copy:
+        dest: "/etc/{{ app_name }}.env"
+        content: "{% for key, value in app_env.items() %}{{ key }}={{ value | quote }}\n{% endfor %}"
+        owner: root
+        group: "{{ app_user }}"
+        mode: "0640"
+      diff: false  # the file holds secrets
+      notify: restart application
+
+    - name: Run database migrations
+      command: "{{ app_dir }}/.venv/bin/python manage.py migrate --noinput"
+      args:
+        chdir: "{{ app_dir }}"
+      environment: "{{ app_env }}"
+      become_user: "{{ app_user }}"
 
     - name: Collect static files
-      shell: {% if dependency_manager == 'uv' %}~/.local/bin/uv run {% else %}~/.local/bin/poetry run {% endif %}python manage.py collectstatic --noinput
+      command: "{{ app_dir }}/.venv/bin/python manage.py collectstatic --noinput"
       args:
-        chdir: "{% raw %}{{ app_dir }}{% endraw %}"
-      become_user: "{% raw %}{{ app_user }}{% endraw %}"
-{% raw %}
+        chdir: "{{ app_dir }}"
+      environment: "{{ app_env }}"
+      become_user: "{{ app_user }}"
+
     - name: Configure Caddyfile
       template:
         src: templates/Caddyfile.j2

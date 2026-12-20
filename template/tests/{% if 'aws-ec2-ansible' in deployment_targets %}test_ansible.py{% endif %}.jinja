@@ -1,0 +1,64 @@
+"""The Ansible playbook has to work on a fresh host: checks for the playbook and the unit it installs."""
+import jinja2
+import yaml
+from django.conf import settings
+
+ANSIBLE_DIR = settings.BASE_DIR / "deploy/ansible"
+PLAY = yaml.safe_load((ANSIBLE_DIR / "playbooks/deploy.yml").read_text())[0]
+TASKS = {task["name"]: task for task in PLAY["tasks"]}
+APP_DIR = PLAY["vars"]["app_dir"]
+
+
+def render(source):
+    """Render like Ansible does with the play's vars; an undefined variable raises."""
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    return env.from_string(source).render(PLAY["vars"])
+
+
+UNIT = render((ANSIBLE_DIR / "templates/{{ project_slug }}.service.j2").read_text())
+
+
+def test_ansible_can_become_the_app_user():
+    """Becoming an unprivileged user from a non-root login needs setfacl, which cloud images lack."""
+    assert "acl" in TASKS["Install system dependencies"]["apt"]["name"]
+
+
+def test_clone_target_is_not_the_app_users_home():
+    """useradd copies /etc/skel into a new home, and git won't clone into a non-empty directory."""
+    home = TASKS["Create application user"]["user"].get("home")
+    assert home is None or render(home) != APP_DIR
+
+
+def test_service_runs_the_server_from_the_project_virtualenv():
+    """The dependency install creates app_dir/.venv; the unit and manage.py tasks run from it."""
+    install = TASKS["Install Python dependencies"]
+    assert "uv sync" in install["shell"] or (
+        install["environment"]["POETRY_VIRTUALENVS_IN_PROJECT"] == "true"
+    )
+    exec_start = next(line for line in UNIT.splitlines() if line.startswith("ExecStart="))
+    assert exec_start.startswith(f"ExecStart={APP_DIR}/.venv/bin/")
+    for name in ("Run database migrations", "Collect static files"):
+        assert TASKS[name]["command"].startswith("{{ '{{' }} app_dir {{ '}}' }}/.venv/bin/python ")
+
+
+def test_service_type_matches_the_server():
+    """Only gunicorn reports readiness, so Type=notify would restart daphne in a loop."""
+    assert ("Type=notify" in UNIT) == (not hasattr(settings, "ASGI_APPLICATION"))
+
+
+def test_app_gets_its_settings():
+    """systemd and the manage.py tasks get the hosts, database URL and secret key from app_env."""
+    required = {"DJANGO_SECRET_KEY", "DJANGO_ALLOWED_HOSTS", "DATABASE_URL"}
+    assert required <= set(PLAY["vars"]["app_env"])
+    env_file = render(TASKS["Write app environment file"]["copy"]["dest"])
+    assert f"EnvironmentFile={env_file}" in UNIT.splitlines()
+    for name in ("Run database migrations", "Collect static files"):
+        assert TASKS[name]["environment"] == "{{ '{{' }} app_env {{ '}}' }}"
+{%- if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}
+
+
+def test_vite_bundle_is_built_before_collectstatic():
+    """static/dist is gitignored, so pages using vite_asset fail unless the playbook builds it."""
+    names = list(TASKS)
+    assert names.index("Build frontend assets") < names.index("Collect static files")
+{%- endif %}
