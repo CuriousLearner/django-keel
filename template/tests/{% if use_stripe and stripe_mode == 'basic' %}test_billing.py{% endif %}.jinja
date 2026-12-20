@@ -30,6 +30,26 @@ def test_stripe_webhook_secret_configured():
     assert hasattr(settings, "STRIPE_WEBHOOK_SECRET")
 
 
+# Subscription Cancellation Tests
+
+
+@pytest.mark.django_db
+def test_cancel_subscription_keeps_the_paid_period(client, user, subscription):
+    """Canceling asks Stripe to end the subscription at the period end, not immediately."""
+    from django.urls import reverse
+
+    client.force_login(user)
+    with patch("stripe.Subscription.modify") as modify:
+        response = client.post(reverse("billing:cancel_subscription"))
+
+    assert response.status_code == 302
+    assert response.url == reverse("billing:subscription")
+    modify.assert_called_once_with("sub_test123", cancel_at_period_end=True)
+    # It stays active until Stripe's customer.subscription.deleted event at the period end.
+    subscription.refresh_from_db()
+    assert subscription.status == "active"
+
+
 # Stripe Customer Model Tests
 
 
