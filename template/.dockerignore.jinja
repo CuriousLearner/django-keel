@@ -1,10 +1,10 @@
-__pycache__
-*.pyc
+**/__pycache__
+**/*.pyc
 *.pyo
 *.pyd
 .Python
 *.so
-.env
+**/.env*
 .venv
 venv/
 **/node_modules
@@ -18,3 +18,6 @@ db.sqlite3
 media/
 staticfiles/
 docs/_build/
+backups/
+# deploy/ holds Terraform state and tfvars; the image runs nothing from it
+deploy/
