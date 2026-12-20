@@ -208,7 +208,7 @@ With Celery enabled, the generated `fly.toml` already runs a worker process grou
 [processes]
   app = ""
   worker = "celery -A config worker -l info"
-  beat = "celery -A config beat -l info"
+  beat = "celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler"
 ```
 
 `[http_service]` keeps `processes = ["app"]` so only web machines receive traffic, then:

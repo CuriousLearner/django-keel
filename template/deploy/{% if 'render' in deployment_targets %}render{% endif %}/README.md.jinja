@@ -326,7 +326,7 @@ Create separate worker service:
 ```yaml
 - type: worker
   name: {{ project_slug }}-celery-beat
-  startCommand: "celery -A config beat -l info"
+  startCommand: "celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler"
 ```
 
 {% endif -%}

@@ -68,7 +68,7 @@ celery-worker:
 
 # Run Celery beat
 celery-beat:
-    DJANGO_SETTINGS_MODULE=${DJANGO_SETTINGS_MODULE:-config.settings.dev} {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config beat -l info
+    DJANGO_SETTINGS_MODULE=${DJANGO_SETTINGS_MODULE:-config.settings.dev} {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
 
 # Run Flower
 celery-flower:
@@ -91,13 +91,9 @@ install:
 update:
     {% if dependency_manager == 'uv' %}uv lock --upgrade{% else %}poetry update{% endif %}
 
-# Validate YAML files (basic syntax check)
+# Validate tracked YAML files with the check-yaml Git hook
 validate-yaml:
-    @echo "Validating YAML files..."
-    @for file in $(find . -name "*.yml" -o -name "*.yaml" | grep -v -E "(.venv|node_modules|venv)"); do \
-        python -c "import yaml; yaml.load(open('$$file'), Loader=yaml.FullLoader)" 2>&1 | grep -q "Error" && echo "✗ $$file" || true; \
-    done
-    @echo "✓ Basic YAML validation complete (use 'yamllint .' for detailed linting)"
+    {% if dependency_manager == 'uv' -%}uv run {% else -%}poetry run {% endif %}prek run check-yaml --all-files
 
 # Lint Dockerfile
 lint-docker:

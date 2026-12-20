@@ -51,7 +51,7 @@ When you select Celery, the template generates the Celery app config, example ta
 - **Docker Compose**: Redis plus Celery worker and beat services
 - **Justfile recipes**: `just celery-worker`, `just celery-beat`, `just celery-flower`, which use the development settings unless `DJANGO_SETTINGS_MODULE` is set (`config/celery.py` defaults to production settings for containers)
 - **Worker**: `celery -A config worker -l info`
-- **Beat**: `celery -A config beat -l info`
+- **Beat**: `celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler`
 - **Flower**: runs as a process alongside the app (docker compose / Procfile), available at `http://localhost:5555`
 
 Environment variables:
