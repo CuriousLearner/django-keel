@@ -42,16 +42,16 @@ if switch_is_active("maintenance_mode"):
     return render(request, "maintenance.html")
 ```
 
-### 3. Samples (Percentage-based)
+### 3. Samples (Random)
 
-Enable features for a percentage of users:
+Samples are active for a random percentage of checks, not of users: the same user gets a new answer on every call. Use them to sample work, such as logging a share of requests. To roll a feature out to a percentage of users, use a Flag's `percent` (see [Gradual Rollout](#gradual-rollout)), which waffle keeps stable per visitor with a cookie.
 
 ```python
 from waffle import sample_is_active
 
-if sample_is_active("beta_features"):
-    # 10% of users see beta features
-    show_beta_features()
+if sample_is_active("request_logging"):
+    # True for about 10% of calls
+    log_request_details(request)
 ```
 
 ## Setup
@@ -123,7 +123,7 @@ flag.users.add(user)
 
 ### Via Management Command
 
-Django Keel ships an `init_feature_flags` command that creates a default set of flags (e.g. `beta_features`, `api_v2`), switches (e.g. `maintenance_mode`, `read_only_mode`), and samples (e.g. `new_ui_rollout`):
+Django Keel ships an `init_feature_flags` command that creates a default set of flags (e.g. `beta_features`, `api_v2`) and switches (e.g. `maintenance_mode`, `read_only_mode`):
 
 ```bash
 python manage.py init_feature_flags
@@ -150,25 +150,40 @@ python manage.py waffle_flag new_dashboard --deactivate
 ### Function-Based Views
 
 ```python
-from waffle.decorators import waffle_flag
+from waffle.decorators import waffle_flag, waffle_switch
 
 
 @waffle_flag("new_dashboard")
 def dashboard_view(request):
     """Only accessible when flag is active."""
     return render(request, "dashboard_v2.html")
+
+
+@waffle_switch("!maintenance_mode", redirect_to="maintenance")
+def checkout_view(request):
+    """Redirects to the "maintenance" URL while the switch is on."""
+    return render(request, "checkout.html")
 ```
+
+A gated view returns a 404 when its flag or switch is off. `redirect_to` takes a URL name or view to redirect to instead, and a leading `!` inverts the check.
 
 ### Class-Based Views
 
 ```python
-from waffle.mixins import WaffleFlagMixin
+from waffle.mixins import WaffleFlagMixin, WaffleSwitchMixin
 
 
 class DashboardView(WaffleFlagMixin, TemplateView):
     waffle_flag = "new_dashboard"
     template_name = "dashboard_v2.html"
+
+
+class ReportsView(WaffleSwitchMixin, TemplateView):
+    waffle_switch = "reports_enabled"
+    template_name = "reports.html"
 ```
+
+The mixins return a 404 when the flag or switch is off.
 
 ### Conditional Logic
 
@@ -503,84 +518,6 @@ def get_flag_status(request, flag_name):
 
     return status
 ```
-
-## API Reference
-
-Django Keel provides helpers in `apps/core/feature_flags.py`.
-
-### Helper Functions
-
-```python
-from apps.core.feature_flags import (
-    is_feature_enabled,
-    is_switch_enabled,
-    is_in_sample,
-)
-
-# Check a flag - pass the request, or a user when no request is available
-if is_feature_enabled("new_dashboard", request=request):
-    show_new_dashboard()
-
-if is_feature_enabled("new_dashboard", user=some_user):
-    ...
-
-# Check a switch (global on/off)
-if is_switch_enabled("maintenance_mode"):
-    ...
-
-# Check a sample (percentage rollout)
-if is_in_sample("new_ui_rollout", request):
-    ...
-```
-
-### Decorators
-
-```python
-from apps.core.feature_flags import feature_flag, feature_switch, feature_sample
-
-
-@feature_flag("new_dashboard", redirect_to="/pricing/")
-def new_dashboard_view(request): ...
-
-
-@feature_switch("maintenance_mode", redirect_to="/maintenance/")
-def gated_view(request): ...
-
-
-@feature_sample("new_ui_rollout")
-def new_ui_view(request): ...
-```
-
-Each accepts `redirect_to`, `message`, and (for `feature_flag`/`feature_switch`) `ajax_response` to return JSON instead of redirecting.
-
-### Mixins
-
-```python
-from apps.core.feature_flags import (
-    FeatureFlagMixin,
-    FeatureSwitchMixin,
-    FeatureSampleMixin,
-)
-
-
-class MyView(FeatureFlagMixin, TemplateView):
-    feature_flag_name = "new_feature"
-    feature_redirect_url = "/pricing/"
-
-
-class ApiView(FeatureSwitchMixin, View):
-    feature_switch_name = "api_enabled"
-
-
-class NewCheckoutView(FeatureSampleMixin, View):
-    feature_sample_name = "new_checkout"
-    feature_redirect_url = "/checkout/"
-```
-
-### Other Helpers
-
-- `get_feature_flags_for_template(request)` - returns `{"feature_flags": {...}}` for template context
-- `create_default_flags()` / `create_default_switches()` / `create_default_samples()` - used by the `init_feature_flags` management command
 
 ## Further Reading
 

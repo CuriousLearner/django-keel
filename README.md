@@ -463,7 +463,7 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
   - Flags, switches, and samples
   - User/group-based targeting
   - Gradual rollouts
-  - `python manage.py init_feature_flags` seeds default flags/switches/samples
+  - `python manage.py init_feature_flags` seeds default flags and switches
 
 ### 📦 Additional Features
 
