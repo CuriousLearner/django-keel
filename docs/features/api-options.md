@@ -47,7 +47,7 @@ Visit `/api/docs/` for interactive documentation.
 
 ## Strawberry GraphQL
 
-Modern, type-safe GraphQL framework with Python 3.12+ support.
+Modern, type-safe GraphQL framework.
 
 ### When to Choose GraphQL
 
@@ -58,7 +58,7 @@ Modern, type-safe GraphQL framework with Python 3.12+ support.
 
 ### What You Get
 
-- **Strawberry** - Modern, Python 3.10+ GraphQL library
+- **Strawberry** - Modern GraphQL library
 - **GraphiQL** interface, served only when `DEBUG` is on
 - **Type-safe** schema with Python type hints
 - **Async support** for high performance
