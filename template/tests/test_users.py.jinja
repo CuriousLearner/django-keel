@@ -61,12 +61,7 @@ def test_create_user_without_email_raises_error():
 @pytest.mark.django_db
 def test_user_can_login(client, user):
     """Test that a user can log in."""
-    response = client.post("/admin/login/", {
-        "username": user.email,
-        "password": "testpass123"
-    })
-    # Check if login attempt was made (might redirect)
-    assert response.status_code in [200, 302]
+    assert client.login(username=user.email, password="testpass123")
 
 
 @pytest.mark.django_db
