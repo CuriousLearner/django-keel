@@ -204,7 +204,7 @@ Visit:
     [Render Guide →](deployment/render.md)
 
 === "AWS EC2"
-    Full control with Ansible, Ubuntu 24.04, Caddy reverse proxy, systemd services
+    Full control with Ansible on an Ubuntu release that packages your Python version, Caddy reverse proxy, systemd services
 
     [EC2 Guide →](deployment/aws-ec2.md)
 
