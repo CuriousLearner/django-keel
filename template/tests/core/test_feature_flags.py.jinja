@@ -16,12 +16,13 @@ from apps.core.feature_flags import (
 
 
 @pytest.mark.django_db
-def test_rendered_page_does_not_query_flags(client):
+def test_rendered_page_does_not_query_flags(client, admin_user):
     """Pages that check no flag run no waffle queries."""
     Flag.objects.create(name="beta_features")
+    client.force_login(admin_user)
 
     with CaptureQueriesContext(connection) as queries:
-        response = client.get(reverse("admin:login"))
+        response = client.get(reverse("admin:index"))
 
     assert response.status_code == 200
     assert not [query["sql"] for query in queries if "waffle" in query["sql"]]
