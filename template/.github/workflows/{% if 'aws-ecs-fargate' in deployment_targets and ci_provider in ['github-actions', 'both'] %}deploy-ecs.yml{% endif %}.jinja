@@ -21,7 +21,7 @@ on:
 env:
   AWS_REGION: us-east-1
   # Terraform names each environment's ECR repository <project_name>-<environment>
-  ECR_REPOSITORY: {{ project_slug | lower | replace('_', '-') }}-{% raw %}${{ (github.ref == 'refs/heads/production' || github.event.inputs.environment == 'production') && 'production' || 'staging' }}{% endraw %}
+  ECR_REPOSITORY: {{ project_slug_dns }}-{% raw %}${{ (github.ref == 'refs/heads/production' || github.event.inputs.environment == 'production') && 'production' || 'staging' }}{% endraw %}
   PYTHON_VERSION: '{{ python_version }}'
 
 permissions:
@@ -130,7 +130,7 @@ jobs:
     needs: build-and-push
     if: github.ref == 'refs/heads/main'
     env:
-      NAME_PREFIX: {{ project_slug | lower | replace('_', '-') }}-staging
+      NAME_PREFIX: {{ project_slug_dns }}-staging
     environment:
       name: staging
       url: {% raw %}${{ steps.smoke.outputs.url }}{% endraw %}
@@ -253,7 +253,7 @@ jobs:
     if: github.ref == 'refs/heads/production' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
     env:
       SLACK_WEBHOOK: {% raw %}${{ secrets.SLACK_WEBHOOK }}{% endraw %}
-      NAME_PREFIX: {{ project_slug | lower | replace('_', '-') }}-production
+      NAME_PREFIX: {{ project_slug_dns }}-production
     environment:
       name: production
       url: {% raw %}${{ steps.verify.outputs.url }}{% endraw %}
@@ -457,7 +457,7 @@ jobs:
         run: |
           # List all task definitions
           TASK_DEFS=$(aws ecs list-task-definitions \
-            --family-prefix {{ project_slug }} \
+            --family-prefix {{ project_slug_dns }} \
             --sort DESC \
             --query 'taskDefinitionArns[10:]' \
             --output json)
@@ -479,7 +479,7 @@ jobs:
             --query "DBSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBSnapshotIdentifier" \
             --output json | jq -r '.[]' | while read -r snapshot; do
             # Only the backups the production job creates, never other manual snapshots
-            if [[ "$snapshot" == "{{ project_slug | lower | replace('_', '-') }}-production-backup-"* ]]; then
+            if [[ "$snapshot" == "{{ project_slug_dns }}-production-backup-"* ]]; then
               aws rds delete-db-snapshot --db-snapshot-identifier "$snapshot"
             fi
           done

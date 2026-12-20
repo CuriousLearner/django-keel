@@ -1,38 +1,38 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-celery-worker
+  name: {{ project_slug_dns }}-celery-worker
   labels:
-    app: {{ project_slug | replace("_", "-") }}
+    app: {{ project_slug_dns }}
     component: celery-worker
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: {{ project_slug | replace("_", "-") }}
+      app: {{ project_slug_dns }}
       component: celery-worker
   template:
     metadata:
       labels:
-        app: {{ project_slug | replace("_", "-") }}
+        app: {{ project_slug_dns }}
         component: celery-worker
     spec:
       containers:
         - name: celery-worker
-          image: {{ project_slug | replace("_", "-") }}:latest
+          image: {{ project_slug_dns }}:latest
           imagePullPolicy: IfNotPresent
           command: ["celery", "-A", "config", "worker", "-l", "info"]
           env:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ project_slug | replace("_", "-") }}-pg-app
+                  name: {{ project_slug_dns }}-pg-app
                   key: uri
           envFrom:
             - configMapRef:
-                name: {{ project_slug | replace("_", "-") }}-config
+                name: {{ project_slug_dns }}-config
             - secretRef:
-                name: {{ project_slug | replace("_", "-") }}-secrets
+                name: {{ project_slug_dns }}-secrets
           resources:
             limits:
               cpu: 1000m
@@ -44,38 +44,38 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-celery-beat
+  name: {{ project_slug_dns }}-celery-beat
   labels:
-    app: {{ project_slug | replace("_", "-") }}
+    app: {{ project_slug_dns }}
     component: celery-beat
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: {{ project_slug | replace("_", "-") }}
+      app: {{ project_slug_dns }}
       component: celery-beat
   template:
     metadata:
       labels:
-        app: {{ project_slug | replace("_", "-") }}
+        app: {{ project_slug_dns }}
         component: celery-beat
     spec:
       containers:
         - name: celery-beat
-          image: {{ project_slug | replace("_", "-") }}:latest
+          image: {{ project_slug_dns }}:latest
           imagePullPolicy: IfNotPresent
           command: ["celery", "-A", "config", "beat", "-l", "info", "--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"]
           env:
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
-                  name: {{ project_slug | replace("_", "-") }}-pg-app
+                  name: {{ project_slug_dns }}-pg-app
                   key: uri
           envFrom:
             - configMapRef:
-                name: {{ project_slug | replace("_", "-") }}-config
+                name: {{ project_slug_dns }}-config
             - secretRef:
-                name: {{ project_slug | replace("_", "-") }}-secrets
+                name: {{ project_slug_dns }}-secrets
           resources:
             limits:
               cpu: 500m

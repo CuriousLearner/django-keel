@@ -1,8 +1,8 @@
-# fly.toml app configuration file generated for {{ project_slug }} on {{ now().strftime('%Y-%m-%d') }}
+# fly.toml app configuration file generated for {{ project_slug_dns }} on {{ now().strftime('%Y-%m-%d') }}
 #
 # See https://fly.io/docs/reference/configuration/ for information about how to use this file.
 
-app = "{{ project_slug }}"
+app = "{{ project_slug_dns }}"
 primary_region = "iad"  # Washington D.C. - change as needed
 
 [build]

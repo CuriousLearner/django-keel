@@ -1,9 +1,9 @@
 {% raw -%}
 {{/*
-Expand the name of the chart (sanitized for Kubernetes resource names).
+Expand the name of the chart.
 */}}
 {{- define "app.name" -}}
-{{- .Chart.Name | replace "_" "-" | trunc 63 | trimSuffix "-" }}
+{{- .Chart.Name | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
@@ -13,7 +13,7 @@ Create a fully qualified app name.
 {{- if contains (include "app.name" .) .Release.Name }}
 {{- .Release.Name | trunc 63 | trimSuffix "-" }}
 {{- else }}
-{{- printf "%s-%s" .Release.Name (include "app.name" .) | replace "_" "-" | trunc 63 | trimSuffix "-" }}
+{{- printf "%s-%s" .Release.Name (include "app.name" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 {{- end }}
 

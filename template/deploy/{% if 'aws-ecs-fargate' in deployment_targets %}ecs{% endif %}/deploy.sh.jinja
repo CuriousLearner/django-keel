@@ -12,7 +12,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Configuration
-PROJECT_NAME="{{ project_slug | lower | replace('_', '-') }}"
+PROJECT_NAME="{{ project_slug_dns }}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
 ENVIRONMENT="${ENVIRONMENT:-production}"
 TERRAFORM_DIR="./deploy/ecs/terraform"

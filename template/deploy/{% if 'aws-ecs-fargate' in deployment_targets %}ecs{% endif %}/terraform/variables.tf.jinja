@@ -3,7 +3,7 @@
 variable "project_name" {
   description = "Project name used in AWS resource names (lowercase letters, digits and hyphens)"
   type        = string
-  default     = "{{ project_slug | lower | replace('_', '-') }}"
+  default     = "{{ project_slug_dns }}"
 }
 
 variable "environment" {

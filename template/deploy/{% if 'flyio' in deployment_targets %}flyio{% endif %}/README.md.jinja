@@ -114,7 +114,7 @@ The `fly launch` command will:
 # Required secrets
 fly secrets set DJANGO_SECRET_KEY="$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')"
 fly secrets set DEBUG=False
-fly secrets set DJANGO_ALLOWED_HOSTS="{{ project_slug }}.fly.dev"
+fly secrets set DJANGO_ALLOWED_HOSTS="{{ project_slug_dns }}.fly.dev"
 
 {% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 # Redis{% if background_tasks in ['celery', 'both'] %}, also the Celery broker{% endif %}
@@ -131,7 +131,7 @@ fly secrets set SENTRY_DSN="<your-sentry-dsn>"
 # Optional: AWS S3 (for media files)
 fly secrets set AWS_ACCESS_KEY_ID="<your-key>"
 fly secrets set AWS_SECRET_ACCESS_KEY="<your-secret>"
-fly secrets set AWS_STORAGE_BUCKET_NAME="{{ project_slug }}-media"
+fly secrets set AWS_STORAGE_BUCKET_NAME="{{ project_slug_dns }}-media"
 {% endif -%}
 ```
 
@@ -142,7 +142,7 @@ fly secrets set AWS_STORAGE_BUCKET_NAME="{{ project_slug }}-media"
 The `fly.toml` file is already included in your project. Key sections:
 
 ```toml
-app = "{{ project_slug }}"
+app = "{{ project_slug_dns }}"
 primary_region = "iad"  # Change to your preferred region
 
 [deploy]
@@ -202,11 +202,11 @@ Already configured if you selected `aws-s3` storage.
 
 ```bash
 # Create volume
-fly volumes create {{ project_slug }}_media --size 10
+fly volumes create media --size 10
 
 # Update fly.toml
 [mounts]
-  source = "{{ project_slug }}_media"
+  source = "media"
   destination = "/app/media"
 ```
 
@@ -304,10 +304,10 @@ fly checks list
 
 ```bash
 # Add domain
-fly certs add {{ project_slug }}.com
+fly certs add {{ project_slug_dns }}.com
 
 # Check certificate status
-fly certs show {{ project_slug }}.com
+fly certs show {{ project_slug_dns }}.com
 
 # List all certificates
 fly certs list
@@ -318,8 +318,8 @@ fly certs list
 Add these DNS records:
 
 ```
-CNAME {{ project_slug }}.com -> {{ project_slug }}.fly.dev
-CNAME www.{{ project_slug }}.com -> {{ project_slug }}.fly.dev
+CNAME {{ project_slug_dns }}.com -> {{ project_slug_dns }}.fly.dev
+CNAME www.{{ project_slug_dns }}.com -> {{ project_slug_dns }}.fly.dev
 ```
 
 Or use A/AAAA records (shown in `fly certs show`).
@@ -542,7 +542,7 @@ Fly.io automatically routes users to nearest region.
 fly deploy --config fly.staging.toml
 
 # Create staging app
-fly apps create {{ project_slug }}-staging
+fly apps create {{ project_slug_dns }}-staging
 ```
 
 ### Production
@@ -626,7 +626,7 @@ To delete your app:
 
 ```bash
 # Destroy app and resources
-fly apps destroy {{ project_slug }}
+fly apps destroy {{ project_slug_dns }}
 
 # Delete database
 fly postgres destroy <postgres-app-name>

@@ -1,4 +1,4 @@
-# Default values for {{ project_slug }}
+# Default values for {{ project_slug_dns }}
 
 replicaCount: 2
 
@@ -6,11 +6,11 @@ replicaCount: 2
 # exist in the namespace before install; create them from your .env file, with
 # DJANGO_SECRET_KEY and DATABASE_URL in the Secret.
 envFrom:
-  configMapName: {{ project_slug | replace("_", "-") }}-config
-  secretName: {{ project_slug | replace("_", "-") }}-secrets
+  configMapName: {{ project_slug_dns }}-config
+  secretName: {{ project_slug_dns }}-secrets
 
 image:
-  repository: {{ project_slug | replace("_", "-") }}
+  repository: {{ project_slug_dns }}
   pullPolicy: IfNotPresent
   tag: "latest"
 
@@ -25,14 +25,14 @@ ingress:
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
   hosts:
-    - host: {{ project_slug | replace("_", "-") }}.example.com
+    - host: {{ project_slug_dns }}.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:
-    - secretName: {{ project_slug | replace("_", "-") }}-tls
+    - secretName: {{ project_slug_dns }}-tls
       hosts:
-        - {{ project_slug | replace("_", "-") }}.example.com
+        - {{ project_slug_dns }}.example.com
 
 resources:
   limits:
