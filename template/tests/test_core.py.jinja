@@ -1,6 +1,8 @@
 """Tests for core application functionality."""
 import importlib
+import os
 import signal
+import subprocess
 import sys
 
 import pytest
@@ -267,6 +269,24 @@ def test_prod_settings_require_secret_key_and_database(monkeypatch, name):
     monkeypatch.delenv(name)
     with pytest.raises(ImproperlyConfigured, match=name):
         importlib.import_module("config.settings.prod")
+
+
+def test_prod_settings_start_with_env_example_values(settings):
+    """A project that copies .env.example to .env still starts on production settings."""
+    # A subprocess keeps production's Sentry and tracing setup out of this test run
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django, environ; environ.Env.read_env('.env.example'); django.setup()",
+        ],
+        cwd=settings.BASE_DIR,
+        env={"PATH": os.environ["PATH"], "DJANGO_SETTINGS_MODULE": "config.settings.prod"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 # Middleware Tests
