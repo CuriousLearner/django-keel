@@ -117,17 +117,6 @@ def verified_user(db):
 {% endif -%}
 
 
-@pytest.fixture
-def staff_user(db):
-    """Create a staff user."""
-    from apps.users.models import User
-    return User.objects.create_user(
-        email="staff@example.com",
-        password="testpass123",
-        is_staff=True
-    )
-
-
 {% if use_teams -%}
 @pytest.fixture
 def team(db, user):

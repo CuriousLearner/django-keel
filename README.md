@@ -456,7 +456,7 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
   - Usage limit checking
   - Class-based view mixins
 - **User Impersonation** - Admin support tools
-  - Staff can impersonate users for debugging
+  - Superusers can impersonate users for debugging
   - Full audit logging
   - Security checks built-in
 - **Feature Flags** - A/B testing with django-waffle
