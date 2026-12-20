@@ -11,7 +11,6 @@ from .views import (
 )
 from .webhooks import stripe_webhook
 {% else -%}
-from djstripe import views as djstripe_views
 from .views import (
     PricingView,
     CheckoutView,
@@ -46,10 +45,8 @@ urlpatterns = [
     path("usage/stats/", UsageStatsView.as_view(), name="usage_stats"),
     {% endif -%}
 
-    # Webhooks
     {% if stripe_mode == 'basic' -%}
+    # Webhooks
     path("webhook/stripe/", stripe_webhook, name="stripe_webhook"),
-    {% else -%}
-    path("webhook/stripe/", djstripe_views.ProcessWebhookView.as_view(), name="stripe_webhook"),
     {% endif -%}
 ]

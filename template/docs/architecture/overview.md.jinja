@@ -286,7 +286,7 @@ Stripe Checkout session created
      ↓
 User completes payment on Stripe
      ↓
-Stripe sends webhook → `/billing/webhook/stripe/`
+Stripe sends webhook → {% if stripe_mode == 'advanced' %}`/stripe/webhook/<uuid>/` (dj-stripe){% else %}`/billing/webhook/stripe/`{% endif %}
      ↓
 Webhook handler processes event
      ├─ Create/update subscription

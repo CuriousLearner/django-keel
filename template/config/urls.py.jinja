@@ -33,6 +33,10 @@ urlpatterns: list[URLPattern | URLResolver] = [
 {% if use_stripe -%}
     path("billing/", include("apps.billing.urls")),
 {% endif -%}
+{% if use_stripe and stripe_mode == 'advanced' -%}
+    # dj-stripe webhooks, one URL per WebhookEndpoint: /stripe/webhook/<uuid>/
+    path("stripe/", include("djstripe.urls", namespace="djstripe")),
+{% endif -%}
 ]
 
 if settings.DEBUG:

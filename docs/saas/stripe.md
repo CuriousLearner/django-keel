@@ -221,12 +221,11 @@ STRIPE_LIVE_MODE = env.bool("STRIPE_LIVE_MODE", default=False)
 # dj-stripe advanced integration
 STRIPE_PUBLISHABLE_KEY = STRIPE_LIVE_PUBLIC_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_PUBLIC_KEY
 STRIPE_SECRET_KEY = STRIPE_LIVE_SECRET_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_SECRET_KEY
-DJSTRIPE_WEBHOOK_SECRET = env("DJSTRIPE_WEBHOOK_SECRET", default="")
 DJSTRIPE_FOREIGN_KEY_TO_FIELD = "id"
 DJSTRIPE_USE_NATIVE_JSONFIELD = True
 ```
 
-Set `STRIPE_TEST_PUBLIC_KEY`, `STRIPE_TEST_SECRET_KEY`, and `DJSTRIPE_WEBHOOK_SECRET` in your `.env`.
+Set `STRIPE_TEST_PUBLIC_KEY` and `STRIPE_TEST_SECRET_KEY` in your `.env`. There is no webhook secret setting: dj-stripe stores each webhook endpoint's signing secret on the endpoint itself (step 5).
 
 #### 3. Run Migrations
 
@@ -243,6 +242,13 @@ python manage.py djstripe_sync_models Product Price
 # Sync customers (if you have existing ones)
 python manage.py djstripe_sync_models Customer
 ```
+
+#### 5. Create the Webhook Endpoint
+
+dj-stripe receives webhooks at one URL per endpoint, `/stripe/webhook/<uuid>/`, and checks each delivery against that endpoint's signing secret. Create the endpoint through dj-stripe rather than in the Stripe Dashboard, so it knows the UUID and the secret:
+
+- **Deployed site:** in the Django admin, open **Webhook endpoints** (dj-stripe) and add one with your site's base URL, for example `https://yourdomain.com`. dj-stripe creates the endpoint in Stripe, pointed at `https://yourdomain.com/stripe/webhook/<uuid>/`, and stores its signing secret. Your Stripe secret key must already be set.
+- **Local development:** run `python manage.py stripe_listen` next to the dev server. It starts the [Stripe CLI](https://docs.stripe.com/stripe-cli), creates a temporary endpoint with the CLI's signing secret and forwards events to it.
 
 ### Models (Advanced Mode)
 
@@ -385,15 +391,16 @@ def api_endpoint(request):
 
 #### Webhooks (Advanced)
 
-dj-stripe automatically handles webhooks and syncs data:
+dj-stripe syncs the Stripe objects in each webhook, then sends a signal for the event type. `apps/billing/webhooks.py` connects its handlers to those signals; `BillingConfig.ready()` imports it so they are registered at startup:
 
 ```python
 # apps/billing/webhooks.py
 from django.dispatch import receiver
-from djstripe import webhooks
+from djstripe.models import Subscription
+from djstripe.signals import WEBHOOK_SIGNALS
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["customer.subscription.created"])
+@receiver(WEBHOOK_SIGNALS["customer.subscription.created"])
 def handle_subscription_created(sender, event, **kwargs):
     """Handle new subscription."""
     subscription = event.data["object"]
@@ -401,10 +408,12 @@ def handle_subscription_created(sender, event, **kwargs):
     # Create metadata
     from .models import SubscriptionMetadata
 
-    SubscriptionMetadata.objects.create(subscription_id=subscription["id"])
+    SubscriptionMetadata.objects.get_or_create(
+        subscription=Subscription.objects.get(id=subscription["id"])
+    )
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["invoice.payment_succeeded"])
+@receiver(WEBHOOK_SIGNALS["invoice.payment_succeeded"])
 def handle_payment_succeeded(sender, event, **kwargs):
     """Handle successful payment."""
     invoice = event.data["object"]
@@ -416,7 +425,7 @@ def handle_payment_succeeded(sender, event, **kwargs):
         subscription.subscription_metadata.save()
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["customer.subscription.deleted"])
+@receiver(WEBHOOK_SIGNALS["customer.subscription.deleted"])
 def handle_subscription_deleted(sender, event, **kwargs):
     """Handle canceled subscription."""
     subscription = event.data["object"]
@@ -425,10 +434,7 @@ def handle_subscription_deleted(sender, event, **kwargs):
     logger.info(f"Subscription canceled: {subscription['id']}")
 ```
 
-Configure webhook endpoint in Stripe Dashboard:
-```
-https://yourdomain.com/billing/webhook/stripe/
-```
+Stripe reaches these handlers through the endpoint you create in [Create the Webhook Endpoint](#5-create-the-webhook-endpoint).
 
 ### Customer Portal
 
@@ -686,26 +692,27 @@ STRIPE_LIVE_PUBLIC_KEY=pk_live_...
 STRIPE_LIVE_SECRET_KEY=sk_live_...
 STRIPE_LIVE_MODE=True
 
-# Basic mode
+# Basic mode only (advanced mode keeps the secret on the dj-stripe endpoint)
 STRIPE_WEBHOOK_SECRET=whsec_...
-
-# Advanced mode (dj-stripe)
-DJSTRIPE_WEBHOOK_SECRET=whsec_...
 ```
 
 ### Webhook Configuration
 
+**Basic mode:**
+
 1. Go to [Stripe Dashboard → Developers → Webhooks](https://dashboard.stripe.com/webhooks)
 2. Click "Add endpoint"
-3. Enter URL (same path in both modes): `https://yourdomain.com/billing/webhook/stripe/`
+3. Enter URL: `https://yourdomain.com/billing/webhook/stripe/`
 4. Select events to listen to
-5. Copy webhook signing secret to `.env`
+5. Copy the webhook signing secret to `STRIPE_WEBHOOK_SECRET`
+
+**Advanced mode:** with the live keys set, add a webhook endpoint in the Django admin with your production base URL, as in [Create the Webhook Endpoint](#5-create-the-webhook-endpoint). Stripe then calls `https://yourdomain.com/stripe/webhook/<uuid>/`.
 
 ### Production Checklist
 
 - [ ] Switch to live API keys (`pk_live_...`, `sk_live_...`)
 - [ ] Configure production webhook endpoint
-- [ ] Test webhooks with Stripe CLI: `stripe listen --forward-to localhost:8000/billing/webhook/stripe/`
+- [ ] Test webhooks with the Stripe CLI: `stripe listen --forward-to localhost:8000/billing/webhook/stripe/` (basic) or `python manage.py stripe_listen` (advanced)
 - [ ] Enable Stripe Radar for fraud protection
 - [ ] Set up billing email notifications
 - [ ] Configure customer portal settings
@@ -726,12 +733,14 @@ DJSTRIPE_WEBHOOK_SECRET=whsec_...
    ```bash
    curl https://yourdomain.com/billing/webhook/stripe/
    ```
+   In advanced mode, check the endpoint under **Webhook endpoints** in the Django admin instead: it must be enabled, and its URL is the one Stripe calls.
 
-2. Check webhook signing secret matches `.env`
+2. Check the webhook signing secret: `STRIPE_WEBHOOK_SECRET` in basic mode, the endpoint's secret in the dj-stripe admin in advanced mode
 
 3. Test with Stripe CLI:
    ```bash
-   stripe listen --forward-to localhost:8000/billing/webhook/stripe/
+   stripe listen --forward-to localhost:8000/billing/webhook/stripe/   # basic
+   python manage.py stripe_listen                                      # advanced
    stripe trigger customer.subscription.created
    ```
 
@@ -777,7 +786,7 @@ if session.created < timezone.now() - timedelta(hours=23):
 Send email notification to customer:
 
 ```python
-@receiver(webhooks.WEBHOOK_SIGNALS["invoice.payment_failed"])
+@receiver(WEBHOOK_SIGNALS["invoice.payment_failed"])
 def handle_payment_failed(sender, event, **kwargs):
     invoice = event.data["object"]
     customer_email = invoice["customer_email"]

@@ -131,7 +131,7 @@ def test_billing_app_generated_when_stripe_advanced(generate):
     # .env.example keys must match what settings read
     env_example = (project / ".env.example").read_text()
     assert "STRIPE_TEST_SECRET_KEY" in env_example
-    assert "DJSTRIPE_WEBHOOK_SECRET" in env_example
+    assert "DJSTRIPE_WEBHOOK_SECRET" not in env_example  # dj-stripe keeps it per endpoint
 
 
 def test_billing_app_not_generated_when_stripe_disabled(generate):

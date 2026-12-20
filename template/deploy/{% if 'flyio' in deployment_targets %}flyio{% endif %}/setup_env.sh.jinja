@@ -83,7 +83,9 @@ export AWS_S3_REGION_NAME="us-east-1"
 # Stripe Configuration
 export STRIPE_LIVE_PUBLIC_KEY=""
 export STRIPE_LIVE_SECRET_KEY=""
+{% if stripe_mode == 'basic' -%}
 export STRIPE_WEBHOOK_SECRET=""
+{% endif -%}
 {% endif %}
 
 # Custom Domain (optional)
@@ -176,10 +178,12 @@ interactive_setup() {
         print_prompt "Enter Stripe Secret Key:"
         read -rs STRIPE_LIVE_SECRET_KEY
         echo
+        {%- if stripe_mode == 'basic' %}
 
         print_prompt "Enter Stripe Webhook Secret (optional):"
         read -rs STRIPE_WEBHOOK_SECRET
         echo
+        {%- endif %}
     fi
     {% endif %}
 
@@ -222,7 +226,9 @@ export AWS_S3_REGION_NAME="${AWS_S3_REGION_NAME:-}"
 # Stripe Configuration
 export STRIPE_LIVE_PUBLIC_KEY="${STRIPE_LIVE_PUBLIC_KEY:-}"
 export STRIPE_LIVE_SECRET_KEY="${STRIPE_LIVE_SECRET_KEY:-}"
+{% if stripe_mode == 'basic' -%}
 export STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET:-}"
+{% endif -%}
 {% endif %}
 
 # Custom Domain
@@ -281,9 +287,11 @@ apply_to_fly() {
         secrets_cmd="$secrets_cmd STRIPE_LIVE_PUBLIC_KEY='$STRIPE_LIVE_PUBLIC_KEY'"
         secrets_cmd="$secrets_cmd STRIPE_LIVE_SECRET_KEY='$STRIPE_LIVE_SECRET_KEY'"
         secrets_cmd="$secrets_cmd STRIPE_LIVE_MODE='True'"
+        {%- if stripe_mode == 'basic' %}
         if [ -n "${STRIPE_WEBHOOK_SECRET:-}" ]; then
-            secrets_cmd="$secrets_cmd {% if stripe_mode == 'advanced' %}DJSTRIPE_WEBHOOK_SECRET{% else %}STRIPE_WEBHOOK_SECRET{% endif %}='$STRIPE_WEBHOOK_SECRET'"
+            secrets_cmd="$secrets_cmd STRIPE_WEBHOOK_SECRET='$STRIPE_WEBHOOK_SECRET'"
         fi
+        {%- endif %}
     fi
     {% endif %}
 
