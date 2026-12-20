@@ -10,7 +10,9 @@ deploy/ansible/
 │   └── deploy.yml                     # Server setup + app deployment
 ├── templates/
 │   ├── Caddyfile.j2                   # Caddy reverse proxy config
-│   └── <project_slug>.service.j2      # systemd unit for the app
+│   ├── <project_slug>.service.j2      # systemd unit for the app
+│   ├── <project_slug>-celery-worker.service.j2  # Celery worker (with Celery)
+│   └── <project_slug>-celery-beat.service.j2    # Celery beat (with Celery)
 └── README.md
 ```
 
@@ -36,7 +38,7 @@ your-ec2-host.example.com ansible_user=ubuntu
 
 ### 2. Deploy
 
-The single `deploy.yml` playbook provisions and deploys in one run: it installs system packages (Python, PostgreSQL client, Caddy, git), creates the app user, clones your repository, installs dependencies, builds the Vite bundle when the project has one, writes the app's settings to `/etc/<project_slug>.env` for systemd, runs migrations and `collectstatic`, and configures Caddy and the systemd service.
+The single `deploy.yml` playbook provisions and deploys in one run: it installs system packages (Python, PostgreSQL client, Caddy, git), creates the app user, clones your repository, installs dependencies from the lockfile (stopping if it is out of date), builds the Vite bundle when the project has one, writes the app's settings to `/etc/<project_slug>.env` for systemd, runs migrations and `collectstatic`, and configures Caddy and the systemd services: the app, plus a Celery worker and beat (on the `django_celery_beat` database scheduler) when the project uses Celery.
 
 Keep the deploy variables in a file outside git, since they hold secrets:
 

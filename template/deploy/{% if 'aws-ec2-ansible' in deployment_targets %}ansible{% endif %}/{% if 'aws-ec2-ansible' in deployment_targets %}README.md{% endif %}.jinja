@@ -15,9 +15,14 @@ Deploy {{ project_name }} to AWS EC2 using Ansible.
 
 - `playbooks/deploy.yml`: installs system packages, creates the app user, clones the
   repository, installs dependencies, builds static files, runs migrations, and configures
-  Caddy and the systemd service. Re-run it to deploy updates.
+  Caddy and systemd. Re-run it to deploy updates.
 - `templates/Caddyfile.j2`: Caddy reverse proxy with automatic HTTPS.
 - `templates/{{ project_slug }}.service.j2`: systemd unit for the app.
+{%- if background_tasks in ['celery', 'both'] %}
+- `templates/{{ project_slug }}-celery-worker.service.j2` and
+  `templates/{{ project_slug }}-celery-beat.service.j2`: systemd units for the Celery worker and
+  for beat, which reads its schedule from the database (`django_celery_beat`).
+{%- endif %}
 
 ## Deploy
 
