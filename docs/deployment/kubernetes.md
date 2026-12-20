@@ -10,7 +10,7 @@ Deploy Django Keel projects to Kubernetes with Helm or Kustomize.
 
 ## Helm Deployment
 
-The generated chart lives at `deploy/k8s/helm/<project_slug>/` with the standard layout: `Chart.yaml`, `values.yaml`, and `templates/` (deployment, service, ingress, plus Celery worker/beat when Celery is enabled).
+The generated chart lives at `deploy/k8s/helm/<project_slug>/` with the standard layout: `Chart.yaml`, `values.yaml`, and `templates/` (deployment, service, ingress, plus Celery worker/beat when Celery is enabled). A `pre-install,pre-upgrade` hook Job runs `migrate` before Helm creates or updates the pods, so `helm install` and `helm upgrade` fail if migrations fail.
 
 ### 1. Build and Push Image
 

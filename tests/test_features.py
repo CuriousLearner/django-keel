@@ -424,6 +424,16 @@ def test_compose_has_redis_when_celery_without_redis_cache(generate):
     assert "redis_data" in compose["volumes"]
 
 
+def test_helm_migrates_in_pre_install_and_pre_upgrade_hook(generate):
+    """The chart runs migrate once per install or upgrade, before the pods roll out."""
+    project = generate(deployment_targets=["kubernetes"])
+
+    job = (project / "deploy/k8s/helm/test_project/templates/migrate-job.yaml").read_text()
+    assert "kind: Job" in job
+    assert '"helm.sh/hook": pre-install,pre-upgrade' in job
+    assert 'command: ["python", "manage.py", "migrate", "--noinput"]' in job
+
+
 def test_kustomize_excludes_celery_when_disabled(generate):
     """Test that kustomize base has no celery resources without celery."""
     project = generate(background_tasks="none", deployment_targets=["kubernetes"])
