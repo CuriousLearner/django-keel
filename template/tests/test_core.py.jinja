@@ -1,4 +1,8 @@
 """Tests for core application functionality."""
+import importlib
+import signal
+import sys
+
 import pytest
 from django.urls import reverse
 
@@ -93,6 +97,22 @@ def test_template_context_processors_work(client):
     context = request(test_request)
 
     assert "request" in context or context is not None
+
+
+@pytest.mark.django_db
+def test_htmx_requests_send_the_csrf_token():
+    """htmx takes the CSRF token from base.html, since production's CSRF cookie is HttpOnly."""
+    import json
+    import re
+
+    from django.test import Client
+
+    client = Client(enforce_csrf_checks=True)
+    page = client.get("/").content.decode()
+    headers = json.loads(re.search(r"<body[^>]*\shx-headers='([^']*)'", page).group(1))
+
+    assert client.post("/").status_code == 403
+    assert client.post("/", headers=headers).status_code == 200
 {% endif -%}
 
 
@@ -310,3 +330,17 @@ def test_500_error_handling():
 
     # In production, custom error handlers should be configured
     assert hasattr(settings, "DEBUG")
+
+
+# Shutdown Tests
+
+
+@pytest.mark.parametrize("module", ["config.wsgi", "config.asgi"])
+def test_app_import_leaves_shutdown_signals_to_server(module, monkeypatch):
+    """Importing the app must leave SIGTERM/SIGINT to the server's graceful shutdown."""
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    monkeypatch.delitem(sys.modules, module, raising=False)
+    importlib.import_module(module)
+    # signal.signal() returns the handler it replaces, so this also restores the originals
+    installed = {sig: signal.signal(sig, handler) for sig, handler in handlers.items()}
+    assert installed == handlers

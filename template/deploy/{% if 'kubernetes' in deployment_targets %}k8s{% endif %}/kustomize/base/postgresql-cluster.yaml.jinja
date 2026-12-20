@@ -1,13 +1,3 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ project_slug | replace("_", "-") }}-pg-credentials
-type: kubernetes.io/basic-auth
-stringData:
-  username: {{ project_slug | replace("_", "-") }}_user
-  password: changeme
-
----
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -25,11 +15,10 @@ spec:
       shared_buffers: "256MB"
 
   bootstrap:
+    # No `secret`, so the operator generates {{ project_slug | replace("_", "-") }}-pg-app, which the app reads DATABASE_URL from
     initdb:
       database: {{ project_slug | replace("_", "-") }}_db
       owner: {{ project_slug | replace("_", "-") }}_user
-      secret:
-        name: {{ project_slug | replace("_", "-") }}-pg-credentials
 
   monitoring:
     enablePodMonitor: true

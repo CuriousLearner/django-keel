@@ -23,6 +23,9 @@ from .utils import (
     get_subscription_metadata,
     get_customer_portal_url,
     get_active_subscription,
+    {% if use_teams -%}
+    get_billable_teams,
+    {% endif -%}
 )
 {% endif -%}
 
@@ -49,6 +52,9 @@ class PricingView(TemplateView):
 
         # Get user's current subscription if authenticated
         if self.request.user.is_authenticated:
+            {% if use_teams and stripe_mode == 'advanced' -%}
+            context["teams"] = get_billable_teams(self.request.user)
+            {% endif -%}
             {% if stripe_mode == 'advanced' -%}
             context["current_subscription"] = get_active_subscription(self.request.user)
             {%- else -%}
@@ -82,10 +88,13 @@ class CheckoutView(LoginRequiredMixin, View):
 
         # Create metadata for checkout session
         metadata = {}
-        {% if use_teams -%}
+        {% if use_teams and stripe_mode == 'advanced' -%}
+        # The webhook links the subscription to this team, so only its owner may pick it.
         team_id = request.POST.get("team_id")
-        if team_id:
-            metadata["team_id"] = team_id
+        if not any(str(team.pk) == team_id for team in get_billable_teams(request.user)):
+            messages.error(request, _("Choose a team you own to subscribe."))
+            return redirect("billing:pricing")
+        metadata["team_id"] = team_id
         {% endif -%}
 
         # Create checkout session

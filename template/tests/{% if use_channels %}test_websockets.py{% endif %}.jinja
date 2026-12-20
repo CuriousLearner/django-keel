@@ -50,6 +50,13 @@ def test_asgi_uses_channels():
     assert isinstance(application, ProtocolTypeRouter)
 
 
+def test_persistent_database_connections_disabled():
+    """ASGI runs each request in a new thread, so persistent connections would pile up unused."""
+    from django.conf import settings
+
+    assert settings.DATABASES["default"]["CONN_MAX_AGE"] == 0
+
+
 # WebSocket Routing Tests
 
 

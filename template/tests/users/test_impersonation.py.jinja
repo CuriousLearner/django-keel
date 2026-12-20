@@ -1,14 +1,22 @@
 """Tests for user impersonation."""
 import pytest
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.contrib.messages import get_messages
+from django.test import Client
 from django.urls import reverse
 
-from apps.users.impersonation import (
-    ImpersonationMiddleware,
-    prevent_while_impersonating,
-)
+from apps.users.impersonation import ImpersonationMiddleware
 
 User = get_user_model()
+
+
+def impersonate(client, user):
+    """Run the "Impersonate selected user" admin action on `user`."""
+    return client.post(
+        reverse("admin:users_user_changelist"),
+        {"action": "impersonate_user_admin_action", "_selected_action": [user.id]},
+    )
 
 
 @pytest.fixture
@@ -59,8 +67,25 @@ class TestImpersonationMiddleware:
         assert request.user == regular_user
         assert request.is_impersonating is False
 
-    def test_middleware_with_impersonation(self, rf, staff_user, regular_user):
+    def test_middleware_with_impersonation(self, rf, superuser, regular_user):
         """Test middleware swaps user when impersonating."""
+        def get_response(request):
+            return None
+
+        middleware = ImpersonationMiddleware(get_response)
+
+        request = rf.get("/")
+        request.user = superuser
+        request.session = {"impersonate_id": regular_user.id}
+
+        middleware(request)
+
+        assert request.user == regular_user
+        assert request.real_user == superuser
+        assert request.is_impersonating is True
+
+    def test_middleware_ends_impersonation_for_non_superuser(self, rf, staff_user, regular_user):
+        """Test impersonation ends once the impersonator is no longer a superuser."""
         def get_response(request):
             return None
 
@@ -72,11 +97,11 @@ class TestImpersonationMiddleware:
 
         middleware(request)
 
-        assert request.user == regular_user
-        assert request.real_user == staff_user
-        assert request.is_impersonating is True
+        assert request.user == staff_user
+        assert request.is_impersonating is False
+        assert "impersonate_id" not in request.session
 
-    def test_middleware_with_invalid_user_id(self, rf, staff_user):
+    def test_middleware_with_invalid_user_id(self, rf, superuser):
         """Test middleware clears invalid impersonate_id."""
         def get_response(request):
             return None
@@ -84,133 +109,84 @@ class TestImpersonationMiddleware:
         middleware = ImpersonationMiddleware(get_response)
 
         request = rf.get("/")
-        request.user = staff_user
+        request.user = superuser
         request.session = {"impersonate_id": 99999}  # Non-existent
 
         middleware(request)
 
-        assert request.user == staff_user
+        assert request.user == superuser
         assert "impersonate_id" not in request.session
 
 
 @pytest.mark.django_db
 class TestImpersonationViews:
-    """Test impersonation views."""
+    """Test starting impersonation from the user admin and stopping it."""
 
-    def test_impersonate_as_staff(self, client, staff_user, regular_user):
-        """Test staff can impersonate users."""
-        client.force_login(staff_user)
-
-        response = client.get(
-            reverse("users:impersonate", kwargs={"user_id": regular_user.id})
-        )
-
-        assert response.status_code == 302
-        assert client.session.get("impersonate_id") == regular_user.id
-
-    def test_impersonate_as_non_staff(self, client, regular_user):
-        """Test non-staff cannot impersonate."""
-        another_user = User.objects.create_user(
-            email="another@example.com",
-            password="testpass123"
-        )
-
-        client.force_login(regular_user)
-
-        response = client.get(
-            reverse("users:impersonate", kwargs={"user_id": another_user.id})
-        )
-
-        assert response.status_code == 302  # Redirect
-        assert "impersonate_id" not in client.session
-
-    def test_cannot_impersonate_superuser_as_staff(self, client, staff_user, superuser):
-        """Test staff cannot impersonate superusers."""
-        client.force_login(staff_user)
-
-        response = client.get(
-            reverse("users:impersonate", kwargs={"user_id": superuser.id})
-        )
-
-        assert response.status_code == 302
-        assert "impersonate_id" not in client.session
-
-    def test_can_impersonate_superuser_as_superuser(self, client, superuser):
-        """Test superuser can impersonate other superusers."""
-        another_super = User.objects.create_superuser(
-            email="another_admin@example.com",
-            password="testpass123"
-        )
-
+    def test_superuser_can_impersonate(self, client, superuser, regular_user):
+        """Test a superuser can impersonate a user with the admin action."""
         client.force_login(superuser)
 
-        response = client.get(
-            reverse("users:impersonate", kwargs={"user_id": another_super.id})
+        response = impersonate(client, regular_user)
+
+        assert response.url == "/"
+        assert client.session.get("impersonate_id") == regular_user.id
+
+    def test_staff_cannot_impersonate_staff(self, client, staff_user):
+        """Test a staff member cannot impersonate another to take over their admin access."""
+        staff_user.user_permissions.add(Permission.objects.get(codename="view_user"))
+        other_staff = User.objects.create_user(
+            email="other-staff@example.com",
+            password="testpass123",
+            is_staff=True
         )
+        client.force_login(staff_user)
 
-        assert response.status_code == 302
-        assert client.session.get("impersonate_id") == another_super.id
+        response = impersonate(client, other_staff)
 
-    def test_cannot_impersonate_self(self, client, staff_user):
+        messages = [str(message) for message in get_messages(response.wsgi_request)]
+        assert "Only superusers can impersonate users." in messages
+        assert "impersonate_id" not in client.session
+
+    def test_cannot_impersonate_self(self, client, superuser):
         """Test cannot impersonate yourself."""
-        client.force_login(staff_user)
+        client.force_login(superuser)
+
+        impersonate(client, superuser)
+
+        assert "impersonate_id" not in client.session
+
+    def test_get_does_not_start_impersonation(self, client, superuser, regular_user):
+        """Test a GET, such as an image tag on another page, cannot start impersonation."""
+        client.force_login(superuser)
+
+        client.get(f"/users/impersonate/{regular_user.id}/")
+        client.get(
+            reverse("admin:users_user_changelist"),
+            {"action": "impersonate_user_admin_action", "_selected_action": regular_user.id},
+        )
+
+        assert "impersonate_id" not in client.session
+
+    def test_start_requires_csrf_token(self, superuser, regular_user):
+        """Test a cross-site POST without a CSRF token cannot start impersonation."""
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(superuser)
+
+        response = impersonate(client, regular_user)
+
+        assert response.status_code == 403
+        assert "impersonate_id" not in client.session
+
+    def test_stop_impersonating_ignores_external_next(self, client, superuser, regular_user):
+        """Test stopping impersonation returns to the admin, never to an external `next`."""
+        client.force_login(superuser)
+        session = client.session
+        session["impersonate_id"] = regular_user.id
+        session.save()
 
         response = client.get(
-            reverse("users:impersonate", kwargs={"user_id": staff_user.id})
+            reverse("users:stop_impersonate"), {"next": "https://evil.example/phish"}
         )
 
-        assert response.status_code == 302
+        assert response.url == reverse("admin:index")
         assert "impersonate_id" not in client.session
-
-    def test_stop_impersonating(self, client, staff_user, regular_user):
-        """Test stopping impersonation."""
-        client.force_login(staff_user)
-
-        # Start impersonating
-        client.get(
-            reverse("users:impersonate", kwargs={"user_id": regular_user.id})
-        )
-
-        assert "impersonate_id" in client.session
-
-        # Stop impersonating
-        response = client.get(reverse("users:stop_impersonate"))
-
-        assert response.status_code == 302
-        assert "impersonate_id" not in client.session
-
-
-@pytest.mark.django_db
-class TestPreventWhileImpersonatingDecorator:
-    """Test prevent_while_impersonating decorator."""
-
-    def test_allows_when_not_impersonating(self, rf, regular_user):
-        """Test decorator allows access when not impersonating."""
-        from django.http import HttpResponse
-
-        @prevent_while_impersonating
-        def view(request):
-            return HttpResponse("Success")
-
-        request = rf.get("/")
-        request.user = regular_user
-        request.is_impersonating = False
-
-        response = view(request)
-
-        assert response.status_code == 200
-
-    def test_blocks_when_impersonating(self, rf, staff_user):
-        """Test decorator blocks access when impersonating."""
-        @prevent_while_impersonating
-        def view(request):
-            from django.http import HttpResponse
-            return HttpResponse("Success")
-
-        request = rf.get("/")
-        request.user = staff_user
-        request.is_impersonating = True
-
-        response = view(request)
-
-        assert response.status_code == 302  # Redirect

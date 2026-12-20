@@ -105,8 +105,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "media" {
   }
 }
 
-{% if cache == 'redis' -%}
-# ElastiCache Redis for caching
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
+# ElastiCache Redis for caching and the Celery broker
 resource "aws_elasticache_subnet_group" "redis" {
   count = var.enable_redis ? 1 : 0
 

@@ -61,3 +61,67 @@ def test_ecs_env_names_match_settings(generate):
     # The bare names Django does not read must not be injected as env vars.
     assert '"SECRET_KEY"' not in ecs_tf
     assert '"ALLOWED_HOSTS"' not in ecs_tf
+
+
+def _ecs_task_definitions(ecs_tf):
+    """Return the body of each ``aws_ecs_task_definition`` resource in ecs.tf."""
+    return [
+        block.split("\n}\n")[0] for block in ecs_tf.split('resource "aws_ecs_task_definition"')[1:]
+    ]
+
+
+@pytest.mark.parametrize("cache", ["redis", "none"])
+def test_ecs_tasks_get_redis_and_celery_broker(generate, cache):
+    """Every ECS task gets REDIS_URL and CELERY_BROKER_URL; Celery brings Redis as its broker."""
+    project = generate(
+        deployment_targets=["aws-ecs-fargate"], cache=cache, background_tasks="celery"
+    )
+    terraform = project / "deploy/ecs/terraform"
+    ecs_tf = (terraform / "ecs.tf").read_text()
+
+    assert 'resource "aws_elasticache_cluster" "redis"' in (terraform / "storage.tf").read_text()
+    assert '"REDIS_URL"' in ecs_tf
+    assert '"CELERY_BROKER_URL"' in ecs_tf
+    task_definitions = _ecs_task_definitions(ecs_tf)
+    assert len(task_definitions) == 4  # app, celery worker, celery beat, migrate
+    for task_definition in task_definitions:
+        assert "local.redis_environment" in task_definition
+
+
+def test_ecs_tasks_get_stripe_and_sentry_settings(generate):
+    """The Stripe and Sentry secrets reach every task under the names settings read."""
+    project = generate(
+        deployment_targets=["aws-ecs-fargate"],
+        use_stripe=True,
+        stripe_mode="advanced",
+        use_sentry=True,
+    )
+    ecs_tf = (project / "deploy/ecs/terraform/ecs.tf").read_text()
+    settings = (project / "config/settings/base.py").read_text()
+    settings += (project / "config/settings/prod.py").read_text()
+
+    for name in [
+        "STRIPE_LIVE_MODE",
+        "STRIPE_LIVE_SECRET_KEY",
+        "STRIPE_TEST_SECRET_KEY",
+        "STRIPE_LIVE_PUBLIC_KEY",
+        "STRIPE_TEST_PUBLIC_KEY",
+        "SENTRY_DSN",
+        "SENTRY_ENVIRONMENT",
+    ]:
+        assert f'"{name}"' in settings, f"config/settings no longer reads {name}"
+        assert f'"{name}"' in ecs_tf, f"ECS never sets {name}"
+    # The secrets are mounted, not only created in Secrets Manager.
+    assert "aws_secretsmanager_secret.stripe_secret_key" in ecs_tf
+    assert "aws_secretsmanager_secret.sentry_dsn" in ecs_tf
+    for task_definition in _ecs_task_definitions(ecs_tf):
+        assert "secrets = local.common_secrets" in task_definition
+
+
+def test_ecs_rds_alarms_use_db_identifier(generate):
+    """CloudWatch's DBInstanceIdentifier is the DB identifier, not provider 5.x's resource `id`."""
+    project = generate(deployment_targets=["aws-ecs-fargate"])
+    monitoring = (project / "deploy/ecs/terraform/monitoring.tf").read_text()
+
+    assert "aws_db_instance.postgres[0].id\n" not in monitoring
+    assert monitoring.count("DBInstanceIdentifier = aws_db_instance.postgres[0].identifier") == 3

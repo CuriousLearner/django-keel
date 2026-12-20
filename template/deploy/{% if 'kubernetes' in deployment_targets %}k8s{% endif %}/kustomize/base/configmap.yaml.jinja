@@ -5,8 +5,7 @@ metadata:
 data:
   DEBUG: "False"
   DJANGO_SETTINGS_MODULE: "config.settings.prod"
-  DJANGO_ALLOWED_HOSTS: "{{ project_slug | replace("_", "-") }}.example.com,{{ project_slug | replace("_", "-") }}-web,*"
-  DATABASE_URL: "postgresql://{{ project_slug | replace("_", "-") }}_user:changeme@{{ project_slug | replace("_", "-") }}-pg-rw:5432/{{ project_slug | replace("_", "-") }}_db"
+  DJANGO_ALLOWED_HOSTS: "{{ project_slug | replace("_", "-") }}.example.com,{{ project_slug | replace("_", "-") }}-web"
   REDIS_URL: "redis://{{ project_slug | replace("_", "-") }}-redis-master:6379/0"
   CELERY_BROKER_URL: "redis://{{ project_slug | replace("_", "-") }}-redis-master:6379/1"
   EMAIL_BACKEND: "django.core.mail.backends.smtp.EmailBackend"

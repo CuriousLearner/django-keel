@@ -1,9 +1,8 @@
 """User impersonation for admin support."""
 import logging
-from functools import wraps
 
 from django.contrib import admin, messages
-from django.shortcuts import redirect, get_object_or_404
+from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import View
@@ -15,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 class ImpersonationMiddleware:
     """
-    Middleware to allow staff users to impersonate other users.
+    Middleware to allow superusers to impersonate other users.
 
     Stores the impersonated user ID in the session and swaps request.user.
     The original user is preserved for permission checks.
@@ -28,7 +27,8 @@ class ImpersonationMiddleware:
         # Check if impersonating
         impersonate_id = request.session.get("impersonate_id")
 
-        if impersonate_id:
+        # Re-check every request: the impersonator may since have been demoted or deactivated
+        if impersonate_id and request.user.is_superuser:
             try:
                 # Get the impersonated user
                 impersonated_user = User.objects.get(pk=impersonate_id)
@@ -52,51 +52,11 @@ class ImpersonationMiddleware:
                 del request.session["impersonate_id"]
                 request.is_impersonating = False
         else:
+            request.session.pop("impersonate_id", None)
             request.is_impersonating = False
 
         response = self.get_response(request)
         return response
-
-
-class ImpersonateView(View):
-    """Start impersonating a user."""
-
-    def get(self, request, user_id):
-        # Only staff can impersonate
-        if not request.user.is_staff:
-            messages.error(request, _("Permission denied."))
-            return redirect("/")
-
-        # Get the user to impersonate
-        user_to_impersonate = get_object_or_404(User, pk=user_id)
-
-        # Prevent impersonating superusers (unless you're a superuser)
-        if user_to_impersonate.is_superuser and not request.user.is_superuser:
-            messages.error(request, _("Cannot impersonate superusers."))
-            return redirect("admin:index")
-
-        # Prevent impersonating yourself
-        if user_to_impersonate.pk == request.user.pk:
-            messages.warning(request, _("Cannot impersonate yourself."))
-            return redirect("admin:index")
-
-        # Store impersonation in session
-        request.session["impersonate_id"] = user_id
-
-        # Log the impersonation
-        logger.warning(
-            f"IMPERSONATION: {request.user.email} (ID: {request.user.pk}) "
-            f"started impersonating {user_to_impersonate.email} (ID: {user_to_impersonate.pk})"
-        )
-
-        messages.success(
-            request,
-            _("You are now impersonating {user}").format(user=user_to_impersonate.email)
-        )
-
-        # Redirect to homepage or specified URL
-        next_url = request.GET.get("next", "/")
-        return redirect(next_url)
 
 
 class StopImpersonateView(View):
@@ -121,9 +81,7 @@ class StopImpersonateView(View):
 
         messages.success(request, _("You have stopped impersonating."))
 
-        # Redirect to admin or specified URL
-        next_url = request.GET.get("next", reverse("admin:index"))
-        return redirect(next_url)
+        return redirect("admin:index")
 
 
 # Template context processor to add impersonation info
@@ -139,20 +97,16 @@ def impersonation_context(request):
 @admin.action(description=_("Impersonate selected user"))
 def impersonate_user_admin_action(modeladmin, request, queryset):
     """Admin action to impersonate a user."""
+    # Superusers already hold every permission, so impersonating can't grant them more
+    if not request.user.is_superuser:
+        messages.error(request, _("Only superusers can impersonate users."))
+        return
+
     if queryset.count() != 1:
         messages.error(request, _("Please select exactly one user to impersonate."))
         return
 
     user = queryset.first()
-
-    # Check permissions
-    if not request.user.is_staff:
-        messages.error(request, _("Permission denied."))
-        return
-
-    if user.is_superuser and not request.user.is_superuser:
-        messages.error(request, _("Cannot impersonate superusers."))
-        return
 
     if user.pk == request.user.pk:
         messages.warning(request, _("Cannot impersonate yourself."))
@@ -168,47 +122,11 @@ def impersonate_user_admin_action(modeladmin, request, queryset):
 
     messages.success(
         request,
-        _("You are now impersonating {user}. Click here to stop: {url}").format(
+        _("You are now impersonating {user}. Visit {url} to stop.").format(
             user=user.email,
             url=reverse("users:stop_impersonate")
         )
     )
 
-
-# Decorator to prevent actions while impersonating
-def prevent_while_impersonating(view_func):
-    """
-    Decorator to prevent certain actions while impersonating.
-
-    Usage:
-        @prevent_while_impersonating
-        def sensitive_view(request):
-            ...
-    """
-    @wraps(view_func)
-    def wrapper(request, *args, **kwargs):
-        if getattr(request, "is_impersonating", False):
-            messages.error(
-                request,
-                _("This action cannot be performed while impersonating.")
-            )
-            return redirect("/")
-
-        return view_func(request, *args, **kwargs)
-
-    return wrapper
-
-
-# Class-based view mixin
-class PreventWhileImpersonatingMixin(View):
-    """Mixin to prevent access while impersonating."""
-
-    def dispatch(self, request, *args, **kwargs):
-        if getattr(request, "is_impersonating", False):
-            messages.error(
-                request,
-                _("This action cannot be performed while impersonating.")
-            )
-            return redirect("/")
-
-        return super().dispatch(request, *args, **kwargs)
+    # Leave the admin: the impersonated user usually has no access to it
+    return redirect("/")

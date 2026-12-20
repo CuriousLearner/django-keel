@@ -12,7 +12,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Configuration
-PROJECT_NAME="{{ project_slug }}"
+PROJECT_NAME="{{ project_slug | lower | replace('_', '-') }}"
 AWS_REGION="${AWS_REGION:-us-east-1}"
 ENVIRONMENT="${ENVIRONMENT:-production}"
 TERRAFORM_DIR="./deploy/ecs/terraform"
@@ -244,7 +244,7 @@ alarm_email      = ""  # Add your email for CloudWatch alarms
 # Cost optimization
 enable_spot_capacity = $([ "$ENVIRONMENT" != "production" ] && echo "true" || echo "false")
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 # Redis
 enable_redis = true
 redis_node_type = "cache.t3.micro"

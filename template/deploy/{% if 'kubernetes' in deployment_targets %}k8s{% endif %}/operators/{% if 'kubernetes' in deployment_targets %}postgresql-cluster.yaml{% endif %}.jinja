@@ -1,7 +1,7 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: {{ project_slug }}-pg
+  name: {{ project_slug | replace("_", "-") }}-pg
 spec:
   instances: 3
   imageName: ghcr.io/cloudnative-pg/postgresql:18
@@ -19,18 +19,16 @@ spec:
     initdb:
       database: {{ project_slug }}_db
       owner: {{ project_slug }}_user
-      secret:
-        name: {{ project_slug }}-pg-credentials
 
   backup:
     barmanObjectStore:
       destinationPath: s3://your-bucket/{{ project_slug }}/
       s3Credentials:
         accessKeyId:
-          name: {{ project_slug }}-s3-credentials
+          name: {{ project_slug | replace("_", "-") }}-s3-credentials
           key: ACCESS_KEY_ID
         secretAccessKey:
-          name: {{ project_slug }}-s3-credentials
+          name: {{ project_slug | replace("_", "-") }}-s3-credentials
           key: SECRET_ACCESS_KEY
     retentionPolicy: "30d"
 

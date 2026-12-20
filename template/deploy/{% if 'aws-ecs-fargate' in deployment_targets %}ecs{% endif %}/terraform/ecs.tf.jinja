@@ -19,7 +19,23 @@ locals {
     {
       name  = "AWS_S3_REGION_NAME"
       value = var.aws_region
-    }
+    },
+{%- if use_stripe %}
+    {
+      name  = "STRIPE_LIVE_MODE"
+      value = tostring(var.stripe_live_mode)
+    },
+    {
+      name  = var.stripe_live_mode ? "STRIPE_LIVE_PUBLIC_KEY" : "STRIPE_TEST_PUBLIC_KEY"
+      value = var.stripe_publishable_key
+    },
+{%- endif %}
+{%- if use_sentry %}
+    {
+      name  = "SENTRY_ENVIRONMENT"
+      value = var.environment
+    },
+{%- endif %}
   ]
 
   # S3 bucket environment variables. Django uses a single default/media
@@ -32,17 +48,31 @@ locals {
     }
   ] : []
 
-  # Common secrets for all containers
-  common_secrets = [
-    {
-      name      = "DATABASE_URL"
-      valueFrom = aws_secretsmanager_secret.database_url.arn
-    },
-    {
-      name      = "DJANGO_SECRET_KEY"
-      valueFrom = aws_secretsmanager_secret.django_secret_key.arn
-    }
-  ]
+  # Common secrets for all containers. The optional secrets exist only when their variable is set.
+  common_secrets = concat(
+    [
+      {
+        name      = "DATABASE_URL"
+        valueFrom = aws_secretsmanager_secret.database_url.arn
+      },
+      {
+        name      = "DJANGO_SECRET_KEY"
+        valueFrom = aws_secretsmanager_secret.django_secret_key.arn
+      }
+    ],
+{%- if use_stripe %}
+    [for secret in aws_secretsmanager_secret.stripe_secret_key : {
+      name      = var.stripe_live_mode ? "STRIPE_LIVE_SECRET_KEY" : "STRIPE_TEST_SECRET_KEY"
+      valueFrom = secret.arn
+    }],
+{%- endif %}
+{%- if use_sentry %}
+    [for secret in aws_secretsmanager_secret.sentry_dsn : {
+      name      = "SENTRY_DSN"
+      valueFrom = secret.arn
+    }],
+{%- endif %}
+  )
 
   # Common log configuration
   log_configuration = {
@@ -54,13 +84,19 @@ locals {
     }
   }
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
   # Redis environment variables
   redis_environment = var.enable_redis ? [
     {
       name  = "REDIS_URL"
       value = "redis://${aws_elasticache_cluster.redis[0].cache_nodes[0].address}:${aws_elasticache_cluster.redis[0].cache_nodes[0].port}/0"
-    }
+    },
+{%- if background_tasks in ['celery', 'both'] %}
+    {
+      name  = "CELERY_BROKER_URL"
+      value = "redis://${aws_elasticache_cluster.redis[0].cache_nodes[0].address}:${aws_elasticache_cluster.redis[0].cache_nodes[0].port}/1"
+    },
+{%- endif %}
   ] : []
 {% endif %}
 }
@@ -228,6 +264,9 @@ resource "aws_ecs_task_definition" "app" {
       environment = concat(
         local.common_environment,
         local.s3_environment,
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+        local.redis_environment,
+{%- endif %}
         [
           {
             name  = "PORT"
@@ -348,9 +387,7 @@ resource "aws_ecs_task_definition" "celery_worker" {
       environment = concat(
         local.common_environment,
         local.s3_environment,
-{% if cache == 'redis' -%}
         local.redis_environment,
-{% endif -%}
         [
           {
             name  = "C_FORCE_ROOT"
@@ -425,9 +462,7 @@ resource "aws_ecs_task_definition" "celery_beat" {
       environment = concat(
         local.common_environment,
         local.s3_environment,
-{% if cache == 'redis' -%}
         local.redis_environment,
-{% endif -%}
         [
           {
             name  = "C_FORCE_ROOT"
@@ -500,7 +535,10 @@ resource "aws_ecs_task_definition" "migrate" {
 
       environment = concat(
         local.common_environment,
-        local.s3_environment
+        local.s3_environment,
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+        local.redis_environment,
+{%- endif %}
       )
 
       secrets = local.common_secrets

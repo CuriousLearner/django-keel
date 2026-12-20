@@ -72,9 +72,7 @@ THIRD_PARTY_APPS = [
     "rest_framework_simplejwt.token_blacklist",
 {% endif -%}
 {% if use_2fa -%}
-    "django_otp",
-    "django_otp.plugins.otp_totp",
-    "django_otp.plugins.otp_static",
+    "allauth.mfa",
 {% endif -%}
 {% if background_tasks in ['celery', 'both'] -%}
     "django_celery_beat",
@@ -137,9 +135,6 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
 {% if auth_backend in ['allauth', 'both'] -%}
     "allauth.account.middleware.AccountMiddleware",
-{% endif -%}
-{% if use_2fa -%}
-    "django_otp.middleware.OTPMiddleware",
 {% endif -%}
     "apps.users.impersonation.ImpersonationMiddleware",
     "waffle.middleware.WaffleMiddleware",
@@ -205,7 +200,10 @@ DATABASES = {
     "default": env.db("DATABASE_URL"),
 }
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
-DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=60)
+{% if use_channels -%}
+# ASGI runs each request in a new thread, so persistent connections would pile up unused
+{% endif -%}
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default={{ 0 if use_channels else 60 }})
 
 # Custom user model
 AUTH_USER_MODEL = "users.User"
@@ -308,7 +306,6 @@ STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
 GS_BUCKET_NAME = env("GS_BUCKET_NAME", default="")
 GS_PROJECT_ID = env("GS_PROJECT_ID", default="")
 GS_DEFAULT_ACL = "publicRead"
-GS_AUTO_CREATE_BUCKET = True
 
 STORAGES["default"]["BACKEND"] = "storages.backends.gcloud.GoogleCloudStorage"
 {% elif media_storage == 'azure-storage' -%}
@@ -397,6 +394,9 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "ALGORITHM": "HS256",
     "SIGNING_KEY": SECRET_KEY,
+{% if auth_backend == 'both' -%}
+    "USER_AUTHENTICATION_RULE": "apps.api.auth.user_authentication_rule",
+{% endif -%}
 }
 {% endif %}
 
