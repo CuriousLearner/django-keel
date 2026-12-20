@@ -84,13 +84,19 @@ class Team(models.Model):
         return self.members.filter(user=user, is_active=True).exists()
 
     def add_user(self, user, role="member", added_by=None):
-        """Add a user to the team."""
-        return TeamMember.objects.create(
+        """Add a user to the team, reactivating their membership if they were removed."""
+        member, _ = TeamMember.objects.get_or_create(
             team=self,
             user=user,
-            role=role,
-            added_by=added_by,
+            defaults={"role": role, "added_by": added_by},
         )
+        # Only a removed member takes the new role; an active one (e.g. the owner) keeps theirs.
+        if not member.is_active:
+            member.role = role
+            member.added_by = added_by
+            member.is_active = True
+            member.save()
+        return member
 
 
 class TeamMember(models.Model):
@@ -212,7 +218,14 @@ class TeamInvitation(models.Model):
     class Meta:
         verbose_name = _("team invitation")
         verbose_name_plural = _("team invitations")
-        unique_together = [["team", "email", "status"]]
+        constraints = [
+            # Accepted, declined and expired invitations are history; only pending ones must be unique.
+            models.UniqueConstraint(
+                fields=["team", "email"],
+                condition=models.Q(status="pending"),
+                name="teams_unique_pending_invitation",
+            ),
+        ]
         ordering = ["-created_at"]
 
     def __str__(self):
@@ -237,16 +250,11 @@ class TeamInvitation(models.Model):
 
     def accept(self, user):
         """Accept the invitation."""
-        if not self.is_valid():
+        # Owner invitations could be created before the forms stopped offering the role.
+        if not self.is_valid() or self.role == "owner":
             return False
 
-        # Create team membership
-        TeamMember.objects.create(
-            team=self.team,
-            user=user,
-            role=self.role,
-            added_by=self.invited_by,
-        )
+        self.team.add_user(user, role=self.role, added_by=self.invited_by)
 
         # Update invitation
         self.status = "accepted"
