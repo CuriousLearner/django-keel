@@ -119,7 +119,7 @@ Sentry is a separate toggle (`use_sentry`, enabled by default), independent of t
 - **`kubernetes`**: K8s setup with Helm + Kustomize
 - **`render`**: Render.com blueprint + build script
 - **`flyio`**: Fly.io config, helper scripts, and deploy workflow
-- **`aws-ecs-fargate`**: ECS Fargate via Terraform + deploy workflow (OIDC)
+- **`aws-ecs-fargate`**: ECS Fargate via Terraform + deploy workflow (AWS access keys in repository secrets)
 - **`aws-ec2-ansible`**: EC2 deployment via Ansible
 - **`docker`**: Docker Compose only
 
