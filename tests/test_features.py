@@ -105,6 +105,41 @@ def test_justfile_validate_yaml_fails_on_broken_yaml(generate, tmp_path, content
     assert result.returncode == returncode, result.stdout + result.stderr
 
 
+@pytest.mark.parametrize(
+    ("recipe", "tool"),
+    [
+        ("lint-docker", "hadolint"),
+        ("validate-compose", "docker"),
+        ("validate-k8s", "kubectl"),
+        ("validate-ansible", "ansible-playbook"),
+    ],
+)
+def test_justfile_infra_recipes_fail_when_their_tool_fails(generate, tmp_path, recipe, tool):
+    """An infrastructure recipe exits with its tool's status, so `just validate-infra` fails on
+    a problem, and skips with status 0 when the tool isn't installed. just runs the recipe line
+    with `sh -cu`."""
+    project = generate(deployment_targets=["kubernetes", "aws-ec2-ansible"])
+    justfile = (project / "Justfile").read_text()
+    [command] = re.findall(rf"^{recipe}:\n +@echo .+\n +@(.+)", justfile, re.M)
+
+    def run():
+        return subprocess.run(
+            ["/bin/sh", "-cu", command],
+            cwd=project,
+            env={"PATH": str(tmp_path)},
+            capture_output=True,
+            text=True,
+        )
+
+    missing = run()
+    assert (missing.returncode, missing.stdout) == (0, f"{tool} not installed, skipping\n")
+    for status in (0, 1):
+        stand_in = tmp_path / tool  # stands in for the tool, exiting with `status`
+        stand_in.write_text(f"#!/bin/sh\nexit {status}\n")
+        stand_in.chmod(0o755)
+        assert run().returncode == status
+
+
 def test_celery_not_generated_when_disabled(generate):
     """Test that Celery is excluded when disabled."""
     project = generate(background_tasks="none")

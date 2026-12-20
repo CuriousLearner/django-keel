@@ -98,18 +98,18 @@ validate-yaml:
 # Lint Dockerfile
 lint-docker:
     @echo "Linting Dockerfile..."
-    @docker run --rm -i hadolint/hadolint < Dockerfile || echo "Hadolint not available - install with: docker pull hadolint/hadolint"
+    @if command -v hadolint >/dev/null; then hadolint --failure-threshold error Dockerfile; else echo "hadolint not installed, skipping"; fi
 
 # Validate docker-compose (syntax check)
 validate-compose:
     @echo "Validating docker-compose.yml syntax..."
-    @docker compose config > /dev/null && echo "✓ docker-compose.yml syntax is valid" || echo "Note: Schema validation warnings are normal for custom services"
+    @if command -v docker >/dev/null; then docker compose config > /dev/null && echo "✓ docker-compose.yml syntax is valid"; else echo "docker not installed, skipping"; fi
 
 {% if 'kubernetes' in deployment_targets -%}
 # Validate Kubernetes manifests
 validate-k8s:
     @echo "Validating Kubernetes manifests..."
-    @kubectl apply --dry-run=client -f deploy/k8s/kustomize/base/ || echo "kubectl not available"
+    @if command -v kubectl >/dev/null; then kubectl kustomize deploy/k8s/kustomize/base > /dev/null; else echo "kubectl not installed, skipping"; fi
 
 # Lint Helm chart
 lint-helm:
@@ -121,7 +121,7 @@ lint-helm:
 # Validate Ansible playbooks
 validate-ansible:
     @echo "Validating Ansible playbooks..."
-    @ansible-playbook --syntax-check deploy/ansible/playbooks/deploy.yml || echo "Ansible not available"
+    @if command -v ansible-playbook >/dev/null; then ansible-playbook --syntax-check deploy/ansible/playbooks/deploy.yml; else echo "ansible-playbook not installed, skipping"; fi
 {% endif %}
 
 # Validate all infrastructure configs
