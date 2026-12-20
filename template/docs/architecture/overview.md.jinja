@@ -149,9 +149,6 @@ Settings are environment-specific and split across files:
   - `DEBUG = False`
   - Strict security headers (CSP, HSTS{% if security_profile == 'strict' %}, strict mode{% endif %})
   - Gunicorn WSGI server
-{% if media_storage == 'aws-s3' -%}
-  - AWS S3 for static/media files
-{% endif -%}
   - Sentry error tracking
 {% if observability_level == 'full' -%}
   - OpenTelemetry tracing
@@ -429,13 +426,8 @@ Feature gating allows access to premium features
 - Query optimization with Django Debug Toolbar (dev)
 
 ### Static Files
-{% if media_storage == 'aws-s3' -%}
-- **Storage**: AWS S3 with CloudFront CDN
-- **Benefits**: Geo-distributed, auto-scaling, cost-effective
-{% else -%}
 - **Storage**: Local filesystem (development)
 - **Production**: WhiteNoise for efficient static serving
-{% endif -%}
 - **Compression**: Gzip/Brotli enabled
 - **Cache Headers**: Long expiry for static assets
 

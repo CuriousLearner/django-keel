@@ -833,22 +833,24 @@ def test_jwt_without_api_skips_simplejwt(generate):
 
 
 def test_gcs_media_storage_configured(generate):
-    """GCS backend and settings are wired for gcp-gcs."""
+    """GCS backend and settings are wired for gcp-gcs, without a public upload ACL."""
     project = generate(media_storage="gcp-gcs")
 
     content = (project / "config/settings/base.py").read_text()
     assert "storages.backends.gcloud.GoogleCloudStorage" in content
     assert "GS_BUCKET_NAME" in content
+    assert "GS_DEFAULT_ACL" not in content
     assert "google" in (project / "pyproject.toml").read_text()
 
 
 def test_azure_media_storage_configured(generate):
-    """Azure backend and settings are wired for azure-storage."""
+    """Azure backend and settings are wired for azure-storage, with signed URLs."""
     project = generate(media_storage="azure-storage")
 
     content = (project / "config/settings/base.py").read_text()
     assert "storages.backends.azure_storage.AzureStorage" in content
     assert "AZURE_ACCOUNT_NAME" in content
+    assert "AZURE_URL_EXPIRATION_SECS" in content
     assert "azure" in (project / "pyproject.toml").read_text()
 
 
