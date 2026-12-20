@@ -7,9 +7,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.urls import reverse
 {% if use_teams and stripe_mode == 'advanced' -%}
-from djstripe.models import Subscription
+from djstripe.models import Customer, Subscription
 
-from apps.billing.webhooks import handle_checkout_session_completed
+from apps.billing.models import SubscriptionMetadata
+from apps.billing.utils import check_feature_access, get_active_subscription
+from apps.billing.webhooks import handle_checkout_session_completed, handle_subscription_deleted
 from apps.users.models import User
 {% endif %}
 
@@ -25,6 +27,17 @@ def post_checkout(client, **data):
 
 
 {% if use_teams and stripe_mode == 'advanced' -%}
+def subscribe(team, status):
+    """Link the team to a subscription in `status`, as the webhooks leave it."""
+    customer = Customer.objects.create(id="cus_test", subscriber=team.owner, livemode=False)
+    subscription = Subscription.objects.create(
+        id="sub_test", customer=customer, livemode=False, stripe_data={"status": status}
+    )
+    team.stripe_subscription_id = subscription.id
+    team.save()
+    return subscription
+
+
 @pytest.mark.django_db
 class TestTeamCheckout:
     """A checkout bills a team the user owns."""
@@ -63,6 +76,36 @@ class TestTeamCheckout:
 
         with pytest.raises(Subscription.DoesNotExist):
             handle_checkout_session_completed(sender=None, event=SimpleNamespace(data={"object": session}))
+
+    @pytest.mark.parametrize("status", ["active", "trialing"])
+    def test_subscribed_team_is_sent_to_manage_it(self, client, user, team, status):
+        subscribe(team, status)
+        client.force_login(user)
+        response, create_session = post_checkout(client, team_id=team.pk)
+
+        assert response.url == reverse("billing:subscription")
+        create_session.assert_not_called()
+
+    def test_team_whose_subscription_ended_can_subscribe_again(self, client, user, team):
+        subscribe(team, "canceled")
+        client.force_login(user)
+        response, _ = post_checkout(client, team_id=team.pk)
+
+        assert response.url == "https://checkout.stripe.test/session"
+
+    def test_cancellation_keeps_the_team_but_ends_paid_access(self, user, team):
+        # dj-stripe's own handler has already synced the canceled status.
+        subscription = subscribe(team, "canceled")
+        SubscriptionMetadata.objects.create(subscription=subscription, team=team)
+
+        event = SimpleNamespace(data={"object": {"id": subscription.id}})
+        handle_subscription_deleted(sender=None, event=event)
+
+        team.refresh_from_db()
+        assert team.is_active
+        assert team.subscription_status == "canceled"
+        assert get_active_subscription(user) is None
+        assert not check_feature_access(user, "api_access")
 {% else -%}
 @pytest.mark.django_db
 def test_checkout_sends_no_team_metadata(client, user):
