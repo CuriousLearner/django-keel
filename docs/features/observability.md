@@ -46,6 +46,14 @@ The endpoint answers before the host check and the HTTPS redirect, so Prometheus
 also scrape each container by IP over plain HTTP inside your network. The Kubernetes
 `ServiceMonitor` does that and reads the token from `METRICS_TOKEN` in the app Secret.
 
+Gunicorn serves requests from several worker processes. The generated `gunicorn.conf.py`
+turns on `prometheus_client`'s
+[multiprocess mode](https://prometheus.github.io/client_python/multiprocess/), so the
+workers share their metrics through files in a temporary directory and every scrape
+returns the totals for the whole instance. That mode has no per-process metrics such as
+`process_cpu_seconds_total` or `python_gc_objects_collected_total`. Projects with
+Channels serve from a single Daphne process and don't need it.
+
 ## Error tracking (Sentry)
 
 Sentry is controlled by its own prompt, not the observability level, so it works at

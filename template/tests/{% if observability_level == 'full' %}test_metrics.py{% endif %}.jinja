@@ -1,4 +1,12 @@
 """Tests for the Prometheus metrics endpoint."""
+{% if not use_channels -%}
+import os
+import re
+import subprocess
+import sys
+from urllib.request import Request, urlopen
+
+{% endif -%}
 import pytest
 
 TOKEN = "metrics-test-token"
@@ -37,3 +45,30 @@ def test_prometheus_scrapes_a_pod_by_ip_over_http(client, settings):
     assert b"django_http_requests_before_middlewares_total" in response.content
     # The bypass covers /metrics only
     assert client.get("/", headers=pod).status_code == 400
+{% if not use_channels %}
+
+def test_metrics_add_up_across_gunicorn_workers(settings):
+    """Every scrape counts the requests that all Gunicorn workers served.
+
+    With --max-requests 1 each worker is replaced after one request, so the scrape lands
+    on a worker that served none of them and only shared metrics can count them.
+    """
+    command = [sys.executable, "-m", "gunicorn", "config.wsgi:application"]
+    command += ["--workers", "2", "--max-requests", "1", "--bind", "127.0.0.1:0"]
+    env = {**os.environ, "METRICS_TOKEN": TOKEN}
+    with subprocess.Popen(
+        command, cwd=settings.BASE_DIR, env=env, stderr=subprocess.PIPE, text=True
+    ) as server:
+        try:
+            url = next(
+                match[1] for line in server.stderr if (match := re.search(r"Listening at: (\S+)", line))
+            )
+            for _ in range(3):
+                urlopen(f"{url}/health/alive/", timeout=30).close()
+            scrape = Request(f"{url}/metrics", headers={"Authorization": f"Bearer {TOKEN}"})
+            body = urlopen(scrape, timeout=30).read().decode()
+        finally:
+            server.terminate()
+
+    assert "django_http_requests_before_middlewares_total 3.0" in body
+{% endif -%}
