@@ -42,12 +42,12 @@ Control access to features based on subscription plans.
 [Learn more →](feature-gating.md)
 
 ### 👤 User Impersonation
-Staff can impersonate users for debugging and support.
+Superusers can impersonate users for debugging and support.
 
 - Secure impersonation flow
 - Full audit logging
 - Middleware integration
-- View helpers
+- User admin action
 - Security checks
 
 [Learn more →](impersonation.md)

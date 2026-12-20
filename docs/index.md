@@ -168,7 +168,7 @@ Visit:
   - Class-based view mixins
 
 - **User Impersonation** - Admin support tools
-  - Staff can impersonate users for debugging
+  - Superusers can impersonate users for debugging
   - Full audit logging
   - Security checks built-in
 
