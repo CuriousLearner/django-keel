@@ -305,9 +305,13 @@ Use standard PostgreSQL dump/restore and update configurations.
 
 ### Static/Media Files
 
+WhiteNoise serves static files from the image on every target. For media uploads:
+
 - **Render/Fly.io**: Use S3 for media files
-- **ECS**: S3 for both static and media
+- **ECS**: S3 for media files
 - **Kubernetes**: S3 or GCS
+
+The S3, GCS and Azure backends upload without a public ACL and link to uploads with signed URLs that expire, so the bucket or container can stay private. On S3, set `AWS_S3_REGION_NAME` to the bucket's region: presigned URLs are signed for it.
 
 ### Database
 

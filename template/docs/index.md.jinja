@@ -68,7 +68,7 @@ Welcome to the {{ project_name }} documentation!
 {% endif -%}
 - **Health Checks**: `/health/` endpoint with database connectivity checks
 {% if media_storage == 'aws-s3' -%}
-- **File Storage**: AWS S3 for media and static files
+- **File Storage**: Private AWS S3 bucket for media uploads, linked through presigned URLs
 {% endif -%}
 
 ### Security

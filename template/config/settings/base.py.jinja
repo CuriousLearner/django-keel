@@ -301,10 +301,10 @@ AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", default="")
 AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", default="")
 AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME", default="")
 AWS_S3_REGION_NAME = env("AWS_S3_REGION_NAME", default="us-east-1")
-AWS_S3_CUSTOM_DOMAIN = f"{AWS_STORAGE_BUCKET_NAME}.s3.amazonaws.com"
 AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
-AWS_DEFAULT_ACL = "public-read"
-AWS_QUERYSTRING_AUTH = False
+# Uploads stay private behind presigned URLs. boto3 still presigns with SigV2 in
+# older regions, which S3 rejects for buckets created since June 2020.
+AWS_S3_SIGNATURE_VERSION = "s3v4"
 
 # Use S3 for media files
 STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
@@ -312,7 +312,6 @@ STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
 # Google Cloud Storage
 GS_BUCKET_NAME = env("GS_BUCKET_NAME", default="")
 GS_PROJECT_ID = env("GS_PROJECT_ID", default="")
-GS_DEFAULT_ACL = "publicRead"
 
 STORAGES["default"]["BACKEND"] = "storages.backends.gcloud.GoogleCloudStorage"
 {% elif media_storage == 'azure-storage' -%}
@@ -320,6 +319,8 @@ STORAGES["default"]["BACKEND"] = "storages.backends.gcloud.GoogleCloudStorage"
 AZURE_ACCOUNT_NAME = env("AZURE_ACCOUNT_NAME", default="")
 AZURE_ACCOUNT_KEY = env("AZURE_ACCOUNT_KEY", default="")
 AZURE_CONTAINER = env("AZURE_CONTAINER", default="media")
+# Signed (SAS) URLs, so the container can stay private
+AZURE_URL_EXPIRATION_SECS = 3600
 
 STORAGES["default"]["BACKEND"] = "storages.backends.azure_storage.AzureStorage"
 {% endif %}
