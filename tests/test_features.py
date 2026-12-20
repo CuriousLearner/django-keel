@@ -992,3 +992,15 @@ def test_base_template_displays_messages(generate):
     project = generate(frontend="none")
 
     assert "{% for message in messages %}" in (project / "templates/base.html").read_text()
+
+
+def test_ci_image_scan_reads_a_loaded_image(generate):
+    """The SBOM and Trivy steps scan the image the build step loads into the local daemon,
+    and the job may upload the SARIF results."""
+    project = generate(ci_provider="github-actions")
+    ci = yaml.safe_load((project / ".github/workflows/ci.yml").read_text())
+    build = ci["jobs"]["build"]
+    step = next(s for s in build["steps"] if s.get("name") == "Build Docker image")
+
+    assert step["with"]["load"] is True
+    assert build["permissions"]["security-events"] == "write"
