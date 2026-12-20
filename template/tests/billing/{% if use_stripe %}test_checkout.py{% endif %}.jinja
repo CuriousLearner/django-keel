@@ -24,6 +24,26 @@ def post_checkout(client, **data):
     return response, create_session
 
 
+@pytest.mark.django_db
+def test_stripe_error_returns_to_pricing(client, user, monkeypatch{% if use_teams and stripe_mode == 'advanced' %}, team{% endif %}):
+    """A Stripe API error sends the user back to pricing, even on SDKs without `stripe.error`."""
+    import types
+
+    import stripe
+
+    # stripe 13 has no stripe.error module, so except clauses must use stripe.StripeError
+    monkeypatch.setattr(stripe, "error", types.SimpleNamespace())
+    client.force_login(user)
+    # Fail at the first Stripe call: creating the customer
+    with patch("stripe.Customer.create", side_effect=stripe.StripeError("boom")):
+        response = client.post(
+            reverse("billing:checkout"),
+            {"price_id": "price_test"{% if use_teams and stripe_mode == 'advanced' %}, "team_id": team.pk{% endif %}},
+        )
+
+    assert response.url == reverse("billing:pricing")
+
+
 {% if use_teams and stripe_mode == 'advanced' -%}
 @pytest.mark.django_db
 class TestTeamCheckout:
