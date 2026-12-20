@@ -137,6 +137,8 @@ Select events to listen to:
 - `invoice.payment_succeeded`
 - `invoice.payment_failed`
 
+For each subscription event, the handlers fetch the subscription from Stripe and store its current state, so late, duplicate and out-of-order deliveries leave it matching Stripe. An unexpected error, including a failed fetch, returns a `500`, so Stripe retries the event.
+
 #### Customer Portal
 
 Redirect users to Stripe Customer Portal to manage subscriptions:
