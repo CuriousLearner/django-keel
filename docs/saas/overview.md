@@ -109,9 +109,8 @@ Add to `.env`:
 STRIPE_TEST_PUBLIC_KEY=pk_test_...
 STRIPE_TEST_SECRET_KEY=sk_test_...
 
-# Webhook secret: STRIPE_WEBHOOK_SECRET (basic mode)
-# or DJSTRIPE_WEBHOOK_SECRET (advanced mode)
-DJSTRIPE_WEBHOOK_SECRET=whsec_...
+# Basic mode only; advanced mode keeps the secret on the dj-stripe endpoint
+STRIPE_WEBHOOK_SECRET=whsec_...
 
 # Stripe Configuration
 STRIPE_LIVE_MODE=False
@@ -125,11 +124,14 @@ Start server:
 just dev
 ```
 
-Use Stripe CLI to forward webhooks:
+Forward webhooks with the Stripe CLI. In advanced mode, dj-stripe's command creates a temporary webhook endpoint and forwards to it:
 
 ```bash
-stripe listen --forward-to localhost:8000/billing/webhook/stripe/
+python manage.py stripe_listen                                      # advanced
+stripe listen --forward-to localhost:8000/billing/webhook/stripe/   # basic
 ```
+
+For a deployed site, see [Create the Webhook Endpoint](stripe.md#5-create-the-webhook-endpoint).
 
 ### 6. Create Products & Prices
 

@@ -1,0 +1,85 @@
+"""Tests for Stripe webhook delivery through dj-stripe."""
+import hashlib
+import hmac
+import json
+import time
+from unittest.mock import patch
+
+import pytest
+import stripe
+from djstripe.models import Account, Customer, WebhookEndpoint
+
+from apps.billing.models import SubscriptionMetadata
+{% if use_teams -%}
+from djstripe.models import Subscription
+
+from apps.billing.utils import get_active_subscription
+{% endif %}
+
+SECRET = "whsec_test"
+
+
+@pytest.fixture
+def endpoint(db):
+    """A webhook endpoint as dj-stripe's admin creates it."""
+    return WebhookEndpoint.objects.create(
+        id="we_test", url="https://example.com/", secret=SECRET, livemode=False, enabled_events=["*"]
+    )
+
+
+@pytest.fixture
+def customer(user):
+    return Customer.objects.create(id="cus_test", subscriber=user, livemode=False)
+
+
+def deliver(client, endpoint, event_type, obj, stripe_class):
+    """POST a signed event to the endpoint's URL; Stripe's API returns `obj`."""
+    payload = json.dumps(
+        {"id": "evt_test", "object": "event", "type": event_type, "livemode": False, "data": {"object": obj}}
+    )
+    timestamp = int(time.time())
+    signature = hmac.new(SECRET.encode(), f"{timestamp}.{payload}".encode(), hashlib.sha256).hexdigest()
+    with (
+        patch.object(Account, "get_or_retrieve_for_api_key", return_value=None),
+        patch.object(stripe_class, "retrieve", return_value=obj),
+    ):
+        return client.post(
+            f"/stripe/webhook/{endpoint.djstripe_uuid}/",
+            data=payload,
+            content_type="application/json",
+            HTTP_STRIPE_SIGNATURE=f"t={timestamp},v1={signature}",
+        )
+
+
+@pytest.mark.django_db
+def test_subscription_created_reaches_the_billing_handler(client, endpoint, customer):
+    subscription = {"id": "sub_test", "object": "subscription", "customer": "cus_test", "status": "active"}
+
+    response = deliver(client, endpoint, "customer.subscription.created", subscription, stripe.Subscription)
+
+    assert response.status_code == 200
+    assert SubscriptionMetadata.objects.filter(subscription__id="sub_test").exists()
+{% if use_teams %}
+
+
+@pytest.mark.django_db
+def test_checkout_completed_links_the_team(client, endpoint, customer, user, team):
+    subscription = Subscription.objects.create(
+        id="sub_test", customer=customer, livemode=False, stripe_data={"status": "active"}
+    )
+    session = {
+        "id": "cs_test",
+        "object": "checkout.session",
+        "customer": "cus_test",
+        "subscription": "sub_test",
+        "metadata": {"team_id": str(team.pk)},
+    }
+
+    response = deliver(client, endpoint, "checkout.session.completed", session, stripe.checkout.Session)
+
+    assert response.status_code == 200
+    team.refresh_from_db()
+    assert team.stripe_subscription_id == "sub_test"
+    assert SubscriptionMetadata.objects.get(subscription=subscription).team == team
+    assert get_active_subscription(user) == subscription
+{% endif %}

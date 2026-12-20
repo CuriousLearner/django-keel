@@ -7,3 +7,9 @@ class BillingConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.billing"
+    {%- if stripe_mode == 'advanced' %}
+
+    def ready(self):
+        """Connect the dj-stripe webhook handlers."""
+        from . import webhooks  # noqa: F401
+    {%- endif %}
