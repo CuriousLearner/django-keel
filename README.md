@@ -298,7 +298,7 @@ The template's CI generates a project for every supported combination of Python 
 On every commit, the template repo's CI runs:
 
 - ✅ Template test suite (pytest) on Python 3.12/3.13/3.14/3.15
-- ✅ Project generation for all project types (saas, api, web-app, internal-tool) with structure checks, a scan for unrendered Jinja syntax, and each generated project's own lint and test suite
+- ✅ Project generation for all project types (saas, api, web-app, internal-tool), for a project with every option enabled and for one with the alternative choices (Poetry, GraphQL only, Temporal, no cache, CDN frontend, basic Stripe), with structure checks, a scan for unrendered Jinja syntax, and each generated project's own lint and test suite
 - ✅ Production Docker images for representative configurations, booted with production settings and checked for the health endpoint, security headers, HTTPS redirect and static files
 - ✅ Project generation for every Python + Django version combination with version pin checks
 - ✅ Code quality on the template repo (ruff, ty)

@@ -1,0 +1,18 @@
+# Copier answers for the choices all-options.yml leaves out, so the generated
+# tests behind them run too. CI renders it with `copier copy --data-file`.
+dependency_manager: poetry
+database: sqlite-dev-postgres-prod
+cache: none
+api_style: graphql-strawberry
+frontend: htmx-tailwind
+frontend_bundling: cdn
+background_tasks: temporal
+auth_backend: allauth
+use_2fa: true
+observability_level: minimal
+use_sentry: false
+media_storage: local-whitenoise
+use_teams: true
+use_stripe: true
+stripe_mode: basic
+use_search: opensearch

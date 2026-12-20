@@ -75,12 +75,25 @@ jobs:
         continue-on-error: true
 
   test-generation:
-    name: Test Template Generation
+    name: Test Template Generation (${{ matrix.project-type }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        project-type: [saas, api, web-app, internal-tool]
+        include:
+          - project-type: saas
+            data: --data project_type=saas
+          - project-type: api
+            data: --data project_type=api --data use_2fa=true
+          - project-type: web-app
+            data: --data project_type=web-app
+          - project-type: internal-tool
+            data: --data project_type=internal-tool
+          - project-type: all-options
+            data: --data-file .github/all-options.yml
+          - project-type: other-options
+            dependency-manager: poetry
+            data: --data-file .github/other-options.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -97,6 +110,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install 'copier>=9.19.1,<10'
 
+      - name: Install Poetry
+        if: matrix.dependency-manager == 'poetry'
+        run: uv tool install poetry==2.2.1  # same version as the generated Dockerfile
+
       - name: Generate ${{ matrix.project-type }} project
         run: |
           PROJECT_SLUG=$(echo "test_${{ matrix.project-type }}" | sed 's/-/_/g')
@@ -106,8 +123,7 @@ jobs:
             --data project_description="A test project for ${{ matrix.project-type }}" \
             --data author_name="Django Keel CI" \
             --data author_email="ci@django-keel.test" \
-            --data project_type=${{ matrix.project-type }} \
-            --data use_2fa=${{ matrix.project-type == 'api' }} \
+            ${{ matrix.data }} \
             --defaults \
             --trust
 
@@ -144,14 +160,14 @@ jobs:
       - name: Install generated project
         run: |
           cd ../test_${{ matrix.project-type }}
-          uv sync --all-extras
+          ${{ matrix.dependency-manager == 'poetry' && 'poetry install' || 'uv sync --all-extras' }}
 
       - name: Lint generated project (ruff + ty)
         run: |
           cd ../test_${{ matrix.project-type }}
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run ty check
+          ${{ matrix.dependency-manager || 'uv' }} run ruff check .
+          ${{ matrix.dependency-manager || 'uv' }} run ruff format --check .
+          ${{ matrix.dependency-manager || 'uv' }} run ty check
 
       - name: Run generated project's test suite
         env:
@@ -159,7 +175,7 @@ jobs:
           SECRET_KEY: ci-not-a-real-secret
         run: |
           cd ../test_${{ matrix.project-type }}
-          uv run pytest -q
+          ${{ matrix.dependency-manager || 'uv' }} run pytest -q
 
   test-production-image:
     name: Production Image (${{ matrix.project-type }}, ${{ matrix.dependency-manager }})

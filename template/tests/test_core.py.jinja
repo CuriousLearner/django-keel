@@ -80,19 +80,6 @@ def test_base_template_exists():
 
 
 @pytest.mark.django_db
-def test_template_context_processors_work(client):
-    """Test that template context processors work."""
-    from django.test import RequestFactory
-    from django.template.context_processors import request
-
-    factory = RequestFactory()
-    test_request = factory.get("/")
-    context = request(test_request)
-
-    assert "request" in context or context is not None
-
-
-@pytest.mark.django_db
 def test_htmx_requests_send_the_csrf_token():
     """htmx takes the CSRF token from base.html, since production's CSRF cookie is HttpOnly."""
     import json
@@ -217,14 +204,6 @@ def test_same_name_upload_gets_a_new_name(monkeypatch):
 
 
 # Settings Tests
-
-
-@pytest.mark.django_db
-def test_debug_setting_exists():
-    """Test that DEBUG setting exists."""
-    from django.conf import settings
-
-    assert hasattr(settings, "DEBUG")
 
 
 @pytest.mark.django_db
@@ -376,7 +355,6 @@ def test_i18n_enabled():
     from django.conf import settings
 
     assert settings.USE_I18N is True
-    assert settings.USE_L10N is True or not hasattr(settings, "USE_L10N")
 
 
 @pytest.mark.django_db
@@ -422,15 +400,6 @@ def test_404_page_handling(client):
     response = client.get("/nonexistent-page-that-does-not-exist/")
 
     assert response.status_code == 404
-
-
-@pytest.mark.django_db
-def test_500_error_handling():
-    """Test that server errors can be handled."""
-    from django.conf import settings
-
-    # In production, custom error handlers should be configured
-    assert hasattr(settings, "DEBUG")
 
 
 # Shutdown Tests
