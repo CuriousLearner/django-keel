@@ -163,7 +163,7 @@ For scheduled tasks, add a beat worker alongside it in `render.yaml`:
     runtime: python
     plan: starter
     buildCommand: "./deploy/render/build.sh"
-    startCommand: "celery -A config beat -l info"
+    startCommand: "celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler"
     envVars:
       # Same env vars as the worker service
 ```

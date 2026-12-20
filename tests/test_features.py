@@ -2,8 +2,10 @@
 
 import ast
 import json
+import os
 import re
 import subprocess
+import sys
 import tomllib
 from urllib.parse import urlsplit
 
@@ -67,6 +69,40 @@ def test_justfile_celery_recipes_default_to_dev_settings(generate, tmp_path, exp
 
     assert len(commands) == 3
     assert settings_modules == {expected}
+
+
+def test_justfile_celery_beat_uses_the_database_scheduler(generate):
+    """Like compose, the Procfile and Kubernetes, `just celery-beat` reads the periodic tasks
+    django-celery-beat stores in the database instead of a local celerybeat-schedule file."""
+    project = generate(background_tasks="celery")
+    justfile = (project / "Justfile").read_text()
+
+    assert "beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler\n" in justfile
+
+
+@pytest.mark.parametrize(("content", "returncode"), [("key: value\n", 0), ("key: [oops\n", 1)])
+def test_justfile_validate_yaml_fails_on_broken_yaml(generate, tmp_path, content, returncode):
+    """`just validate-yaml` runs the check-yaml Git hook on the tracked files: the generated
+    YAML passes and a broken file fails. just runs the recipe line with `sh -cu`."""
+    project = generate()
+    [command] = re.findall(r"^validate-yaml:\n +@?(.+)", (project / "Justfile").read_text(), re.M)
+    uv = tmp_path / "uv"  # stands in for `uv run`, running prek from this environment
+    uv.write_text('#!/bin/sh\nshift\nexec "$@"\n')
+    uv.chmod(0o755)
+    (project / "extra.yaml").write_text(content)
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=project, check=True)
+    path = os.pathsep.join([str(tmp_path), os.path.dirname(sys.executable), os.environ["PATH"]])
+
+    result = subprocess.run(
+        ["sh", "-cu", command],
+        cwd=project,
+        env={**os.environ, "PATH": path},
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == returncode, result.stdout + result.stderr
 
 
 def test_celery_not_generated_when_disabled(generate):
