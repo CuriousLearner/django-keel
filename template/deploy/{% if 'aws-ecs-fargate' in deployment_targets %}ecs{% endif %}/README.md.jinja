@@ -166,7 +166,7 @@ Options:
 5. **Run migrations** - Database migration management
 6. **Show deployment info** - Display current deployment status
 7. **Generate tfvars** - Create Terraform variables file
-8. **Rollback** - Revert to previous task definition
+8. **Rollback** - Revert the web service to its previous active task definition revision
 9. **Destroy** - Remove all infrastructure
 
 ### Command Line Options
@@ -193,6 +193,18 @@ Options:
 
 # Production
 ./deploy/ecs/deploy.sh --environment production --region eu-west-1
+```
+
+Each environment has its own Terraform state and variables: the script works in the Terraform workspace named after the environment and reads `<environment>.tfvars`.
+
+An environment that was applied from the default workspace (by hand, as in Option 2) has to be moved before the script can manage it:
+
+```bash
+cd deploy/ecs/terraform
+terraform state pull > default.tfstate
+terraform workspace new production
+terraform state push default.tfstate
+mv terraform.tfvars production.tfvars
 ```
 
 ## Architecture
