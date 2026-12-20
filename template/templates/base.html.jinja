@@ -23,7 +23,7 @@
 
     {% raw %}{% block extra_head %}{% endblock %}{% endraw %}
 </head>
-<body class="bg-gray-50 text-gray-900">
+<body class="bg-gray-50 text-gray-900"{% if frontend == 'htmx-tailwind' %} hx-headers='{"X-CSRFToken": "{% raw %}{{ csrf_token }}{% endraw %}"}'{% endif %}>
     <!-- Navigation -->
     <nav class="bg-white shadow-sm">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
