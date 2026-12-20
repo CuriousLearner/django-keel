@@ -204,6 +204,18 @@ def get_customer_portal_url(user, return_url):
         return None
 
 
+{% if use_teams -%}
+def get_billable_teams(user):
+    """Get the active teams whose billing the user manages."""
+    from apps.teams.models import TeamMember
+
+    memberships = TeamMember.objects.filter(
+        user=user, is_active=True, team__is_active=True
+    ).select_related("team")
+    return [m.team for m in memberships if m.can_manage_billing()]
+
+
+{% endif -%}
 def get_active_subscription(user):
     """Get user's active subscription."""
     {% if use_teams -%}

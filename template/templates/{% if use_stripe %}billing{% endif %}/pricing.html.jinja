@@ -6,8 +6,13 @@
 <h1>Pricing</h1>
 {% if current_subscription %}
 <p>You already have a subscription. <a href="{% url 'billing:subscription' %}">Manage it here</a>.</p>
+{% endif %}{% endraw %}
+{% if use_teams and stripe_mode == 'advanced' %}
+{% raw %}{% if user.is_authenticated and not teams %}
+<p>Subscriptions are billed to a team you own. <a href="{% url 'teams:create' %}">Create a team</a> to subscribe.</p>
+{% endif %}{% endraw %}
 {% endif %}
-<ul>
+{% raw %}<ul>
     {% for plan in plans %}
     <li>
         <h2>{{ plan.name }}</h2>
@@ -18,6 +23,15 @@
             {% raw %}<input type="hidden" name="price_id" value="{{ plan.stripe_price.id }}">{% endraw %}
 {% else %}
             {% raw %}<input type="hidden" name="price_id" value="{{ plan.price_id }}">{% endraw %}
+{% endif %}
+{% if use_teams and stripe_mode == 'advanced' %}
+            {% raw %}{% if teams %}
+            <label>Team
+                <select name="team_id">
+                    {% for team in teams %}<option value="{{ team.pk }}">{{ team.name }}</option>{% endfor %}
+                </select>
+            </label>
+            {% endif %}{% endraw %}
 {% endif %}
             {% raw %}<button type="submit">Subscribe</button>
         </form>
