@@ -6,6 +6,8 @@ exclude = [
     'http://127.0.0.1:*',
     # StackOverflow returns 403 to automated link checkers
     'https://stackoverflow.com/.*',
+    # opensource.org intermittently returns 403 to automated link checkers
+    'https://opensource.org/.*',
 ]
 
 # Accept success and redirect codes. 429 and 503 mean the server is busy, not
