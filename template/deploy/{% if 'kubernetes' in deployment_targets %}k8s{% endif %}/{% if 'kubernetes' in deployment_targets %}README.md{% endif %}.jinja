@@ -57,7 +57,7 @@ kubectl apply -k kustomize/base
 ### Using Helm
 
 ```bash
-helm install {{ project_slug }} ./helm/{{ project_slug }}
+helm install {{ project_slug | replace("_", "-") }} ./helm/{{ project_slug }}
 ```
 
 ## Verify Deployment
@@ -75,13 +75,13 @@ kubectl get svc
 View logs:
 ```bash
 # Web application
-kubectl logs -f deployment/{{ project_slug }}-web
+kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-web
 
 # Celery worker
-kubectl logs -f deployment/{{ project_slug }}-celery-worker
+kubectl logs -f deployment/{{ project_slug | replace("_", "-") }}-celery-worker
 
 # PostgreSQL
-kubectl logs -f {{ project_slug }}-pg-1
+kubectl logs -f {{ project_slug | replace("_", "-") }}-pg-1
 ```
 
 ## Local Development with Minikube
@@ -94,7 +94,7 @@ minikube start
 2. Build image in minikube's Docker daemon:
 ```bash
 eval $(minikube docker-env)
-docker build -t {{ project_slug }}:latest .
+docker build -t {{ project_slug | replace("_", "-") }}:latest .
 ```
 
 3. Install CloudNativePG operator (see Prerequisites above)
@@ -106,7 +106,7 @@ kubectl apply -k kustomize/overlays/dev
 
 5. Access the application:
 ```bash
-kubectl port-forward svc/{{ project_slug }}-web 8000:8000
+kubectl port-forward svc/{{ project_slug | replace("_", "-") }}-web 8000:80
 ```
 
 Then visit http://localhost:8000
@@ -151,12 +151,12 @@ kubectl logs <pod-name> -c migrate
 
 Ensure PostgreSQL pod is running:
 ```bash
-kubectl get pods | grep {{ project_slug }}-pg
+kubectl get pods | grep {{ project_slug | replace("_", "-") }}-pg
 ```
 
 Check PostgreSQL logs:
 ```bash
-kubectl logs {{ project_slug }}-pg-1
+kubectl logs {{ project_slug | replace("_", "-") }}-pg-1
 ```
 
 ### Image Pull Errors
@@ -164,7 +164,7 @@ kubectl logs {{ project_slug }}-pg-1
 For local development with minikube, ensure you've built the image in minikube's Docker daemon:
 ```bash
 eval $(minikube docker-env)
-docker build -t {{ project_slug }}:latest .
+docker build -t {{ project_slug | replace("_", "-") }}:latest .
 ```
 
 See individual directories for detailed documentation.
