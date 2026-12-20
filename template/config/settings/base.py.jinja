@@ -305,6 +305,8 @@ AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
 # Uploads stay private behind presigned URLs. boto3 still presigns with SigV2 in
 # older regions, which S3 rejects for buckets created since June 2020.
 AWS_S3_SIGNATURE_VERSION = "s3v4"
+# A second upload with a taken name gets a new name instead of replacing the file
+AWS_S3_FILE_OVERWRITE = False
 
 # Use S3 for media files
 STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
@@ -312,6 +314,8 @@ STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
 # Google Cloud Storage
 GS_BUCKET_NAME = env("GS_BUCKET_NAME", default="")
 GS_PROJECT_ID = env("GS_PROJECT_ID", default="")
+# A second upload with a taken name gets a new name instead of replacing the file
+GS_FILE_OVERWRITE = False
 
 STORAGES["default"]["BACKEND"] = "storages.backends.gcloud.GoogleCloudStorage"
 {% elif media_storage == 'azure-storage' -%}

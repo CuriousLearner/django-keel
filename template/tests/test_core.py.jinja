@@ -157,6 +157,16 @@ def test_media_files_are_private():
 
     assert "ACL" not in storage._get_write_parameters("avatar.png")
     assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.s3boto3 import S3Boto3Storage
+
+    storage = S3Boto3Storage(bucket_name="media")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
 {% elif media_storage == 'gcp-gcs' -%}
 def test_media_files_are_private():
     """Uploads get no ACL, so the bucket keeps them private, and their URLs are signed."""
@@ -182,6 +192,16 @@ def test_media_files_are_private():
 
     assert storage.default_acl is None
     assert "X-Goog-Signature=" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.gcloud import GoogleCloudStorage
+
+    storage = GoogleCloudStorage(bucket_name="media")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
 {% elif media_storage == 'azure-storage' -%}
 def test_media_files_are_private():
     """Media URLs carry an expiring SAS signature, so the container can stay private."""
@@ -190,6 +210,16 @@ def test_media_files_are_private():
     storage = AzureStorage(account_name="test", account_key="dGVzdA==")
 
     assert "sig=" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.azure_storage import AzureStorage
+
+    storage = AzureStorage(account_name="test", account_key="dGVzdA==")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
 {% endif -%}
 
 

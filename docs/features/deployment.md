@@ -311,7 +311,7 @@ WhiteNoise serves static files from the image on every target. For media uploads
 - **ECS**: S3 for media files
 - **Kubernetes**: S3 or GCS
 
-The S3, GCS and Azure backends upload without a public ACL and link to uploads with signed URLs that expire, so the bucket or container can stay private. On S3, set `AWS_S3_REGION_NAME` to the bucket's region: presigned URLs are signed for it.
+The S3, GCS and Azure backends upload without a public ACL and link to uploads with signed URLs that expire, so the bucket or container can stay private. On S3, set `AWS_S3_REGION_NAME` to the bucket's region: presigned URLs are signed for it. A second upload with a name already in use gets a new name instead of replacing the first file. Checking whether a name is taken needs `s3:ListBucket` and `s3:GetObject` on the bucket: without `s3:ListBucket`, S3 answers 403 rather than 404 for a free name and the upload fails. The ECS task role already has both.
 
 ### Database
 
