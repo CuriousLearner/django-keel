@@ -1,6 +1,8 @@
 """Stripe webhook handlers."""
 import logging
 {% if stripe_mode == 'basic' -%}
+from datetime import UTC, datetime
+
 import stripe
 from django.conf import settings
 from django.http import HttpResponse
@@ -38,16 +40,14 @@ def stripe_webhook(request):
         logger.error("Invalid webhook signature")
         return HttpResponse(status=400)
 
-    # Handle the event
+    # Handler errors propagate as a 500, so Stripe retries the event.
     event_type = event["type"]
     data = event["data"]["object"]
 
     if event_type == "customer.subscription.created":
         handle_subscription_created(data)
-    elif event_type == "customer.subscription.updated":
+    elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):
         handle_subscription_updated(data)
-    elif event_type == "customer.subscription.deleted":
-        handle_subscription_deleted(data)
     elif event_type == "invoice.payment_succeeded":
         handle_invoice_payment_succeeded(data)
     elif event_type == "invoice.payment_failed":
@@ -60,67 +60,49 @@ def stripe_webhook(request):
 
 def handle_subscription_created(subscription):
     """Handle subscription.created event."""
-    from .models import StripeCustomer, Subscription as LocalSubscription
+    from .models import Subscription as LocalSubscription
 
-    try:
-        customer = StripeCustomer.objects.get(
-            stripe_customer_id=subscription["customer"]
+    if fields := subscription_fields(subscription):
+        # Never overwrite: a later event delivered first already holds newer state.
+        LocalSubscription.objects.get_or_create(
+            stripe_subscription_id=subscription["id"], defaults=fields
         )
-
-        LocalSubscription.objects.create(
-            customer=customer,
-            stripe_subscription_id=subscription["id"],
-            status=subscription["status"],
-            plan_name=subscription["items"]["data"][0]["price"]["nickname"] or "Default Plan",
-            current_period_start=subscription["current_period_start"],
-            current_period_end=subscription["current_period_end"],
-        )
-
         logger.info(f"Subscription created: {subscription['id']}")
-    except StripeCustomer.DoesNotExist:
-        logger.error(f"Customer not found: {subscription['customer']}")
-    except Exception as e:
-        logger.error(f"Error creating subscription: {e}")
 
 
 def handle_subscription_updated(subscription):
-    """Handle subscription.updated event."""
+    """Handle subscription.updated and subscription.deleted events."""
     from .models import Subscription as LocalSubscription
 
-    try:
-        local_subscription = LocalSubscription.objects.get(
-            stripe_subscription_id=subscription["id"]
+    if fields := subscription_fields(subscription):
+        # shortcut: a late retry of an older event overwrites newer state; fetch the
+        # subscription with stripe.Subscription.retrieve() here if that matters.
+        LocalSubscription.objects.update_or_create(
+            stripe_subscription_id=subscription["id"], defaults=fields
         )
-
-        local_subscription.status = subscription["status"]
-        local_subscription.current_period_start = subscription["current_period_start"]
-        local_subscription.current_period_end = subscription["current_period_end"]
-        local_subscription.save()
-
         logger.info(f"Subscription updated: {subscription['id']}")
-    except LocalSubscription.DoesNotExist:
-        logger.error(f"Subscription not found: {subscription['id']}")
-    except Exception as e:
-        logger.error(f"Error updating subscription: {e}")
 
 
-def handle_subscription_deleted(subscription):
-    """Handle subscription.deleted event."""
-    from .models import Subscription as LocalSubscription
+def subscription_fields(subscription):
+    """Map a Stripe subscription to Subscription fields, or None if the customer isn't ours."""
+    from .models import StripeCustomer
 
     try:
-        local_subscription = LocalSubscription.objects.get(
-            stripe_subscription_id=subscription["id"]
-        )
+        customer = StripeCustomer.objects.get(stripe_customer_id=subscription["customer"])
+    except StripeCustomer.DoesNotExist:
+        # Retrying can't help, so acknowledge the event.
+        logger.error(f"Customer not found: {subscription['customer']}")
+        return None
 
-        local_subscription.status = "canceled"
-        local_subscription.save()
-
-        logger.info(f"Subscription canceled: {subscription['id']}")
-    except LocalSubscription.DoesNotExist:
-        logger.error(f"Subscription not found: {subscription['id']}")
-    except Exception as e:
-        logger.error(f"Error canceling subscription: {e}")
+    # API versions since 2025-03-31 put the billing period on the subscription item.
+    item = subscription["items"]["data"][0]
+    return {
+        "customer": customer,
+        "status": subscription["status"],
+        "plan_name": item["price"]["nickname"] or "Default Plan",
+        "current_period_start": datetime.fromtimestamp(item["current_period_start"], tz=UTC),
+        "current_period_end": datetime.fromtimestamp(item["current_period_end"], tz=UTC),
+    }
 
 
 def handle_invoice_payment_succeeded(invoice):

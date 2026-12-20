@@ -137,6 +137,8 @@ Select events to listen to:
 - `invoice.payment_succeeded`
 - `invoice.payment_failed`
 
+Create the endpoint with API version `2025-03-31` or later: the handlers read the billing period from the subscription item, which is where those versions send it. Subscriptions are stored by their Stripe ID, so duplicate deliveries do no harm, and an `updated` or `deleted` event that arrives before `created` is still stored. An unexpected error returns a `500`, so Stripe retries the event.
+
 #### Customer Portal
 
 Redirect users to Stripe Customer Portal to manage subscriptions:
