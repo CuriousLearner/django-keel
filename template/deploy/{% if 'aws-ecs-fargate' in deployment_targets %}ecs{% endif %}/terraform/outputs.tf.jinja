@@ -25,6 +25,20 @@ output "ecs_service_name" {
   value       = aws_ecs_service.app.name
 }
 
+# Each service's task definition family carries the service's name
+output "ecs_task_definitions" {
+  description = "ARN of the task definition Terraform manages for each ECS service, by service name"
+  value = {
+    for definition in concat(
+      [aws_ecs_task_definition.app],
+{%- if background_tasks in ['celery', 'both'] %}
+      aws_ecs_task_definition.celery_worker,
+      aws_ecs_task_definition.celery_beat,
+{%- endif %}
+    ) : definition.family => definition.arn
+  }
+}
+
 output "ecs_migrate_task_definition" {
   description = "ARN of the migration task definition"
   value       = aws_ecs_task_definition.migrate.arn

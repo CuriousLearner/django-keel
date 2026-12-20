@@ -148,7 +148,7 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
 
 # Task Execution Role
 resource "aws_iam_role" "task_execution" {
-  name = "${local.name_prefix}-task-execution-role"
+  name = "${local.short_name_prefix}-task-execution-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -198,7 +198,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
 
 # Task Role
 resource "aws_iam_role" "task" {
-  name = "${local.name_prefix}-task-role"
+  name = "${local.short_name_prefix}-task-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -371,8 +371,9 @@ resource "aws_ecs_service" "app" {
 
   tags = local.common_tags
 
+  # Every deploy registers a new task definition revision and moves the service to it
   lifecycle {
-    ignore_changes = [desired_count]
+    ignore_changes = [desired_count, task_definition]
   }
 }
 
@@ -450,6 +451,10 @@ resource "aws_ecs_service" "celery_worker" {
   }
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
 }
 
 # Task Definition for Celery Beat
@@ -529,6 +534,10 @@ resource "aws_ecs_service" "celery_beat" {
   }
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
 }
 {% endif %}
 

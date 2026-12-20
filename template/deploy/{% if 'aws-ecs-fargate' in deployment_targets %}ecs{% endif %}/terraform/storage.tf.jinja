@@ -8,7 +8,7 @@
 resource "aws_s3_bucket" "media" {
   count = var.create_s3_buckets ? 1 : 0
 
-  bucket = "${local.name_prefix}-media-${random_id.suffix.hex}"
+  bucket = "${local.short_name_prefix}-media-${random_id.suffix.hex}"
 
   tags = merge(
     local.common_tags,
@@ -161,7 +161,7 @@ resource "aws_security_group" "redis" {
 resource "aws_elasticache_cluster" "redis" {
   count = var.enable_redis ? 1 : 0
 
-  cluster_id           = "${local.name_prefix}-redis"
+  cluster_id           = "${local.short_name_prefix}-redis"
   engine              = "redis"
   node_type           = var.redis_node_type
   num_cache_nodes     = 1

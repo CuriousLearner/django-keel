@@ -236,3 +236,85 @@ def test_ecs_mounts_the_stripe_webhook_secret_in_basic_mode(generate, stripe_mod
     assert ('variable "stripe_webhook_secret"' in (terraform / "variables.tf").read_text()) == basic
     security = (terraform / "security.tf").read_text()
     assert ('resource "aws_secretsmanager_secret" "stripe_webhook_secret"' in security) == basic
+
+
+def test_ecs_names_with_tight_limits_fit_for_long_slugs(generate):
+    """IAM role names allow 64 characters, ElastiCache cluster ids 50 and S3 bucket names 63,
+    so production failed for slugs over 33 characters."""
+    slug = "customer_portal_backend_service_platform"
+    terraform = generate(project_slug=slug, cache="redis", **ECS) / "deploy/ecs/terraform"
+    ecs_tf = (terraform / "ecs.tf").read_text()
+    storage_tf = (terraform / "storage.tf").read_text()
+
+    expression = (
+        '"${trimsuffix(substr(var.project_name, 0, 43 - length(var.environment)), "-")}'
+        '-${var.environment}"'
+    )
+    assert f"short_name_prefix = {expression}" in (terraform / "main.tf").read_text()
+    assert 'name = "${local.short_name_prefix}-task-execution-role"' in ecs_tf
+    assert 'name = "${local.short_name_prefix}-task-role"' in ecs_tf
+    assert 'cluster_id           = "${local.short_name_prefix}-redis"' in storage_tf
+    assert '"${local.short_name_prefix}-media-${random_id.suffix.hex}"' in storage_tf
+    assert (
+        '"${local.short_name_prefix}-alb-logs-${random_id.suffix.hex}"'
+        in (terraform / "alb.tf").read_text()
+    )
+
+    def short_name_prefix(project_name, environment):
+        # what Terraform's substr and trimsuffix give
+        return f"{project_name[: 43 - len(environment)].removesuffix('-')}-{environment}"
+
+    for environment in ("staging", "production"):
+        prefix = short_name_prefix(slug.replace("_", "-"), environment)
+        assert len(f"{prefix}-task-execution-role") <= 64
+        assert len(f"{prefix}-redis") <= 50
+        assert len(f"{prefix}-alb-logs-0123abcd") <= 63
+        # a name that already fits stays as it was
+        assert short_name_prefix("x" * 33, environment) == f"{'x' * 33}-{environment}"
+
+
+def test_ecs_terraform_leaves_deployed_task_definitions_alone(generate, tmp_path):
+    """Deploys move the services to new task definition revisions. Terraform put them back
+    on its own revision at the next apply, so it ignores the attribute and deploy.sh moves
+    each service to Terraform's revision itself."""
+    project = generate(background_tasks="celery", **ECS)
+    terraform_dir = project / "deploy/ecs/terraform"
+    ecs_tf = (terraform_dir / "ecs.tf").read_text()
+    services = ecs_tf.split('resource "aws_ecs_service"')[1:]
+
+    assert len(services) == 3
+    for service in services:
+        ignored = re.search(r"ignore_changes = \[(.*)\]", service.split("\n}\n")[0])
+        assert ignored and "task_definition" in ignored.group(1)
+    assert 'output "ecs_task_definitions"' in (terraform_dir / "outputs.tf").read_text()
+
+    log = tmp_path / "aws.log"
+    (tmp_path / "aws").write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n')
+    (tmp_path / "terraform").write_text(
+        '#!/bin/sh\necho \'{"shop-app": "arn:app:3", "shop-celery-beat": "arn:beat:2"}\'\n'
+    )
+    for stub in ("aws", "terraform"):
+        (tmp_path / stub).chmod(0o755)
+    subprocess.run(
+        ["bash", "deploy/ecs/deploy.sh"],
+        cwd=project,
+        input="4\nx10\n",
+        text=True,
+        capture_output=True,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
+    )
+
+    updates = [call for call in log.read_text().splitlines() if "update-service" in call]
+    assert len(updates) == 2
+    assert "--service shop-app --task-definition arn:app:3 --force-new-deployment" in updates[0]
+    assert "--service shop-celery-beat --task-definition arn:beat:2 " in updates[1]
+
+
+def test_ecs_readme_does_not_promise_an_aurora_pause(generate):
+    """Aurora Serverless v2 only pauses at a minimum capacity of 0; Terraform sets 0.5."""
+    project = generate(**ECS)
+
+    assert "min_capacity = 0.5" in (project / "deploy/ecs/terraform/database.tf").read_text()
+    assert "pause" not in (project / "deploy/ecs/README.md").read_text().lower().replace(
+        "does not pause", ""
+    )

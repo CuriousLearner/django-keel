@@ -369,12 +369,18 @@ update_ecs_service() {
     print_status "Updating ECS service..."
 
     local cluster_name="${PROJECT_NAME}-${ENVIRONMENT}-cluster"
-    local services=("${PROJECT_NAME}-${ENVIRONMENT}-app"{% if background_tasks in ['celery', 'both'] %} "${PROJECT_NAME}-${ENVIRONMENT}-celery-worker" "${PROJECT_NAME}-${ENVIRONMENT}-celery-beat"{% endif %})
+
+    # Terraform leaves a running service's task definition alone, so each service is
+    # moved to the revision Terraform manages here
+    local task_definitions
+    task_definitions=$(cd "$TERRAFORM_DIR" && terraform output -json ecs_task_definitions)
+    local services=($(jq -r 'keys[]' <<< "$task_definitions"))
 
     for service_name in "${services[@]}"; do
         aws ecs update-service \
             --cluster "$cluster_name" \
             --service "$service_name" \
+            --task-definition "$(jq -r --arg service "$service_name" '.[$service]' <<< "$task_definitions")" \
             --force-new-deployment \
             --region "$AWS_REGION"
     done
