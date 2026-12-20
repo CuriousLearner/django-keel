@@ -70,6 +70,54 @@ def test_ecs_production_backup_matches_the_database_terraform_creates(generate):
     assert "aws rds delete-db-snapshot" in cleanup
 
 
+def test_ecs_production_backup_can_be_taken_again_for_the_same_commit(generate):
+    """A snapshot named after the commit already exists when its deploy is re-run, and the
+    40-character SHA overran the 63 characters of a cluster snapshot identifier."""
+    project = generate(**ECS)
+    backup = _step(_workflow(project)["jobs"]["deploy-production"], "Create database backup")["run"]
+
+    assert 'SNAPSHOT="$NAME_PREFIX-backup-${{ github.run_id }}-${{ github.run_attempt }}"' in backup
+    assert re.findall(r'snapshot-identifier "(.+)"', backup) == ["$SNAPSHOT"] * 4
+
+
+def test_ecs_production_backup_completes_before_migrations(generate):
+    """Creating a snapshot returns while it is still being taken."""
+    project = generate(**ECS)
+    steps = _workflow(project)["jobs"]["deploy-production"]["steps"]
+    names = [step.get("name") for step in steps]
+    backup = _step({"steps": steps}, "Create database backup")["run"]
+
+    assert names.index("Create database backup") < names.index("Run database migrations")
+    aurora, rds = backup.split("else\n")
+    assert aurora.index("create-db-cluster-snapshot") < aurora.index(
+        "aws rds wait db-cluster-snapshot-available"
+    )
+    assert rds.index("create-db-snapshot") < rds.index("aws rds wait db-snapshot-available")
+
+
+def test_ecs_deploys_to_one_environment_do_not_overlap(generate):
+    project = generate(**ECS)
+    jobs = _workflow(project)["jobs"]
+
+    assert jobs["deploy-staging"]["concurrency"] == {
+        "group": "deploy-ecs-staging",
+        "cancel-in-progress": False,
+    }
+    assert jobs["deploy-production"]["concurrency"] == {
+        "group": "deploy-ecs-production",
+        "cancel-in-progress": False,
+    }
+
+
+def test_ecs_image_build_passes_no_unused_build_args(generate):
+    """The Dockerfile declares no ARG, so it reads no build argument."""
+    project = generate(**ECS)
+    build = _step(_workflow(project)["jobs"]["build-and-push"], "Build and push Docker image")
+
+    assert "ARG " not in (project / "Dockerfile").read_text()
+    assert "build-args" not in build["with"]
+
+
 def test_ecs_deploy_script_looks_up_subnets_of_its_environment(generate):
     """Staging and production in one account share the Project tag."""
     project = generate(**ECS)
