@@ -1,5 +1,8 @@
 """Integration tests that verify Django functionality."""
 
+import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +41,45 @@ def test_django_check_passes(generate):
     )
     assert result.returncode == 0, f"manage.py check failed:\n{result.stdout}\n{result.stderr}"
     assert "ERRORS" not in result.stdout
+
+
+@pytest.mark.slow
+def test_grafana_dashboard_queries_exported_metrics(generate):
+    """Every metric the Grafana dashboard queries appears in a real /metrics scrape."""
+    assert shutil.which("uv"), "uv is required for this test"
+    project = generate(observability_level="full", deployment_targets=["kubernetes"])
+    dashboard = json.loads((project / "deploy/k8s/monitoring/grafana-dashboard.json").read_text())
+    queried = {
+        name
+        for panel in dashboard["dashboard"]["panels"]
+        for target in panel["targets"]
+        for name in re.findall(r"\bdjango_\w+", target["expr"])
+    }
+
+    sync = subprocess.run(["uv", "sync"], cwd=project, capture_output=True, text=True)
+    assert sync.returncode == 0, f"uv sync failed:\n{sync.stdout}\n{sync.stderr}"
+    # A request through the middleware first, so the labelled metrics have samples
+    scrape = """
+import django
+django.setup()
+from django.test import Client
+client = Client()
+client.get("/health/alive/")
+print(client.get("/metrics", headers={"Authorization": "Bearer token"}).content.decode())
+"""
+    env = {**os.environ, "DJANGO_SETTINGS_MODULE": "config.settings.dev", "METRICS_TOKEN": "token"}
+    result = subprocess.run(
+        ["uv", "run", "--no-sync", "python", "-c", scrape],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, f"scrape failed:\n{result.stdout}\n{result.stderr}"
+    exported = set(re.findall(r"^\w+", result.stdout, re.MULTILINE))
+
+    assert queried
+    assert queried <= exported
 
 
 def test_manage_py_is_executable(generate):
