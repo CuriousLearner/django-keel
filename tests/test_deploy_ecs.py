@@ -110,9 +110,10 @@ def test_ecs_deploy_script_keeps_state_and_variables_per_environment(generate, t
     terraform = project / "deploy/ecs/terraform"
     stubs = {"terraform": 'if [ "$1" = plan ]; then touch tfplan; fi'}
 
-    calls = _run_deploy_script(project, tmp_path, ["-e", "staging", "-y"], "yes\n", stubs)
+    # --auto applies the plan without asking, so the script reads no input
+    calls = _run_deploy_script(project, tmp_path, ["-e", "staging", "-y"], "", stubs)
     staging_tfvars = (terraform / "staging.tfvars").read_text()
-    calls += _run_deploy_script(project, tmp_path, ["-e", "production", "-y"], "yes\n", stubs)
+    calls += _run_deploy_script(project, tmp_path, ["-e", "production", "-y"], "", stubs)
 
     assert 'environment      = "staging"' in staging_tfvars
     assert (terraform / "staging.tfvars").read_text() == staging_tfvars
@@ -123,6 +124,18 @@ def test_ecs_deploy_script_keeps_state_and_variables_per_environment(generate, t
         assert "terraform default init" in calls
         assert f"terraform {environment} plan -var-file={environment}.tfvars -out=tfplan" in calls
         assert f"terraform {environment} apply tfplan" in calls
+
+
+def test_ecs_deploy_script_runs_every_aws_call_in_the_chosen_region(generate, tmp_path):
+    """Only some aws calls pass --region, and the script never exported the region."""
+    project = generate(**ECS)
+    aws = f'echo "region $AWS_REGION $AWS_DEFAULT_REGION" >> "{tmp_path}/calls.log"'
+
+    calls = _run_deploy_script(project, tmp_path, ["-r", "eu-west-1"], "8\nx10\n", {"aws": aws})
+
+    regions = [call for call in calls if call.startswith("region ")]
+    assert regions
+    assert set(regions) == {"region eu-west-1 eu-west-1"}
 
 
 def test_ecs_deploy_script_rolls_back_to_the_previous_revision(generate, tmp_path):

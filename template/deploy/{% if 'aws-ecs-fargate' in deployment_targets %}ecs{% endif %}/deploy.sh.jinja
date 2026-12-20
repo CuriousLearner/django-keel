@@ -285,13 +285,15 @@ deploy_terraform() {
     # Show plan summary (grep matches nothing when the plan has no changes)
     terraform show -no-color tfplan | grep -E "^  # |^Plan:" || true
 
-    print_prompt "Do you want to apply this plan? (yes/no):"
-    read -r response
+    if [ "${AUTO_APPROVE:-false}" != true ]; then
+        print_prompt "Do you want to apply this plan? (yes/no):"
+        read -r response
 
-    if [ "$response" != "yes" ]; then
-        print_status "Deployment cancelled"
-        rm tfplan
-        return 1
+        if [ "$response" != "yes" ]; then
+            print_status "Deployment cancelled"
+            rm tfplan
+            return 1
+        fi
     fi
 
     # Apply plan
@@ -546,6 +548,9 @@ done
 
 # Each environment keeps its own Terraform state, in the workspace named after it
 export TF_WORKSPACE="$ENVIRONMENT"
+
+# Every aws call works in the chosen region, whether or not it passes --region
+export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
 
 # Main execution
 if [ "${AUTO_APPROVE:-false}" = true ]; then
