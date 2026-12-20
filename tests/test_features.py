@@ -3,6 +3,7 @@
 import ast
 import json
 import re
+import subprocess
 from urllib.parse import urlsplit
 
 import pytest
@@ -403,6 +404,43 @@ def test_docker_deployment_generated(generate):
     assert "WORKDIR" in content
 
     assert (project / "docker-compose.yml").exists()
+
+
+def test_dockerignore_keeps_secrets_out_of_images(generate):
+    """`COPY . .` bakes the build context into the image, so env files, database
+    dumps and deploy/ (Terraform state and tfvars) must stay out of it."""
+    project = generate()
+
+    patterns = set((project / ".dockerignore").read_text().splitlines())
+    assert {"**/.env*", "backups/", "deploy/"} <= patterns
+
+
+def test_gitignore_keeps_secrets_out_of_git(generate):
+    """Terraform state, tfvars and plans, env files and database dumps hold secrets;
+    the Terraform lock file and the example files stay tracked."""
+    project = generate()
+    tf = "deploy/ecs/terraform"
+    secrets = [
+        ".env.fly",
+        "backups/app_data_20260101_000000.json",
+        "deploy/flyio/backups/app_data_20260101_000000.json",
+        f"{tf}/.terraform/terraform.tfstate",
+        f"{tf}/terraform.tfstate",
+        f"{tf}/terraform.tfstate.backup",
+        f"{tf}/terraform.tfvars",
+        f"{tf}/tfplan",
+    ]
+    tracked = [".env.example", f"{tf}/.terraform.lock.hcl", f"{tf}/terraform.tfvars.example"]
+
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    # Empty core.excludesFile keeps the developer's global ignores out of the check
+    ignored = subprocess.run(
+        ["git", "-c", "core.excludesFile=", "check-ignore", *secrets, *tracked],
+        cwd=project,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    assert ignored == secrets
 
 
 def test_compose_has_celery_services_when_celery_enabled(generate):

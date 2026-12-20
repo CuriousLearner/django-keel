@@ -69,3 +69,4 @@ FROM python:3.14-slim as base
 - Minimal base image
 - Security updates applied
 - Secrets via environment variables
+- `.dockerignore` keeps env files, database backups and `deploy/` (Terraform state and variables) out of the image

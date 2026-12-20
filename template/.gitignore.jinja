@@ -93,3 +93,11 @@ logs/
 # Database backups
 *.dump
 *.sql.gz
+backups/
+
+# Terraform state, variables and saved plans hold secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+tfplan
