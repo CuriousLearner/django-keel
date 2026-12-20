@@ -93,6 +93,22 @@ def test_template_context_processors_work(client):
     context = request(test_request)
 
     assert "request" in context or context is not None
+
+
+@pytest.mark.django_db
+def test_htmx_requests_send_the_csrf_token():
+    """htmx takes the CSRF token from base.html, since production's CSRF cookie is HttpOnly."""
+    import json
+    import re
+
+    from django.test import Client
+
+    client = Client(enforce_csrf_checks=True)
+    page = client.get("/").content.decode()
+    headers = json.loads(re.search(r"<body[^>]*\shx-headers='([^']*)'", page).group(1))
+
+    assert client.post("/").status_code == 403
+    assert client.post("/", headers=headers).status_code == 200
 {% endif -%}
 
 

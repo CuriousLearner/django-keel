@@ -79,6 +79,10 @@ docker build -t myapp .  # Multi-stage build includes npm run build
 
 Both bundling options use Alpine's CSP build, which evaluates expressions without `eval`, so pages work under `security_profile: strict` (no `'unsafe-eval'`). The CSP build doesn't support arrow functions, template literals, destructuring, the spread operator, globals such as `window`, property assignments such as `user.name = 'x'`, or `x-html`; move that logic into components registered with `Alpine.data()`. Under the strict policy, htmx features that evaluate JavaScript are blocked: `hx-on`, `hx-vars`, `js:` values in `hx-vals`, and event filters in `hx-trigger`.
 
+#### CSRF
+
+`templates/base.html` puts Django's CSRF token in an `hx-headers` attribute on `<body>`, so every htmx request sends it and `hx-post`, `hx-put`, `hx-patch` and `hx-delete` work outside a form with `{% csrf_token %}`. JavaScript can't read the token from the cookie, because production sets `CSRF_COOKIE_HTTPONLY`. htmx parses `hx-headers` as JSON, not with `eval`, so this works under the strict policy too.
+
 ### Next.js
 
 Full-featured React framework for building modern web applications.
