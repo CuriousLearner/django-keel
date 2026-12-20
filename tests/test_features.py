@@ -486,7 +486,7 @@ def test_ecs_deploy_workflow_ships_the_new_image(generate):
     project = generate(project_slug="my_shop", deployment_targets=["aws-ecs-fargate"])
     text = (project / ".github/workflows/deploy-ecs.yml").read_text()
     workflow = yaml.safe_load(text)
-    new_revision = '"${{ steps.task-def.outputs.task-def }}"'
+    new_revision = '"${{ steps.task-def.outputs.app }}"'
 
     assert workflow["env"]["ECR_REPOSITORY"].startswith("my-shop-${{")
     # The AWS CLI waiters accept neither flag, so the deploy step failed on them.
@@ -494,7 +494,7 @@ def test_ecs_deploy_workflow_ships_the_new_image(generate):
     assert "--timeout" not in text
     for job in ("deploy-staging", "deploy-production"):
         steps = {step["name"]: step for step in workflow["jobs"][job]["steps"] if "name" in step}
-        register = steps["Register task definition with the new image"]["run"]
+        register = steps["Register task definitions with the new image"]["run"]
         for read_only in ("taskDefinitionArn", "revision", "status", "requiresAttributes"):
             assert f".{read_only}" in register  # register-task-definition rejects these
         assert f"--task-definition {new_revision}" in steps["Run database migrations"]["run"]
@@ -544,6 +544,161 @@ def test_ecs_serves_the_alb_host_without_a_domain(generate):
     assert '"SECURE_SSL_REDIRECT"' in ecs_tf
     assert 'tostring(var.domain_name != "")' in ecs_tf
     assert "elb.amazonaws.com" not in (project / "deploy/ecs/deploy.sh").read_text()
+
+
+def _github_expression(text, event_name, ref, environment):
+    """Evaluate each ${{ }} in text; Python's and/or return operands like GitHub's &&/||."""
+
+    def evaluate(expression):
+        for name, value in [
+            ("github.event.inputs.environment", environment),  # null unless workflow_dispatch
+            ("github.event_name", event_name),
+            ("github.ref", ref),
+        ]:
+            expression = expression.replace(name, repr(value))
+        expression = expression.replace("&&", " and ").replace("||", " or ")
+        return eval(expression, {"__builtins__": {}})
+
+    if "${{" not in text:
+        return evaluate(text)  # a job's `if` is an expression without the braces
+    return re.sub(r"\$\{\{(.*?)\}\}", lambda match: str(evaluate(match.group(1))), text)
+
+
+def test_ecs_deploy_workflow_deploys_one_environment_per_run(generate):
+    """A run deploys one environment, and pushes to and cleans up only that environment."""
+    project = generate(deployment_targets=["aws-ecs-fargate"])
+    workflow = yaml.safe_load((project / ".github/workflows/deploy-ecs.yml").read_text())
+    jobs = workflow["jobs"]
+    cleanup = next(
+        s for s in jobs["cleanup"]["steps"] if s["name"] == "Clean up old task definitions"
+    )
+
+    runs = {
+        ("push", "refs/heads/main", None): "staging",
+        ("push", "refs/heads/production", None): "production",
+        ("workflow_dispatch", "refs/heads/main", "production"): "production",
+        ("workflow_dispatch", "refs/heads/main", "staging"): "staging",
+        ("workflow_dispatch", "refs/heads/production", "staging"): "staging",
+        ("pull_request", "refs/pull/1/merge", None): None,
+    }
+
+    for run, target in runs.items():
+        deployed = [
+            job.removeprefix("deploy-")
+            for job in ("deploy-staging", "deploy-production")
+            if _github_expression(jobs[job]["if"], *run)
+        ]
+        assert deployed == ([target] if target else []), run
+        if target:
+            name = f"test-project-{target}"
+            assert _github_expression(workflow["env"]["ECR_REPOSITORY"], *run) == name, run
+    for run, target in runs.items():
+        if target:
+            name = f"test-project-{target}"
+            assert _github_expression(cleanup["env"]["NAME_PREFIX"], *run) == name, run
+
+
+@pytest.mark.parametrize("background_tasks", ["celery", "none"])
+def test_ecs_deploys_roll_celery_onto_the_new_image(generate, background_tasks):
+    """The Celery services get the new image once the web service passes its checks, and a
+    beat deployment stops the old scheduler before starting the new one."""
+    project = generate(deployment_targets=["aws-ecs-fargate"], background_tasks=background_tasks)
+    workflow = yaml.safe_load((project / ".github/workflows/deploy-ecs.yml").read_text())
+    script = (project / "deploy/ecs/deploy.sh").read_text()
+    update_services = script[script.index("update_ecs_service() {") :].split("\n}\n")[0]
+    celery = background_tasks == "celery"
+    families = "app celery-worker celery-beat" if celery else "app"
+
+    for job, gate in [
+        ("deploy-staging", "Run smoke tests"),
+        ("deploy-production", "Verify deployment"),
+    ]:
+        steps = {step.get("name"): step.get("run", "") for step in workflow["jobs"][job]["steps"]}
+        register = next(
+            s["run"] for s in workflow["jobs"][job]["steps"] if s.get("id") == "task-def"
+        )
+        assert f"for family in {families}; do" in register
+        assert ("Deploy Celery" in steps) == celery
+        if celery:
+            assert list(steps).index(gate) < list(steps).index("Deploy Celery")
+            deploy = steps["Deploy Celery"]
+            for service in ("celery-worker", "celery-beat"):
+                assert f'--service "$NAME_PREFIX-{service}"' in deploy
+                assert "${{ steps.task-def.outputs." + service + " }}" in deploy
+            assert '--services "$NAME_PREFIX-celery-worker" "$NAME_PREFIX-celery-beat"' in deploy
+    assert ("-celery-worker" in update_services) == celery
+    assert ("-celery-beat" in update_services) == celery
+    assert '--services "${services[@]}"' in update_services
+
+    if celery:
+        ecs_tf = (project / "deploy/ecs/terraform/ecs.tf").read_text()
+        beat = ecs_tf.split('resource "aws_ecs_service" "celery_beat"')[1].split("\n}\n")[0]
+        assert re.search(r"deployment_minimum_healthy_percent\s*=\s*0\n", beat)
+        assert re.search(r"deployment_maximum_percent\s*=\s*100\n", beat)
+
+
+def test_ecs_task_definition_cleanup_keeps_recent_and_running_revisions(generate, tmp_path):
+    """Each family keeps its newest 10 of 15 revisions, plus an older one a service still runs."""
+    project = generate(deployment_targets=["aws-ecs-fargate"], background_tasks="celery")
+    workflow = yaml.safe_load((project / ".github/workflows/deploy-ecs.yml").read_text())
+    cleanup = next(
+        step["run"]
+        for step in workflow["jobs"]["cleanup"]["steps"]
+        if step.get("name") == "Clean up old task definitions"
+    )
+    arn = "arn:aws:ecs:us-east-1:123456789012:task-definition/test-project-production-{}:{}"
+    running = {"app": [arn.format("app", 2)], "celery-beat": [arn.format("celery-beat", 15)]}
+    aws = tmp_path / "aws"  # answers the step's queries as the AWS CLI would, and logs deregisters
+    aws.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        "args = sys.argv[1:]\n"
+        "value = lambda flag: args[args.index(flag) + 1]\n"
+        "family = lambda flag: value(flag).removeprefix('test-project-production-')\n"
+        f"arn, running = {arn!r}, {running!r}\n"
+        "if args[:2] == ['ecs', 'describe-services']:\n"
+        "    print(json.dumps(running.get(family('--services'), [])))\n"
+        "elif args[:2] == ['ecs', 'list-task-definitions']:\n"
+        "    assert value('--sort') == 'DESC' and value('--query') == 'taskDefinitionArns[10:]'\n"
+        "    revisions = [arn.format(family('--family-prefix'), n) for n in range(15, 0, -1)]\n"
+        "    print(json.dumps(revisions[10:]))\n"
+        "elif args[:2] == ['ecs', 'deregister-task-definition']:\n"
+        "    with open(sys.argv[0] + '.log', 'a') as log:\n"
+        "        log.write(value('--task-definition') + '\\n')\n"
+        "else:\n"
+        "    sys.exit(f'unexpected call: {args}')\n"
+    )
+    aws.chmod(0o755)
+    path = f"{tmp_path}:{os.environ['PATH']}"
+
+    subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", cleanup],  # GitHub's bash flags
+        env={**os.environ, "PATH": path, "NAME_PREFIX": "test-project-production"},
+        check=True,
+    )
+
+    deregistered = set((tmp_path / "aws.log").read_text().split())
+    expected = {arn.format("app", n) for n in (1, 3, 4, 5)}
+    expected |= {
+        arn.format(family, n) for family in ("celery-worker", "celery-beat") for n in range(1, 6)
+    }
+    assert deregistered == expected
+
+
+def test_sentry_releases_use_the_lowercase_project_slug(generate):
+    """Sentry project slugs are lowercase, so a release for the raw slug never finds the project."""
+    project = generate(
+        project_slug="My_Shop", use_sentry=True, deployment_targets=["aws-ecs-fargate", "flyio"]
+    )
+    for name in ("deploy-ecs.yml", "deploy-flyio.yml"):
+        workflow = yaml.safe_load((project / ".github/workflows" / name).read_text())
+        releases = [
+            step["env"]["SENTRY_PROJECT"]
+            for job in workflow["jobs"].values()
+            for step in job["steps"]
+            if step.get("uses", "").startswith("getsentry/action-release@")
+        ]
+        assert releases == ["my_shop"], name
 
 
 def test_docker_deployment_generated(generate):
