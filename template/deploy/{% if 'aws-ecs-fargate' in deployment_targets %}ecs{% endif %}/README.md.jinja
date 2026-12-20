@@ -244,6 +244,9 @@ Terraform sets every container's environment from `terraform.tfvars`; secrets ar
 | `STRIPE_LIVE_MODE` | `stripe_live_mode` |
 | `STRIPE_TEST_SECRET_KEY`, or `STRIPE_LIVE_SECRET_KEY` in live mode | `stripe_secret_key` (secret, when set) |
 | `STRIPE_TEST_PUBLIC_KEY`, or `STRIPE_LIVE_PUBLIC_KEY` in live mode | `stripe_publishable_key` |
+{%- if stripe_mode == 'basic' %}
+| `STRIPE_WEBHOOK_SECRET` | `stripe_webhook_secret` (secret, when set) |
+{%- endif %}
 {%- endif %}
 
 The tasks reach S3 through their IAM role, so no AWS access keys are needed.
@@ -278,14 +281,14 @@ The service uses target tracking policies for all three metrics and will scale b
 
 ```hcl
 # Deploy with RDS
-terraform apply -var="use_aurora=false"
+terraform apply -var="use_aurora_serverless=false"
 ```
 
 ### Aurora Serverless v2
 
 ```hcl
 # Deploy with Aurora Serverless
-terraform apply -var="use_aurora=true"
+terraform apply -var="use_aurora_serverless=true"
 ```
 
 Benefits of Aurora Serverless:
@@ -379,10 +382,10 @@ MIGRATE_TASK_DEF=$(terraform output -raw ecs_migrate_task_definition)
 
 # Get subnet and security group IDs
 SUBNET_IDS=$(aws ec2 describe-subnets \
-  --filters "Name=tag:Type,Values=Private" \
+  --filters "Name=tag:Project,Values={{ project_slug_dns }}" "Name=tag:Environment,Values={environment}" "Name=tag:Type,Values=Private" \
   --query "Subnets[*].SubnetId" --output text | tr '\t' ',')
 SECURITY_GROUP=$(aws ec2 describe-security-groups \
-  --filters "Name=tag:Name,Values=*app-sg" \
+  --filters "Name=tag:Name,Values={{ project_slug_dns }}-{environment}-app-sg" \
   --query "SecurityGroups[0].GroupId" --output text)
 
 # Run migration
@@ -484,7 +487,7 @@ The included workflow (`.github/workflows/deploy-ecs.yml`) provides:
 - Database migrations with validation
 - Health check verification with retries
 - **Automatic rollback on failure** (production only)
-- RDS snapshot before production deployment
+- Database snapshot (RDS or Aurora) before production deployment
 - Blue/Green deployment with circuit breaker
 - Slack notifications (optional)
 - Sentry release tracking (optional)
@@ -494,7 +497,7 @@ The included workflow (`.github/workflows/deploy-ecs.yml`) provides:
 1. **Test** (PR only): Run pytest and linting
 2. **Build**: Build Docker image with caching
 3. **Push**: Tag and push to ECR (`:latest`, `:sha`, `:branch-name`)
-4. **Backup**: Create RDS snapshot (production only)
+4. **Backup**: Snapshot the RDS instance or Aurora cluster (production only)
 5. **Migrate**: Run the new image's migrations from the new task definition, with exit code validation
 6. **Deploy**: Update ECS service with new task definition{% if background_tasks in ['celery', 'both'] %}, then the Celery worker and beat services once the web service passes its checks{% endif %}
 7. **Wait**: Use proper AWS wait conditions (no hardcoded sleeps)

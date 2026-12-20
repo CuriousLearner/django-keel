@@ -44,7 +44,8 @@ resource "aws_security_group" "alb" {
 
 # Application Load Balancer
 resource "aws_lb" "main" {
-  name               = "${local.name_prefix}-alb"
+  # ALB names allow 32 characters: a long project name is cut, the environment never is
+  name               = "${substr(var.project_name, 0, 27 - length(var.environment))}-${var.environment}-alb"
   internal           = false
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]

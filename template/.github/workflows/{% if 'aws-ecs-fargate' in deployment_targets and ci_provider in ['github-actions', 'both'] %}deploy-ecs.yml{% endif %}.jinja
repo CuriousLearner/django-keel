@@ -232,7 +232,7 @@ jobs:
         run: |
           # Get ALB URL
           ALB_URL=$(aws elbv2 describe-load-balancers \
-            --names "$NAME_PREFIX-alb" \
+            --names "{{ project_slug_dns[:20] }}-staging-alb" \
             --query 'LoadBalancers[0].DNSName' \
             --output text)
           echo "url=http://$ALB_URL" >> "$GITHUB_OUTPUT"
@@ -293,10 +293,20 @@ jobs:
 
       - name: Create database backup
         run: |
-          # Create RDS snapshot before deployment
-          aws rds create-db-snapshot \
-            --db-instance-identifier "$NAME_PREFIX-postgres" \
-            --db-snapshot-identifier "$NAME_PREFIX-backup-{% raw %}${{ github.sha }}{% endraw %}"
+          # Terraform creates an Aurora cluster or an RDS instance (use_aurora_serverless)
+          AURORA=$(aws rds describe-db-clusters \
+            --filters "Name=db-cluster-id,Values=$NAME_PREFIX-aurora" \
+            --query 'DBClusters[].DBClusterIdentifier' \
+            --output text)
+          if [ -n "$AURORA" ]; then
+            aws rds create-db-cluster-snapshot \
+              --db-cluster-identifier "$NAME_PREFIX-aurora" \
+              --db-cluster-snapshot-identifier "$NAME_PREFIX-backup-{% raw %}${{ github.sha }}{% endraw %}"
+          else
+            aws rds create-db-snapshot \
+              --db-instance-identifier "$NAME_PREFIX-postgres" \
+              --db-snapshot-identifier "$NAME_PREFIX-backup-{% raw %}${{ github.sha }}{% endraw %}"
+          fi
 
       - name: Register task definitions with the new image
         id: task-def
@@ -389,7 +399,7 @@ jobs:
 
           # Get ALB URL
           ALB_URL=$(aws elbv2 describe-load-balancers \
-            --names "$NAME_PREFIX-alb" \
+            --names "{{ project_slug_dns[:17] }}-production-alb" \
             --query 'LoadBalancers[0].DNSName' \
             --output text)
           echo "url=http://$ALB_URL" >> "$GITHUB_OUTPUT"
@@ -532,5 +542,15 @@ jobs:
             # Only the backups the production job creates, never other manual snapshots
             if [[ "$snapshot" == "{{ project_slug_dns }}-production-backup-"* ]]; then
               aws rds delete-db-snapshot --db-snapshot-identifier "$snapshot"
+            fi
+          done
+
+          # Aurora backups are cluster snapshots
+          aws rds describe-db-cluster-snapshots \
+            --snapshot-type manual \
+            --query "DBClusterSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBClusterSnapshotIdentifier" \
+            --output json | jq -r '.[]' | while read -r snapshot; do
+            if [[ "$snapshot" == "{{ project_slug_dns }}-production-backup-"* ]]; then
+              aws rds delete-db-cluster-snapshot --db-cluster-snapshot-identifier "$snapshot"
             fi
           done

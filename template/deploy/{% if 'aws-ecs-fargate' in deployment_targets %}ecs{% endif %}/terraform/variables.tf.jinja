@@ -172,6 +172,15 @@ variable "stripe_publishable_key" {
   default     = ""
 }
 
+{% if stripe_mode == 'basic' -%}
+variable "stripe_webhook_secret" {
+  description = "Stripe webhook signing secret (sets STRIPE_WEBHOOK_SECRET)"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+{% endif -%}
 variable "stripe_live_mode" {
   description = "Whether the Stripe keys are live keys (sets STRIPE_LIVE_MODE)"
   type        = bool
