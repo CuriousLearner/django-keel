@@ -261,6 +261,8 @@ The ECS task definition includes:
 - **Health Check**: `/health/alive/` endpoint
 - **Logging**: CloudWatch Logs
 
+Every deploy registers a new task definition revision with the image it ships, so Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: the GitHub Actions workflow builds on the newest revision, and `deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages.
+
 ### Auto Scaling
 
 Comprehensive auto-scaling with multiple metrics:
@@ -294,7 +296,7 @@ terraform apply -var="use_aurora_serverless=true"
 Benefits of Aurora Serverless:
 - Automatically scales based on load
 - Pay per second
-- Pause when inactive (dev/staging)
+- Scales down to 0.5 ACU when idle (it does not pause)
 
 ## Static & Media Files
 
@@ -531,7 +533,7 @@ Tips for reducing costs:
 
 1. **Right-size tasks**: Start with smaller CPU/memory
 2. **Use Spot**: Consider Fargate Spot for non-critical workloads
-3. **Aurora Serverless**: Auto-pause in dev/staging
+3. **Aurora Serverless**: Scales down to 0.5 ACU when idle in dev/staging
 4. **CloudWatch retention**: Set log retention to 7-30 days
 5. **S3 lifecycle**: Move old media to Glacier
 6. **Reserved capacity**: For predictable workloads
@@ -556,7 +558,7 @@ Check:
 ### High Costs
 
 - Review CloudWatch metrics for over-provisioning
-- Consider Aurora Serverless pause
+- Consider Aurora Serverless, which scales down to 0.5 ACU when idle
 - Enable S3 lifecycle policies
 - Use Fargate Spot for dev/staging
 

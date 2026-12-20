@@ -626,8 +626,11 @@ def test_ecs_deploys_roll_celery_onto_the_new_image(generate, background_tasks):
                 assert f'--service "$NAME_PREFIX-{service}"' in deploy
                 assert "${{ steps.task-def.outputs." + service + " }}" in deploy
             assert '--services "$NAME_PREFIX-celery-worker" "$NAME_PREFIX-celery-beat"' in deploy
-    assert ("-celery-worker" in update_services) == celery
-    assert ("-celery-beat" in update_services) == celery
+    # deploy.sh rolls the services Terraform lists in its ecs_task_definitions output
+    outputs = (project / "deploy/ecs/terraform/outputs.tf").read_text()
+    assert "terraform output -json ecs_task_definitions" in update_services
+    assert ("aws_ecs_task_definition.celery_worker," in outputs) == celery
+    assert ("aws_ecs_task_definition.celery_beat," in outputs) == celery
     assert '--services "${services[@]}"' in update_services
 
     if celery:
