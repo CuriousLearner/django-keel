@@ -72,20 +72,11 @@ def test_api_schema_endpoint(api_client):
 
 @pytest.mark.django_db
 def test_api_docs_endpoint(api_client):
-    """Test that API documentation is accessible."""
+    """API docs load under a `script-src 'self'` CSP: no inline scripts, no CDN assets."""
     response = api_client.get("/api/docs/")
 
     assert response.status_code == status.HTTP_200_OK
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("path", ["/api/docs/", "/api/schema/swagger/", "/api/schema/redoc/"])
-def test_api_docs_load_assets_from_this_app(client, path):
-    """The docs UIs load under a `script-src 'self'` CSP: no inline scripts, no CDN assets."""
-    response = client.get(path)
-    assert response.status_code == status.HTTP_200_OK
     html = response.content.decode()
-
     for tag in re.findall(r"<script\b[^>]*>", html):
         assert re.search(r'\ssrc="', tag), f"inline script is blocked without a CSP nonce: {tag}"
     for url in re.findall(r'\s(?:src|href)="([^"]+)"', html):

@@ -87,7 +87,7 @@ uv run python manage.py runserver
 Visit:
 - http://localhost:8000 - Application
 - http://localhost:8000/admin/ - Admin (login: admin@example.com / admin123)
-- http://localhost:8000/api/schema/swagger/ - API Docs
+- http://localhost:8000/api/docs/ - API Docs
 - http://localhost:8025 - Mailpit (email testing)
 
 ### 3. Test with Justfile

@@ -562,7 +562,7 @@ Visit:
 
 - Application: http://localhost:8000
 - Admin: http://localhost:8000/admin/
-- API Docs: http://localhost:8000/api/schema/swagger/ _(only when `api_style` is `drf` or `both`)_
+- API Docs: http://localhost:8000/api/docs/ _(only when `api_style` is `drf` or `both`)_
 - Mailpit: http://localhost:8025 (email testing)
 
 ## 🧪 Testing
