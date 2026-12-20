@@ -42,6 +42,32 @@ def test_celery_files_generated_when_enabled(generate):
     assert "celery-worker" in (project / "Justfile").read_text()
 
 
+@pytest.mark.parametrize(
+    ("exported", "expected"),
+    [({}, "config.settings.dev"), ({"DJANGO_SETTINGS_MODULE": "custom"}, "custom")],
+)
+def test_justfile_celery_recipes_default_to_dev_settings(generate, tmp_path, exported, expected):
+    """config/celery.py defaults to production settings, so the local recipes pass the
+    development settings unless DJANGO_SETTINGS_MODULE is set. just runs lines with `sh -cu`."""
+    project = generate(background_tasks="celery")
+    justfile = (project / "Justfile").read_text()
+    commands = [line.strip() for line in justfile.splitlines() if "celery -A config" in line]
+    uv = tmp_path / "uv"  # stands in for `uv run`, printing the settings module it would get
+    uv.write_text('#!/bin/sh\necho "$DJANGO_SETTINGS_MODULE"\n')
+    uv.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", **exported}
+
+    settings_modules = {
+        subprocess.run(
+            ["sh", "-cu", command], env=env, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        for command in commands
+    }
+
+    assert len(commands) == 3
+    assert settings_modules == {expected}
+
+
 def test_celery_not_generated_when_disabled(generate):
     """Test that Celery is excluded when disabled."""
     project = generate(background_tasks="none")

@@ -49,7 +49,7 @@ When you select `both` during template generation, django-keel sets up both syst
 When you select Celery, the template generates the Celery app config, example tasks in `apps/core/tasks.py`, and:
 
 - **Docker Compose**: Redis plus Celery worker and beat services
-- **Justfile recipes**: `just celery-worker`, `just celery-beat`, `just celery-flower`
+- **Justfile recipes**: `just celery-worker`, `just celery-beat`, `just celery-flower`, which use the development settings unless `DJANGO_SETTINGS_MODULE` is set (`config/celery.py` defaults to production settings for containers)
 - **Worker**: `celery -A config worker -l info`
 - **Beat**: `celery -A config beat -l info`
 - **Flower**: runs as a process alongside the app (docker compose / Procfile), available at `http://localhost:5555`
