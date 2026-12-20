@@ -20,8 +20,14 @@ spec:
       containers:
         - name: celery-worker
           image: {{ project_slug | replace("_", "-") }}:latest
-          imagePullPolicy: Never
+          imagePullPolicy: IfNotPresent
           command: ["celery", "-A", "config", "worker", "-l", "info"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ project_slug | replace("_", "-") }}-pg-app
+                  key: uri
           envFrom:
             - configMapRef:
                 name: {{ project_slug | replace("_", "-") }}-config
@@ -57,8 +63,14 @@ spec:
       containers:
         - name: celery-beat
           image: {{ project_slug | replace("_", "-") }}:latest
-          imagePullPolicy: Never
+          imagePullPolicy: IfNotPresent
           command: ["celery", "-A", "config", "beat", "-l", "info", "--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ project_slug | replace("_", "-") }}-pg-app
+                  key: uri
           envFrom:
             - configMapRef:
                 name: {{ project_slug | replace("_", "-") }}-config

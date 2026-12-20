@@ -33,7 +33,18 @@ kubectl wait --for=condition=ready --timeout=90s pod -l app.kubernetes.io/name=c
 If the operator pod fails to start (especially on some local Kubernetes setups), you can:
 1. Check the operator logs: `kubectl logs -n cnpg-system deployment/cnpg-controller-manager`
 2. Try restarting: `kubectl delete pod -n cnpg-system --all`
-3. As a workaround for local development, you can temporarily modify the configmap to use SQLite or connect to an external PostgreSQL instance
+3. As a workaround for local development, you can create the `{{ project_slug | replace("_", "-") }}-pg-app` Secret yourself, with a `uri` key pointing at an external PostgreSQL instance
+
+### Create the App Secret
+
+The manifests read `DJANGO_SECRET_KEY` from a `{{ project_slug | replace("_", "-") }}-secrets` Secret that they don't create, so `kubectl apply -k` never overwrites it. Create it once per namespace:
+
+```bash
+kubectl create secret generic {{ project_slug | replace("_", "-") }}-secrets \
+  --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+```
+
+Add any other secret your settings read, such as `EMAIL_HOST_PASSWORD`, with more `--from-literal` flags. The Kustomize manifests read `DATABASE_URL` from the `{{ project_slug | replace("_", "-") }}-pg-app` Secret that CloudNativePG generates; for the Helm chart, add `DATABASE_URL` to this Secret too.
 
 ## Quick Deploy
 
@@ -97,9 +108,9 @@ eval $(minikube docker-env)
 docker build -t {{ project_slug }}:latest .
 ```
 
-3. Install CloudNativePG operator (see Prerequisites above)
+3. Install the CloudNativePG operator and create the app Secret (see Prerequisites above)
 
-4. Deploy:
+4. Deploy. Port-forwarding serves plain HTTP on localhost, so first set `SECURE_SSL_REDIRECT: "False"` and `DJANGO_ALLOWED_HOSTS: "localhost"` in `kustomize/base/configmap.yaml`:
 ```bash
 kubectl apply -k kustomize/overlays/dev
 ```
@@ -119,10 +130,7 @@ Edit `kustomize/base/configmap.yaml` to modify environment variables.
 
 ### Secrets
 
-Edit `kustomize/base/secret.yaml` to update secret values. Make sure to base64 encode values:
-```bash
-echo -n "your-secret-value" | base64
-```
+Secrets are not part of the manifests: see [Create the App Secret](#create-the-app-secret).
 
 ### Replicas
 
@@ -143,8 +151,8 @@ kubectl describe pod <pod-name>
 Check logs:
 ```bash
 kubectl logs <pod-name>
-# For init containers
-kubectl logs <pod-name> -c migrate
+# Migrations
+kubectl logs job/{{ project_slug | replace("_", "-") }}-migrate
 ```
 
 ### Database Connection Issues

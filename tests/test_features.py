@@ -428,6 +428,59 @@ def test_kustomize_excludes_celery_when_disabled(generate):
     assert not (base / "celery-worker.yaml").exists()
 
 
+def _kustomize_base_resources(project):
+    """Load every resource the kustomize base lists."""
+    base = project / "deploy/k8s/kustomize/base"
+    kustomization = yaml.safe_load((base / "kustomization.yaml").read_text())
+    return [
+        doc
+        for name in kustomization["resources"]
+        for doc in yaml.safe_load_all((base / name).read_text())
+    ]
+
+
+def test_kustomize_base_ships_no_placeholder_secrets(generate):
+    """Secrets come from Secrets created outside the manifests, never from placeholders."""
+    project = generate(deployment_targets=["kubernetes"])
+    resources = _kustomize_base_resources(project)
+
+    assert [r for r in resources if r["kind"] == "Secret"] == []
+    assert "changeme" not in yaml.safe_dump(resources)
+    config = next(r for r in resources if r["kind"] == "ConfigMap")
+    assert "*" not in config["data"]["DJANGO_ALLOWED_HOSTS"].split(",")
+    # CloudNativePG only generates the app Secret when initdb names none.
+    operators = yaml.safe_load(
+        (project / "deploy/k8s/operators/postgresql-cluster.yaml").read_text()
+    )
+    for cluster in [next(r for r in resources if r["kind"] == "Cluster"), operators]:
+        assert cluster["metadata"]["name"] == "test-project-pg"
+        assert "secret" not in cluster["spec"]["bootstrap"]["initdb"]
+
+
+def test_kustomize_workloads_use_generated_database_url_and_migrate_once(generate):
+    """App containers read DATABASE_URL from the CloudNativePG app Secret; one Job migrates."""
+    project = generate(background_tasks="celery", deployment_targets=["kubernetes"])
+    workloads = [
+        r for r in _kustomize_base_resources(project) if r["kind"] in ("Deployment", "Job")
+    ]
+    pods = [w["spec"]["template"]["spec"] for w in workloads]
+    containers = [
+        c for pod in pods for c in pod["containers"] if c["image"] == "test-project:latest"
+    ]
+
+    assert [c["name"] for c in containers] == ["web", "migrate", "celery-worker", "celery-beat"]
+    assert not any("initContainers" in pod for pod in pods)
+    database_url = {
+        "name": "DATABASE_URL",
+        "valueFrom": {"secretKeyRef": {"name": "test-project-pg-app", "key": "uri"}},
+    }
+    for container in containers:
+        assert container["imagePullPolicy"] == "IfNotPresent"
+        assert database_url in container["env"]
+    [job] = [w["spec"]["template"]["spec"] for w in workloads if w["kind"] == "Job"]
+    assert job["containers"][0]["command"][2:] == ["migrate", "--noinput"]
+
+
 def test_helm_chart_structure(generate):
     """Test that a real Helm chart directory is generated."""
     project = generate(deployment_targets=["kubernetes"])

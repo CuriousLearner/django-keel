@@ -42,16 +42,27 @@ helm upgrade your-project deploy/k8s/helm/your_project -f values-prod.yaml
 
 ## Kustomize Deployment
 
-Kustomize manifests live in `deploy/k8s/kustomize/` with a `base/` and two overlays: `overlays/dev` and `overlays/prod`.
+Kustomize manifests live in `deploy/k8s/kustomize/` with a `base/` and two overlays: `overlays/dev` and `overlays/prod`. Migrations run in a `your-project-migrate` Job on each `kubectl apply -k`.
 
-### 1. Configure Overlays
+### 1. Create the App Secret
+
+The manifests ship no Secrets. Create the one holding `DJANGO_SECRET_KEY` (plus any other secret your settings read) before the first deploy:
+
+```bash
+kubectl create secret generic your-project-secrets \
+  --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+```
+
+`DATABASE_URL` comes from the `your-project-pg-app` Secret that CloudNativePG generates for the database cluster.
+
+### 2. Configure Overlays
 
 ```bash
 cd deploy/k8s/kustomize/overlays/prod
 # Edit kustomization.yaml and patches
 ```
 
-### 2. Deploy
+### 3. Deploy
 
 ```bash
 # Development
