@@ -435,6 +435,8 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+# Celery's default setup strips the celery logger's LOGGING handler, silencing its lines
+CELERY_WORKER_HIJACK_ROOT_LOGGER = False
 {% endif %}
 
 {% if background_tasks in ['temporal', 'both'] -%}

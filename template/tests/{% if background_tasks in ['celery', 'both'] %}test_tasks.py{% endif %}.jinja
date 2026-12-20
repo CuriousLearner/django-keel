@@ -1,4 +1,8 @@
 """Tests for Celery task queue functionality."""
+import os
+import subprocess
+import sys
+
 import pytest
 from unittest.mock import patch, MagicMock
 
@@ -124,6 +128,27 @@ def test_worker_concurrency_configured():
 
     # Worker settings should be accessible
     assert app.conf is not None
+
+
+def test_worker_logs_task_activity_on_production_settings(settings):
+    """A worker keeps the handler LOGGING gives the celery logger, so its ready, received
+    and succeeded lines reach the production log."""
+    # A subprocess keeps production's logging, Sentry and tracing setup out of this test run
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django, environ, logging; environ.Env.read_env('.env.example'); django.setup();"
+            " from config.celery import app; app.log.setup(loglevel='INFO');"
+            " logging.getLogger('celery.app.trace').info('Task probe succeeded')",
+        ],
+        cwd=settings.BASE_DIR,
+        env={"PATH": os.environ["PATH"], "DJANGO_SETTINGS_MODULE": "config.settings.prod"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert "Task probe succeeded" in result.stderr, result.stderr
 
 
 def test_celery_timezone_configured():
