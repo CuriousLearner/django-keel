@@ -74,8 +74,23 @@ def test_ecs_production_backup_can_be_taken_again_for_the_same_commit(generate):
     project = generate(**ECS)
     backup = _step(_workflow(project)["jobs"]["deploy-production"], "Create database backup")["run"]
 
-    names = re.findall(r'snapshot-identifier "(.+)"', backup)
-    assert names == ["$NAME_PREFIX-backup-${{ github.run_id }}-${{ github.run_attempt }}"] * 2
+    assert 'SNAPSHOT="$NAME_PREFIX-backup-${{ github.run_id }}-${{ github.run_attempt }}"' in backup
+    assert re.findall(r'snapshot-identifier "(.+)"', backup) == ["$SNAPSHOT"] * 4
+
+
+def test_ecs_production_backup_completes_before_migrations(generate):
+    """Creating a snapshot returns while it is still being taken."""
+    project = generate(**ECS)
+    steps = _workflow(project)["jobs"]["deploy-production"]["steps"]
+    names = [step.get("name") for step in steps]
+    backup = _step({"steps": steps}, "Create database backup")["run"]
+
+    assert names.index("Create database backup") < names.index("Run database migrations")
+    aurora, rds = backup.split("else\n")
+    assert aurora.index("create-db-cluster-snapshot") < aurora.index(
+        "aws rds wait db-cluster-snapshot-available"
+    )
+    assert rds.index("create-db-snapshot") < rds.index("aws rds wait db-snapshot-available")
 
 
 def test_ecs_deploys_to_one_environment_do_not_overlap(generate):

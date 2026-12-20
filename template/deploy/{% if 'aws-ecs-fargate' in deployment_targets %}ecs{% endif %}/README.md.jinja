@@ -497,7 +497,7 @@ The included workflow (`.github/workflows/deploy-ecs.yml`) provides:
 1. **Test** (PR only): Run pytest and linting
 2. **Build**: Build Docker image with caching
 3. **Push**: Tag and push to ECR (`:latest`, `:sha`, `:branch-name`)
-4. **Backup**: Snapshot the RDS instance or Aurora cluster (production only)
+4. **Backup**: Snapshot the RDS instance or Aurora cluster and wait until it is available (production only)
 5. **Migrate**: Run the new image's migrations from the new task definition, with exit code validation
 6. **Deploy**: Update ECS service with new task definition{% if background_tasks in ['celery', 'both'] %}, then the Celery worker and beat services once the web service passes its checks{% endif %}
 7. **Wait**: Use proper AWS wait conditions (no hardcoded sleeps)

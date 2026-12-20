@@ -302,18 +302,24 @@ jobs:
           # The snapshot is named after the run attempt, so a re-run of the same commit takes
           # a new one. A commit SHA would use up most of the 63 characters a cluster snapshot
           # identifier allows.
+          SNAPSHOT="$NAME_PREFIX-backup-{% raw %}${{ github.run_id }}-${{ github.run_attempt }}{% endraw %}"
           AURORA=$(aws rds describe-db-clusters \
             --filters "Name=db-cluster-id,Values=$NAME_PREFIX-aurora" \
             --query 'DBClusters[].DBClusterIdentifier' \
             --output text)
+          # The migrations that follow must not start before the backup is complete
           if [ -n "$AURORA" ]; then
             aws rds create-db-cluster-snapshot \
               --db-cluster-identifier "$NAME_PREFIX-aurora" \
-              --db-cluster-snapshot-identifier "$NAME_PREFIX-backup-{% raw %}${{ github.run_id }}-${{ github.run_attempt }}{% endraw %}"
+              --db-cluster-snapshot-identifier "$SNAPSHOT"
+            aws rds wait db-cluster-snapshot-available \
+              --db-cluster-snapshot-identifier "$SNAPSHOT"
           else
             aws rds create-db-snapshot \
               --db-instance-identifier "$NAME_PREFIX-postgres" \
-              --db-snapshot-identifier "$NAME_PREFIX-backup-{% raw %}${{ github.run_id }}-${{ github.run_attempt }}{% endraw %}"
+              --db-snapshot-identifier "$SNAPSHOT"
+            aws rds wait db-snapshot-available \
+              --db-snapshot-identifier "$SNAPSHOT"
           fi
 
       - name: Register task definitions with the new image
