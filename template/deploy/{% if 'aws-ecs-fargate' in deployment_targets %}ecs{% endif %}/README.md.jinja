@@ -504,7 +504,7 @@ The included workflow (`.github/workflows/deploy-ecs.yml`) provides:
 
 **Configuration:**
 
-Add these secrets to your GitHub repository:
+The workflow signs in to AWS with an IAM user's access keys, stored as repository secrets. Add these secrets to your GitHub repository:
 ```
 AWS_ACCESS_KEY_ID
 AWS_SECRET_ACCESS_KEY
@@ -514,6 +514,7 @@ PRODUCTION_SUBNET_IDS
 PRODUCTION_SECURITY_GROUP_ID
 SLACK_WEBHOOK            # Optional
 SENTRY_AUTH_TOKEN        # Optional
+SENTRY_ORG               # Optional
 ```
 
 **Trigger:**

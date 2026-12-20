@@ -386,7 +386,7 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
   - Application Load Balancer with auto-scaling
   - Multi-AZ high availability
   - Terraform infrastructure-as-code
-  - `deploy.sh` helper script and a GitHub Actions deploy workflow (`deploy-ecs.yml`) using OIDC — no long-lived AWS keys
+  - `deploy.sh` helper script and a GitHub Actions deploy workflow (`deploy-ecs.yml`) that signs in to AWS with access keys stored as repository secrets
 
 - **Fly.io** (Global edge):
 

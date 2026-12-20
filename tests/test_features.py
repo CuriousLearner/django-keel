@@ -1075,3 +1075,24 @@ def test_ci_image_scan_reads_a_loaded_image(generate):
 
     assert step["with"]["load"] is True
     assert build["permissions"]["security-events"] == "write"
+
+
+def test_ecs_deploy_workflow_docs_match_its_aws_credentials(generate, template_dir):
+    """The workflow signs in with stored access keys, so it needs no OIDC token and the docs
+    must not promise keyless sign-in."""
+    project = generate(deployment_targets=["aws-ecs-fargate"])
+    workflow = yaml.safe_load((project / ".github/workflows/deploy-ecs.yml").read_text())
+    sign_ins = [
+        step["with"]
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if step.get("uses", "").startswith("aws-actions/configure-aws-credentials@")
+    ]
+
+    assert sign_ins
+    assert all(
+        "aws-access-key-id" in sign_in and "role-to-assume" not in sign_in for sign_in in sign_ins
+    )
+    assert "id-token" not in workflow["permissions"]
+    for doc in ("README.md", "USAGE.md"):
+        assert "OIDC" not in (template_dir / doc).read_text(), doc
