@@ -42,17 +42,15 @@ services:
     branch: main
     buildCommand: "./deploy/render/build.sh"
     preDeployCommand: "./release.sh"
-    startCommand: "gunicorn config.wsgi:application"
+    startCommand: "gunicorn config.wsgi:application"  # daphne with Channels
     healthCheckPath: /health/alive/
     envVars:
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.prod
-      - key: PYTHON_VERSION
-        value: "3.14"
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DEBUG
-        value: False
+        value: "False"
       - key: DATABASE_URL
         fromDatabase:
           name: your_project-db
@@ -67,6 +65,7 @@ services:
     name: your_project-redis
     plan: free
     maxmemoryPolicy: noeviction
+    ipAllowList: []  # Only allow internal connections
 
   # Included automatically when Celery is enabled
   - type: worker
@@ -75,6 +74,12 @@ services:
     plan: starter
     buildCommand: "./deploy/render/build.sh"
     startCommand: "celery -A config worker -l info"
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        fromService:  # Same secret key as the web service
+          name: your_project
+          type: web
+          envVarKey: DJANGO_SECRET_KEY
 
 databases:
   - name: your_project-db
@@ -84,21 +89,19 @@ databases:
 
 ### 3. Add Environment Variables
 
-In Render Dashboard → Environment:
+Render generates `DJANGO_SECRET_KEY` and prompts for the secrets the Blueprint marks `sync: false` when you create it. The Celery worker reads the same settings as the web service, so it asks for its own copy of each prompted secret.
 
 ```bash
 # Required
-DJANGO_SECRET_KEY=your-secret-key-here
 DJANGO_ALLOWED_HOSTS=your-app.onrender.com
 
 # Optional (if using these features)
 AWS_ACCESS_KEY_ID=your-aws-key
 AWS_SECRET_ACCESS_KEY=your-aws-secret
-AWS_STORAGE_BUCKET_NAME=your-bucket
 
 SENTRY_DSN=your-sentry-dsn
-STRIPE_TEST_PUBLIC_KEY=pk_test_...
-STRIPE_TEST_SECRET_KEY=sk_test_...
+STRIPE_LIVE_PUBLIC_KEY=pk_live_...
+STRIPE_LIVE_SECRET_KEY=sk_live_...
 ```
 
 ### 4. Deploy
@@ -107,10 +110,9 @@ Click "Apply" - Render will:
 
 1. Provision PostgreSQL database
 2. Provision Redis instance
-3. Build your application
-4. Run migrations
-5. Collect static files
-6. Deploy your application
+3. Build your application (dependencies, the Vite bundle if enabled, `collectstatic`)
+4. Run migrations in the pre-deploy command (`./release.sh`)
+5. Deploy your application
 
 Your app will be live at `https://your-project.onrender.com`
 
@@ -129,7 +131,7 @@ your-project/
 
 ## Build Process
 
-The `deploy/render/build.sh` script handles (uv projects):
+The `deploy/render/build.sh` script handles (uv projects with the Vite frontend):
 
 ```bash
 #!/usr/bin/env bash
@@ -139,14 +141,15 @@ set -o errexit
 pip install uv
 uv sync --frozen
 
+# Build the Vite bundle into static/dist, which is gitignored
+npm ci --prefix frontend
+npm run build --prefix frontend
+
 # Collect static files
 python manage.py collectstatic --noinput
-
-# Run migrations
-python manage.py migrate --noinput
 ```
 
-The blueprint also runs `./release.sh` as `preDeployCommand` before each deploy goes live.
+The blueprint runs `./release.sh` as `preDeployCommand` before each deploy goes live; it applies migrations once per deploy. Render reads the Python version from `.python-version`, since its `PYTHON_VERSION` variable needs a full `x.y.z` version.
 
 ## Background Workers
 

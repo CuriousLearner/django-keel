@@ -1,0 +1,86 @@
+"""Render deploys the repository as committed: checks for render.yaml and the scripts it runs."""
+import os
+import re
+
+import yaml
+from django.conf import settings
+
+BASE_DIR = settings.BASE_DIR
+BLUEPRINT = yaml.safe_load((BASE_DIR / "render.yaml").read_text())
+SERVICES = {service["type"]: service for service in BLUEPRINT["services"]}
+BUILD_SCRIPT = (BASE_DIR / "deploy/render/build.sh").read_text()
+
+
+def env_vars(service):
+    return {var["key"]: var for var in service["envVars"]}
+
+
+def test_scripts_are_executable():
+    """Render runs the build and pre-deploy commands as ./script, which needs the executable bit."""
+    for script in ("deploy/render/build.sh", "release.sh"):
+        assert os.access(BASE_DIR / script, os.X_OK), script
+
+
+def test_env_values_are_valid():
+    """Render rejects YAML booleans as values, and PYTHON_VERSION without a patch version."""
+    for service in BLUEPRINT["services"]:
+        for var in service.get("envVars", []):
+            assert not isinstance(var.get("value"), bool), var["key"]
+            if var["key"] == "PYTHON_VERSION":
+                assert re.fullmatch(r"\d+\.\d+\.\d+", str(var["value"])), var
+
+
+def test_python_version_file_pins_the_project_python():
+    """Render reads .python-version, which accepts a minor version."""
+    assert (BASE_DIR / ".python-version").read_text().strip() == "{{ python_version }}"
+
+
+def test_key_value_services_set_ip_allow_list():
+    """Render requires ipAllowList on Key Value (Redis) instances."""
+    for service in BLUEPRINT["services"]:
+        if service["type"] in ("redis", "keyvalue"):
+            assert "ipAllowList" in service
+
+
+def test_build_installs_from_files_the_project_ships():
+    """The build installs from the lockfile, not a requirements.txt the project doesn't have."""
+    assert "requirements.txt" not in BUILD_SCRIPT or (BASE_DIR / "requirements.txt").exists()
+
+
+def test_migrations_run_once_per_deploy():
+    """Migrations run in the web service's pre-deploy command, not in every service's build."""
+    assert "migrate" not in BUILD_SCRIPT
+    assert SERVICES["web"]["preDeployCommand"] == "./release.sh"
+    assert "manage.py migrate" in (BASE_DIR / "release.sh").read_text()
+
+
+def test_web_serves_the_configured_application():
+    """Channels projects need an ASGI server; gunicorn would serve only the WSGI app."""
+    start = SERVICES["web"]["startCommand"]
+    if hasattr(settings, "ASGI_APPLICATION"):
+        assert start.startswith("daphne ") and "config.asgi:application" in start
+    else:
+        assert start.startswith("gunicorn config.wsgi:application")
+{%- if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}
+
+
+def test_build_bundles_vite_assets_before_collectstatic():
+    """static/dist is gitignored, so pages using vite_asset fail unless the build creates it."""
+    assert BUILD_SCRIPT.index("npm run build") < BUILD_SCRIPT.index("collectstatic")
+{%- endif %}
+{%- if background_tasks in ['celery', 'both'] %}
+
+
+def test_workers_share_web_configuration():
+    """Workers sign with the web's secret key and get every setting except web-only ones."""
+    web = env_vars(SERVICES["web"])
+    for service in BLUEPRINT["services"]:
+        if service["type"] == "worker":
+            worker = env_vars(service)
+            assert worker["DJANGO_SECRET_KEY"]["fromService"] == {
+                "name": SERVICES["web"]["name"],
+                "type": "web",
+                "envVarKey": "DJANGO_SECRET_KEY",
+            }
+            assert set(web) - {"DEBUG", "DJANGO_ALLOWED_HOSTS"} <= set(worker), service["name"]
+{%- endif %}
