@@ -35,7 +35,7 @@ Edit `terraform.tfvars`:
 
 ```hcl
 # Project Configuration
-project_name = "your-project"
+project_name = "your-project"  # lowercase letters, digits and hyphens: AWS names reject underscores
 environment  = "production"
 aws_region   = "us-east-1"
 
