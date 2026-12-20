@@ -26,6 +26,26 @@ tracking, which is enabled separately by the "Include Sentry error tracking?" pr
 With the Kubernetes deployment target, the Full level also generates a Prometheus
 `ServiceMonitor` and a Grafana dashboard under `deploy/k8s/monitoring/`.
 
+## Prometheus metrics
+
+`/metrics` answers only requests that send `Authorization: Bearer <METRICS_TOKEN>`.
+Everyone else gets a 403, and while `METRICS_TOKEN` is unset nobody can read it. Set
+the variable on the app and give Prometheus the same token:
+
+```yaml
+scrape_configs:
+  - job_name: my-project
+    authorization:
+      credentials: <METRICS_TOKEN>
+    static_configs:
+      - targets: ["my-project.example.com"]
+    scheme: https
+```
+
+The endpoint answers before the host check and the HTTPS redirect, so Prometheus can
+also scrape each container by IP over plain HTTP inside your network. The Kubernetes
+`ServiceMonitor` does that and reads the token from `METRICS_TOKEN` in the app Secret.
+
 ## Error tracking (Sentry)
 
 Sentry is controlled by its own prompt, not the observability level, so it works at

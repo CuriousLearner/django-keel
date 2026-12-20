@@ -1,14 +1,20 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ project_slug }}
+  name: {{ project_slug | replace("_", "-") }}
   labels:
-    app: {{ project_slug }}
+    app: {{ project_slug | replace("_", "-") }}
 spec:
+  # Matches the web Service of both the Kustomize manifests and the Helm chart
   selector:
     matchLabels:
-      app: {{ project_slug }}
+      app.kubernetes.io/name: {{ project_slug | replace("_", "-") }}
   endpoints:
-    - port: metrics
+    - port: http
       interval: 30s
       path: /metrics
+      # The app serves /metrics only to this bearer token
+      authorization:
+        credentials:
+          name: {{ project_slug | replace("_", "-") }}-secrets
+          key: METRICS_TOKEN

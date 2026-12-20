@@ -643,7 +643,7 @@ Before deploying to production:
 - [ ] Test disaster recovery procedures
 
 ### Observability
-- [ ] Set up Prometheus monitoring
+- [ ] Set up Prometheus monitoring{% if observability_level == 'full' %}: add `METRICS_TOKEN` to the `{{ project_slug | replace("_", "-") }}-secrets` Secret, then apply `monitoring/prometheus-servicemonitor.yaml`{% endif %}
 - [ ] Configure Grafana dashboards
 - [ ] Set up log aggregation (ELK/Loki)
 - [ ] Configure Sentry for error tracking

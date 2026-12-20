@@ -30,9 +30,6 @@ urlpatterns: list[URLPattern | URLResolver] = [
 {% if use_stripe -%}
     path("billing/", include("apps.billing.urls")),
 {% endif -%}
-{% if observability_level == 'full' -%}
-    path("", include("django_prometheus.urls")),
-{% endif -%}
 ]
 
 if settings.DEBUG:

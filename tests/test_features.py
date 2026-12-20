@@ -538,6 +538,25 @@ def test_render_yaml_is_valid_yaml_with_redis(generate):
     assert "databases" in blueprint
 
 
+def test_servicemonitor_scrapes_web_service_with_token(generate):
+    """The ServiceMonitor selects the web Service's labels and port and sends the token."""
+    project = generate(observability_level="full", deployment_targets=["kubernetes"])
+    k8s = project / "deploy/k8s"
+
+    monitor = yaml.safe_load((k8s / "monitoring/prometheus-servicemonitor.yaml").read_text())
+    service = yaml.safe_load((k8s / "kustomize/base/service.yaml").read_text())
+    assert monitor["metadata"]["name"] == "test-project"
+    assert (
+        monitor["spec"]["selector"]["matchLabels"].items() <= service["metadata"]["labels"].items()
+    )
+    [endpoint] = monitor["spec"]["endpoints"]
+    assert endpoint["port"] in [port["name"] for port in service["spec"]["ports"]]
+    assert endpoint["authorization"]["credentials"] == {
+        "name": "test-project-secrets",
+        "key": "METRICS_TOKEN",
+    }
+
+
 def test_render_root_files_generated(generate):
     """Test that Render creates render.yaml in project root."""
     project = generate(deployment_targets=["render"])
