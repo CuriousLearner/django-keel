@@ -121,9 +121,9 @@ variable "allowed_hosts" {
 }
 
 # Optional services
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 variable "enable_redis" {
-  description = "Enable Redis for caching"
+  description = "Enable ElastiCache Redis"
   type        = bool
   default     = true
 }
@@ -170,7 +170,12 @@ variable "stripe_publishable_key" {
   description = "Stripe publishable key"
   type        = string
   default     = ""
-  sensitive   = true
+}
+
+variable "stripe_live_mode" {
+  description = "Whether the Stripe keys are live keys (sets STRIPE_LIVE_MODE)"
+  type        = bool
+  default     = false
 }
 {% endif %}
 

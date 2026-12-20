@@ -219,26 +219,32 @@ S3 (Static/Media Files)
 
 ### Environment Variables
 
-Set these in AWS Secrets Manager or Systems Manager Parameter Store:
+Terraform sets every container's environment from `terraform.tfvars`; secrets are stored in Secrets Manager and injected when the task starts:
 
-```bash
-DJANGO_SECRET_KEY=<your-secret-key>
-DATABASE_URL=postgresql://...
-ALLOWED_HOSTS={{ project_slug }}.example.com
-DEBUG=False
-{% if cache == 'redis' -%}
-REDIS_URL=redis://...
-{% endif -%}
-{% if background_tasks in ['celery', 'both'] -%}
-CELERY_BROKER_URL=redis://...
-{% endif -%}
-{% if use_sentry -%}
-SENTRY_DSN=<your-sentry-dsn>
-{% endif -%}
-AWS_STORAGE_BUCKET_NAME={{ project_slug }}-media
-AWS_ACCESS_KEY_ID=<from-iam>
-AWS_SECRET_ACCESS_KEY=<from-iam>
-```
+| Variable | Set from |
+|----------|----------|
+| `DJANGO_SECRET_KEY` | `django_secret_key` (secret) |
+| `DATABASE_URL` | the RDS/Aurora endpoint (secret) |
+| `DJANGO_ALLOWED_HOSTS` | `allowed_hosts` |
+| `DEBUG` | `django_debug` |
+| `AWS_STORAGE_BUCKET_NAME` | the media bucket (`create_s3_buckets`) |
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+| `REDIS_URL` | the ElastiCache node (`enable_redis`) |
+{%- endif %}
+{%- if background_tasks in ['celery', 'both'] %}
+| `CELERY_BROKER_URL` | the ElastiCache node (`enable_redis`) |
+{%- endif %}
+{%- if use_sentry %}
+| `SENTRY_DSN` | `sentry_dsn` (secret, when set) |
+| `SENTRY_ENVIRONMENT` | `environment` |
+{%- endif %}
+{%- if use_stripe %}
+| `STRIPE_LIVE_MODE` | `stripe_live_mode` |
+| `STRIPE_TEST_SECRET_KEY`, or `STRIPE_LIVE_SECRET_KEY` in live mode | `stripe_secret_key` (secret, when set) |
+| `STRIPE_TEST_PUBLIC_KEY`, or `STRIPE_LIVE_PUBLIC_KEY` in live mode | `stripe_publishable_key` |
+{%- endif %}
+
+The tasks reach S3 through their IAM role, so no AWS access keys are needed.
 
 ### Task Definition
 
@@ -432,7 +438,7 @@ Comprehensive monitoring with automated alerting (enabled via `enable_monitoring
 - **Low Storage**: < 5GB free space
 - **High Connections**: > 80 concurrent connections
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 **Redis Alarms:**
 - **High CPU**: > 75% for 10 minutes
 - **High Memory**: > 80% for 10 minutes
