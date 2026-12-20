@@ -116,7 +116,7 @@ variable "django_debug" {
 }
 
 variable "allowed_hosts" {
-  description = "Django allowed hosts"
+  description = "Extra Django allowed hosts, comma-separated (the ALB's DNS name is always allowed)"
   type        = string
 }
 

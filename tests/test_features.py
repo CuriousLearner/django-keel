@@ -3,6 +3,7 @@
 import ast
 import json
 import re
+import subprocess
 from urllib.parse import urlsplit
 
 import pytest
@@ -379,6 +380,72 @@ def test_deploy_directory_not_created_when_target_not_selected(generate, target,
     # Use docker as a neutral target that doesn't create a deploy subdirectory
     project = generate(deployment_targets=["docker"])
     assert not (project / f"deploy/{deploy_dir}").exists()
+
+
+def test_ecs_deploy_workflow_ships_the_new_image(generate):
+    """The ECS workflow pushes to Terraform's per-environment ECR repository, then
+    registers, migrates and deploys one task definition revision with the new image."""
+    project = generate(project_slug="my_shop", deployment_targets=["aws-ecs-fargate"])
+    text = (project / ".github/workflows/deploy-ecs.yml").read_text()
+    workflow = yaml.safe_load(text)
+    new_revision = '"${{ steps.task-def.outputs.task-def }}"'
+
+    assert workflow["env"]["ECR_REPOSITORY"].startswith("my-shop-${{")
+    # The AWS CLI waiters accept neither flag, so the deploy step failed on them.
+    assert "--max-attempts" not in text
+    assert "--timeout" not in text
+    for job in ("deploy-staging", "deploy-production"):
+        steps = {step["name"]: step for step in workflow["jobs"][job]["steps"] if "name" in step}
+        register = steps["Register task definition with the new image"]["run"]
+        for read_only in ("taskDefinitionArn", "revision", "status", "requiresAttributes"):
+            assert f".{read_only}" in register  # register-task-definition rejects these
+        assert f"--task-definition {new_revision}" in steps["Run database migrations"]["run"]
+        deploy = next(step for name, step in steps.items() if name.startswith("Deploy to ECS"))
+        assert f"--task-definition {new_revision}" in deploy["run"]
+
+    production = workflow["jobs"]["deploy-production"]["steps"]
+    verify = next(step for step in production if step.get("id") == "verify")
+    assert "continue-on-error" not in verify
+    assert "services[0].taskDefinition" in verify["run"]
+    assert "https://$ALB_URL" not in verify["run"]
+    rollback = next(step for step in production if step.get("name") == "Rollback on failure")
+    assert "steps.task-def.outputs.prev-task-def" in rollback["run"]
+    # Snapshot cleanup deletes only the backups the workflow made.
+    assert '== "my-shop-production-backup-"*' in text
+    # Post-deploy checks hit the readiness URL over the ALB's HTTP listener.
+    curls = [line for line in text.splitlines() if "curl " in line]
+    assert curls
+    assert all('"http://$ALB_URL/health/health/"' in line for line in curls)
+
+
+def test_ecs_deploy_script_migrates_first_and_detects_the_s3_backend(generate):
+    """deploy.sh migrates before rolling the service, and only switches to the S3
+    backend once its block in main.tf is uncommented."""
+    project = generate(deployment_targets=["aws-ecs-fargate"])
+    script = (project / "deploy/ecs/deploy.sh").read_text()
+    terraform = project / "deploy/ecs/terraform"
+
+    full_deployment = script[script.index("full_deployment() {") :]
+    assert full_deployment.index("run_migrations") < full_deployment.index("update_ecs_service")
+
+    check = next(line for line in script.splitlines() if "grep" in line and "backend" in line)
+    condition = check.strip().removeprefix("if ").removesuffix("; then")
+    assert subprocess.run(["bash", "-c", condition], cwd=terraform).returncode == 1
+    main_tf = terraform / "main.tf"
+    main_tf.write_text(main_tf.read_text().replace('# backend "s3"', 'backend "s3"'))
+    assert subprocess.run(["bash", "-c", condition], cwd=terraform).returncode == 0
+
+
+def test_ecs_serves_the_alb_host_without_a_domain(generate):
+    """Django accepts the ALB's DNS name and redirects to HTTPS only when a custom
+    domain gives the ALB an HTTPS listener."""
+    project = generate(deployment_targets=["aws-ecs-fargate"])
+    ecs_tf = (project / "deploy/ecs/terraform/ecs.tf").read_text()
+
+    assert "compact([var.allowed_hosts, aws_lb.main.dns_name])" in ecs_tf
+    assert '"SECURE_SSL_REDIRECT"' in ecs_tf
+    assert 'tostring(var.domain_name != "")' in ecs_tf
+    assert "elb.amazonaws.com" not in (project / "deploy/ecs/deploy.sh").read_text()
 
 
 def test_docker_deployment_generated(generate):

@@ -1,8 +1,8 @@
 # Terraform Outputs
 
 output "alb_url" {
-  description = "URL of the Application Load Balancer"
-  value       = "https://${aws_lb.main.dns_name}"
+  description = "URL the application is served on (HTTPS needs a custom domain)"
+  value       = var.domain_name != "" ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"
 }
 
 output "alb_dns_name" {
@@ -93,7 +93,7 @@ output "deployment_instructions" {
        aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${aws_ecs_service.app.name} --force-new-deployment
 
     3. Access the application:
-       ${var.domain_name != "" ? "https://${var.domain_name}" : "https://${aws_lb.main.dns_name}"}
+       ${var.domain_name != "" ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"}
 
     4. View logs:
        aws logs tail /ecs/${local.name_prefix} --follow

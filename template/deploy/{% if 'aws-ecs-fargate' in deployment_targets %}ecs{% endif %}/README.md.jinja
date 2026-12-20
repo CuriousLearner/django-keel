@@ -58,6 +58,8 @@ ecs/
    - Set `domain_name = ""` in terraform.tfvars
    - Access via ALB DNS name (e.g., `http://myapp-alb-123456.us-east-1.elb.amazonaws.com`)
    - No SSL/TLS certificate required
+   - Terraform adds the ALB's DNS name to `DJANGO_ALLOWED_HOSTS` and turns off Django's HTTPS redirect
+   - Session and CSRF cookies stay HTTPS-only, so sign-in needs the custom domain
 
 2. **HTTPS with Custom Domain (Production)**
    - Set `domain_name = "example.com"` and `create_dns_zone = true` in terraform.tfvars
@@ -504,10 +506,10 @@ The included workflow (`.github/workflows/deploy-ecs.yml`) provides:
 2. **Build**: Build Docker image with caching
 3. **Push**: Tag and push to ECR (`:latest`, `:sha`, `:branch-name`)
 4. **Backup**: Create RDS snapshot (production only)
-5. **Migrate**: Run database migrations with exit code validation
+5. **Migrate**: Run the new image's migrations from the new task definition, with exit code validation
 6. **Deploy**: Update ECS service with new task definition
 7. **Wait**: Use proper AWS wait conditions (no hardcoded sleeps)
-8. **Verify**: Health checks with retry logic
+8. **Verify**: Fail if the deployment circuit breaker rolled the service back, then health checks with retry logic
 9. **Rollback**: Automatic rollback on failure (production only)
 10. **Notify**: Send notifications (Slack, Sentry)
 
