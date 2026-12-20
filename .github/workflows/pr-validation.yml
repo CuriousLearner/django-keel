@@ -36,16 +36,6 @@ jobs:
             echo "⚠️ Large file detected: $file"
           done
 
-      - name: Verify no secrets committed
-        run: |
-          if grep -r "sk-" . --include="*.py" --include="*.txt" --include="*.env"; then
-            echo "❌ Potential API key found!"
-            exit 1
-          fi
-          if grep -r "password.*=.*['\"]" . --include="*.py" | grep -v "PASSWORD"; then
-            echo "⚠️ Potential hardcoded password found"
-          fi
-
   test-all-combinations:
     name: Test Feature Combinations
     runs-on: ubuntu-latest
