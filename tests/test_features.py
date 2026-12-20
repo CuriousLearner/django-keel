@@ -406,13 +406,32 @@ def test_docker_deployment_generated(generate):
     assert (project / "docker-compose.yml").exists()
 
 
-def test_dockerignore_keeps_secrets_out_of_images(generate):
-    """`COPY . .` bakes the build context into the image, so env files, database
-    dumps and deploy/ (Terraform state and tfvars) must stay out of it."""
-    project = generate()
+def _dockerignored(path, patterns):
+    """Docker's .dockerignore matching: a pattern excludes a path when it matches the path
+    or one of its parent directories; `*` stays inside one directory and a leading `**/`
+    spans any number of them, including none."""
+    # shortcut: skips "!" re-include patterns; add them if the template ever uses one
+    escaped = (re.escape(p.rstrip("/")) for p in patterns if p and not p.startswith("#"))
+    regexes = [re.compile(e.replace(r"\*\*/", "(.*/)?").replace(r"\*", "[^/]*")) for e in escaped]
+    parts = path.split("/")
+    return any(r.fullmatch("/".join(parts[: i + 1])) for r in regexes for i in range(len(parts)))
 
-    patterns = set((project / ".dockerignore").read_text().splitlines())
-    assert {"**/.env*", "backups/", "deploy/"} <= patterns
+
+def test_dockerignore_keeps_secrets_out_of_images(generate):
+    """`COPY . .` bakes the build context into the image, so env files, database dumps,
+    deploy/ (Terraform state and tfvars) and bytecode caches must stay out at any depth."""
+    project = generate()
+    patterns = (project / ".dockerignore").read_text().splitlines()
+    excluded = [
+        ".env.fly",
+        "frontend/.env.local",
+        "backups/app_data_20260101_000000.json",
+        "deploy/ecs/terraform/terraform.tfstate",
+        "apps/users/__pycache__/models.cpython-314.pyc",
+    ]
+    kept = ["manage.py", "apps/users/models.py", "frontend/.npmrc"]
+
+    assert [p for p in excluded + kept if _dockerignored(p, patterns)] == excluded
 
 
 def test_gitignore_keeps_secrets_out_of_git(generate):
