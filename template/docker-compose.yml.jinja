@@ -5,8 +5,9 @@ services:
     command: {% if dependency_manager == 'uv' %}uv run {% endif %}{% if use_channels %}daphne -b 0.0.0.0 -p 8000 config.asgi:application{% else %}gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --reload{% endif %}
     volumes:
       - .:/app
+    # Every service publishes on localhost only; Docker-published ports bypass host firewalls
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -43,7 +44,6 @@ services:
       POSTGRES_PASSWORD: {{ project_slug }}_password
     volumes:
       - postgres_data:/var/lib/postgresql
-    # Backing services publish on localhost only; Docker-published ports bypass host firewalls
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
@@ -143,7 +143,7 @@ services:
       - ./static:/app/static
       - ./templates:/app/templates
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     command: sh -c "npm ci && npm run dev"
 {% endif %}
 {% if frontend == 'nextjs' %}
@@ -154,7 +154,7 @@ services:
     volumes:
       - ./frontend:/app/frontend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000/api
     command: sh -c "npm install && npm run dev -- -H 0.0.0.0"
