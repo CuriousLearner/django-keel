@@ -82,6 +82,14 @@ def test_render_migrations_run_once_per_deploy(generate):
     assert "manage.py migrate" in (project / "release.sh").read_text()
 
 
+def test_render_collects_static_files_only_in_the_build(generate):
+    """Render discards the pre-deploy command's file changes, so the build's collectstatic output
+    is what the service serves and a second run there only adds time."""
+    project = generate(**RENDER)
+    assert "collectstatic" in (project / "deploy/render/build.sh").read_text()
+    assert "collectstatic" not in (project / "release.sh").read_text()
+
+
 @pytest.mark.parametrize("use_channels", [True, False])
 def test_render_web_serves_the_configured_application(generate, use_channels):
     """Channels projects need an ASGI server; gunicorn would serve only the WSGI app."""
