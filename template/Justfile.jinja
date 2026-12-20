@@ -60,17 +60,19 @@ logs:
     docker compose logs -f
 
 {% if background_tasks in ['celery', 'both'] -%}
+# config/celery.py defaults to production settings, which containers rely on; run locally on dev
+
 # Run Celery worker
 celery-worker:
-    {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config worker -l info
+    DJANGO_SETTINGS_MODULE=${DJANGO_SETTINGS_MODULE:-config.settings.dev} {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config worker -l info
 
 # Run Celery beat
 celery-beat:
-    {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config beat -l info
+    DJANGO_SETTINGS_MODULE=${DJANGO_SETTINGS_MODULE:-config.settings.dev} {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config beat -l info
 
 # Run Flower
 celery-flower:
-    {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config flower
+    DJANGO_SETTINGS_MODULE=${DJANGO_SETTINGS_MODULE:-config.settings.dev} {% if dependency_manager == 'uv' -%}uv run {% else %}poetry run {% endif %}celery -A config flower
 {% endif %}
 
 # Serve documentation
