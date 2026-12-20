@@ -60,7 +60,7 @@ Modern, type-safe GraphQL framework with Python 3.12+ support.
 ### What You Get
 
 - **Strawberry** - Modern, Python 3.10+ GraphQL library
-- **GraphiQL** interface for development
+- **GraphiQL** interface, served only when `DEBUG` is on
 - **Type-safe** schema with Python type hints
 - **Async support** for high performance
 - **Django integration** for authentication and permissions
@@ -91,7 +91,12 @@ class Query:
 schema = strawberry.Schema(query=Query)
 ```
 
-Visit `/api/graphql/` for GraphiQL interface.
+The generated `apps/api/schema.py` starts with a single `me` query that returns the logged-in
+user and refuses anonymous requests. `/api/graphql/` itself accepts anonymous requests, so check
+the user in every field that returns private data, for example with strawberry-django's
+`IsAuthenticated` or `HasPerm` extensions.
+
+With `DEBUG` on, visit `/api/graphql/` for the GraphiQL interface.
 
 ## Both DRF + GraphQL
 
@@ -217,7 +222,7 @@ def test_products_query(client):
         }
     }
     """
-    response = client.post("/api/graphql/", {"query": query})
+    response = client.post("/api/graphql/", {"query": query}, content_type="application/json")
     assert response.status_code == 200
     assert "data" in response.json()
 ```
