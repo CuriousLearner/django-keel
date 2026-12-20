@@ -1,0 +1,15 @@
+"""Tests for the pricing page."""
+import pytest
+from django.urls import reverse
+
+
+@pytest.mark.django_db
+{% if stripe_mode == 'advanced' -%}
+def test_visitors_see_the_plans(client, plan_config):
+{%- else -%}
+def test_visitors_see_the_plans(client, settings):
+    settings.STRIPE_PRICING_PLANS = [{"name": "Pro Plan", "price_id": "price_test"}]
+{%- endif %}
+    response = client.get(reverse("billing:pricing"))
+
+    assert "Pro Plan" in response.content.decode()

@@ -20,6 +20,7 @@ from djstripe.models import Customer, Subscription, Price, Product
 from .models import PlanConfiguration
 from .utils import (
     create_checkout_session,
+    get_subscription_metadata,
     get_customer_portal_url,
     get_active_subscription,
     {% if use_teams -%}
@@ -56,7 +57,7 @@ class PricingView(TemplateView):
             {% endif -%}
             {% if stripe_mode == 'advanced' -%}
             context["current_subscription"] = get_active_subscription(self.request.user)
-            {% else -%}
+            {%- else -%}
             try:
                 stripe_customer = StripeCustomer.objects.get(user=self.request.user)
                 context["current_subscription"] = stripe_customer.subscriptions.filter(
@@ -64,7 +65,7 @@ class PricingView(TemplateView):
                 ).first()
             except StripeCustomer.DoesNotExist:
                 context["current_subscription"] = None
-            {% endif -%}
+            {%- endif %}
 
         return context
 
@@ -173,20 +174,12 @@ class SubscriptionView(LoginRequiredMixin, TemplateView):
         context["subscription"] = subscription
 
         # Get plan details
-        if subscription and hasattr(subscription, "subscription_metadata"):
-            context["features"] = subscription.subscription_metadata.features
-            context["usage"] = subscription.subscription_metadata.current_usage
-            context["limits"] = subscription.subscription_metadata.usage_limits
-
-        # Get plan configuration
-        if subscription and subscription.plan:
-            try:
-                plan_config = PlanConfiguration.objects.get(
-                    stripe_product=subscription.plan.product
-                )
-                context["plan_config"] = plan_config
-            except PlanConfiguration.DoesNotExist:
-                pass
+        if subscription:
+            metadata = get_subscription_metadata(subscription)
+            context["plan_config"] = metadata.plan_config
+            context["features"] = metadata.get_features()
+            context["usage"] = metadata.current_usage
+            context["limits"] = metadata.get_limits()
         {% endif -%}
 
         return context
@@ -232,14 +225,14 @@ class UsageStatsView(LoginRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         subscription = get_active_subscription(request.user)
 
-        if not subscription or not hasattr(subscription, "subscription_metadata"):
+        if not subscription:
             return JsonResponse({"error": "No subscription found"}, status=404)
 
-        metadata = subscription.subscription_metadata
+        metadata = get_subscription_metadata(subscription)
 
         # Build usage stats
         stats = {}
-        for metric, limit in metadata.usage_limits.items():
+        for metric, limit in metadata.get_limits().items():
             current = metadata.current_usage.get(metric, 0)
             stats[metric] = {
                 "current": current,
@@ -249,44 +242,4 @@ class UsageStatsView(LoginRequiredMixin, View):
             }
 
         return JsonResponse({"stats": stats})
-
-
-class UpdateUsageView(LoginRequiredMixin, View):
-    """Update usage (internal API for recording usage)."""
-
-    def post(self, request, *args, **kwargs):
-        from .utils import record_usage
-
-        metric = request.POST.get("metric")
-        quantity = request.POST.get("quantity")
-
-        if not metric or not quantity:
-            return JsonResponse({"error": "Missing parameters"}, status=400)
-
-        try:
-            quantity = int(quantity)
-        except ValueError:
-            return JsonResponse({"error": "Invalid quantity"}, status=400)
-
-        subscription = get_active_subscription(request.user)
-
-        if not subscription:
-            return JsonResponse({"error": "No active subscription"}, status=404)
-
-        # Record usage
-        usage = record_usage(subscription, metric, quantity)
-
-        # Update current usage in metadata
-        if hasattr(subscription, "subscription_metadata"):
-            metadata = subscription.subscription_metadata
-            current = metadata.current_usage.get(metric, 0)
-            metadata.current_usage[metric] = current + quantity
-            metadata.save()
-
-        return JsonResponse({
-            "success": True,
-            "usage_id": usage.id,
-            "metric": metric,
-            "quantity": quantity,
-        })
 {% endif -%}

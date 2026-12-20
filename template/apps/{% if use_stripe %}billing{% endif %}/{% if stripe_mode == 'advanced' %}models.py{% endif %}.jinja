@@ -1,4 +1,6 @@
 """Advanced billing models using dj-stripe."""
+from functools import cached_property
+
 from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
@@ -55,13 +57,26 @@ class SubscriptionMetadata(models.Model):
     def __str__(self):
         return f"Metadata for {self.subscription}"
 
+    @cached_property
+    def plan_config(self):
+        """The PlanConfiguration for the subscription's product, if any."""
+        return PlanConfiguration.for_subscription(self.subscription)
+
+    def get_features(self):
+        """The plan's features, overridden per key by this subscription's."""
+        return {**(self.plan_config.features if self.plan_config else {}), **self.features}
+
+    def get_limits(self):
+        """The plan's usage limits, overridden per key by this subscription's."""
+        return {**(self.plan_config.limits if self.plan_config else {}), **self.usage_limits}
+
     def has_feature(self, feature_key):
         """Check if subscription has access to a feature."""
-        return self.features.get(feature_key, False)
+        return self.get_features().get(feature_key, False)
 
     def get_usage_percentage(self, metric):
         """Get usage percentage for a metric."""
-        limit = self.usage_limits.get(metric)
+        limit = self.get_limits().get(metric)
         current = self.current_usage.get(metric, 0)
 
         if not limit:
@@ -71,10 +86,10 @@ class SubscriptionMetadata(models.Model):
 
     def is_over_limit(self, metric):
         """Check if usage is over limit for a metric."""
-        limit = self.usage_limits.get(metric)
+        limit = self.get_limits().get(metric)
         current = self.current_usage.get(metric, 0)
 
-        if not limit:
+        if limit is None:
             return False
 
         return current >= limit
@@ -128,6 +143,15 @@ class PlanConfiguration(models.Model):
 
     def __str__(self):
         return self.name
+
+    @classmethod
+    def for_subscription(cls, subscription):
+        """Get the plan for the product the subscription is billed for."""
+        # Read Stripe's current items: dj-stripe keeps SubscriptionItem rows Stripe removed.
+        items = subscription.stripe_data.get("items", {}).get("data", [])
+        return cls.objects.filter(
+            stripe_product__id__in=[item["price"]["product"] for item in items]
+        ).first()
 
 
 class UsageRecord(models.Model):

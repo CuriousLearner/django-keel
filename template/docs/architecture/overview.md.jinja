@@ -290,10 +290,6 @@ Stripe sends webhook → `/billing/webhook/stripe/`
      ↓
 Webhook handler processes event
      ├─ Create/update subscription
-{% if stripe_mode == 'advanced' -%}
-     ├─ Update feature access
-     ├─ Reset usage counters
-{% endif -%}
      └─ Send confirmation email
      ↓
 User has active subscription
