@@ -20,8 +20,10 @@ on:
 
 env:
   AWS_REGION: us-east-1
-  # Terraform names each environment's ECR repository <project_name>-<environment>
-  ECR_REPOSITORY: {{ project_slug_dns }}-{% raw %}${{ (github.ref == 'refs/heads/production' || github.event.inputs.environment == 'production') && 'production' || 'staging' }}{% endraw %}
+  # Terraform names each environment's ECR repository <project_name>-<environment>. A manual
+  # run deploys the environment it was given, a push to production deploys production and a
+  # push to main deploys staging.
+  ECR_REPOSITORY: {{ project_slug_dns }}-{% raw %}${{ github.event.inputs.environment || github.ref == 'refs/heads/production' && 'production' || 'staging' }}{% endraw %}
   PYTHON_VERSION: '{{ python_version }}'
 
 permissions:
@@ -128,7 +130,7 @@ jobs:
     name: Deploy to Staging
     runs-on: ubuntu-latest
     needs: build-and-push
-    if: github.ref == 'refs/heads/main'
+    if: github.event.inputs.environment == 'staging' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     env:
       NAME_PREFIX: {{ project_slug_dns }}-staging
     environment:
@@ -145,31 +147,34 @@ jobs:
           aws-secret-access-key: {% raw %}${{ secrets.AWS_SECRET_ACCESS_KEY }}{% endraw %}
           aws-region: {% raw %}${{ env.AWS_REGION }}{% endraw %}
 
-      - name: Register task definition with the new image
+      - name: Register task definitions with the new image
         id: task-def
         run: |
-          aws ecs describe-task-definition \
-            --task-definition "$NAME_PREFIX-app" \
-            --query taskDefinition > task-definition.json
+          # Every service runs the app image, and each service's task definition family is named after it
+          for family in app{% if background_tasks in ['celery', 'both'] %} celery-worker celery-beat{% endif %}; do
+            aws ecs describe-task-definition \
+              --task-definition "$NAME_PREFIX-$family" \
+              --query taskDefinition > "$family-task-definition.json"
 
-          # Swap in the new image and drop the read-only fields register-task-definition rejects
-          jq --arg image "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}" \
-            '.containerDefinitions[0].image = $image | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt, .deleteRequestedAt)' \
-            task-definition.json > updated-task-definition.json
+            # Swap in the new image and drop the read-only fields register-task-definition rejects
+            jq --arg image "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}" \
+              '.containerDefinitions[0].image = $image | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt, .deleteRequestedAt)' \
+              "$family-task-definition.json" > updated-task-definition.json
 
-          TASK_DEF=$(aws ecs register-task-definition \
-            --cli-input-json file://updated-task-definition.json \
-            --query 'taskDefinition.taskDefinitionArn' \
-            --output text)
-          echo "task-def=$TASK_DEF" >> "$GITHUB_OUTPUT"
-          echo "container=$(jq -r '.containerDefinitions[0].name' updated-task-definition.json)" >> "$GITHUB_OUTPUT"
+            TASK_DEF=$(aws ecs register-task-definition \
+              --cli-input-json file://updated-task-definition.json \
+              --query 'taskDefinition.taskDefinitionArn' \
+              --output text)
+            echo "$family=$TASK_DEF" >> "$GITHUB_OUTPUT"
+          done
+          echo "container=$(jq -r '.containerDefinitions[0].name' app-task-definition.json)" >> "$GITHUB_OUTPUT"
 
       - name: Run database migrations
         run: |
           # Migrate with the new task definition, so the new image's migrations run
           TASK_ARN=$(aws ecs run-task \
             --cluster "$NAME_PREFIX-cluster" \
-            --task-definition "{% raw %}${{ steps.task-def.outputs.task-def }}{% endraw %}" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" \
             --overrides '{"containerOverrides":[{"name":"{% raw %}${{ steps.task-def.outputs.container }}{% endraw %}","command":["python","manage.py","migrate","--noinput"]}]}' \
             --launch-type FARGATE \
             --network-configuration "awsvpcConfiguration={subnets=[{% raw %}${{ secrets.STAGING_SUBNET_IDS }}{% endraw %}],securityGroups=[{% raw %}${{ secrets.STAGING_SECURITY_GROUP_ID }}{% endraw %}],assignPublicIp=DISABLED}" \
@@ -200,7 +205,7 @@ jobs:
           aws ecs update-service \
             --cluster "$NAME_PREFIX-cluster" \
             --service "$NAME_PREFIX-app" \
-            --task-definition "{% raw %}${{ steps.task-def.outputs.task-def }}{% endraw %}"
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}"
 
           # Wait for service to stabilize (the waiter gives up after 10 minutes)
           echo "Waiting for service to stabilize..."
@@ -215,7 +220,7 @@ jobs:
             --services "$NAME_PREFIX-app" \
             --query 'services[0].taskDefinition' \
             --output text)
-          if [ "$RUNNING_TASK_DEF" != "{% raw %}${{ steps.task-def.outputs.task-def }}{% endraw %}" ]; then
+          if [ "$RUNNING_TASK_DEF" != "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" ]; then
             echo "Deployment rolled back: the service runs $RUNNING_TASK_DEF"
             exit 1
           fi
@@ -245,12 +250,30 @@ jobs:
 
           echo "Application failed to become healthy after 5 minutes"
           exit 1
+{%- if background_tasks in ['celery', 'both'] %}
+
+      - name: Deploy Celery
+        run: |
+          # The workers follow once the web service is healthy on the new image
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-worker" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-worker }}{% endraw %}"
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-beat" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-beat }}{% endraw %}"
+
+          aws ecs wait services-stable \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-celery-worker" "$NAME_PREFIX-celery-beat"
+{%- endif %}
 
   deploy-production:
     name: Deploy to Production
     runs-on: ubuntu-latest
     needs: build-and-push
-    if: github.ref == 'refs/heads/production' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    if: github.event.inputs.environment == 'production' || (github.event_name == 'push' && github.ref == 'refs/heads/production')
     env:
       SLACK_WEBHOOK: {% raw %}${{ secrets.SLACK_WEBHOOK }}{% endraw %}
       NAME_PREFIX: {{ project_slug_dns }}-production
@@ -275,24 +298,27 @@ jobs:
             --db-instance-identifier "$NAME_PREFIX-postgres" \
             --db-snapshot-identifier "$NAME_PREFIX-backup-{% raw %}${{ github.sha }}{% endraw %}"
 
-      - name: Register task definition with the new image
+      - name: Register task definitions with the new image
         id: task-def
         run: |
-          aws ecs describe-task-definition \
-            --task-definition "$NAME_PREFIX-app" \
-            --query taskDefinition > task-definition.json
+          # Every service runs the app image, and each service's task definition family is named after it
+          for family in app{% if background_tasks in ['celery', 'both'] %} celery-worker celery-beat{% endif %}; do
+            aws ecs describe-task-definition \
+              --task-definition "$NAME_PREFIX-$family" \
+              --query taskDefinition > "$family-task-definition.json"
 
-          # Swap in the new image and drop the read-only fields register-task-definition rejects
-          jq --arg image "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}" \
-            '.containerDefinitions[0].image = $image | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt, .deleteRequestedAt)' \
-            task-definition.json > updated-task-definition.json
+            # Swap in the new image and drop the read-only fields register-task-definition rejects
+            jq --arg image "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}" \
+              '.containerDefinitions[0].image = $image | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt, .deleteRequestedAt)' \
+              "$family-task-definition.json" > updated-task-definition.json
 
-          TASK_DEF=$(aws ecs register-task-definition \
-            --cli-input-json file://updated-task-definition.json \
-            --query 'taskDefinition.taskDefinitionArn' \
-            --output text)
-          echo "task-def=$TASK_DEF" >> "$GITHUB_OUTPUT"
-          echo "container=$(jq -r '.containerDefinitions[0].name' updated-task-definition.json)" >> "$GITHUB_OUTPUT"
+            TASK_DEF=$(aws ecs register-task-definition \
+              --cli-input-json file://updated-task-definition.json \
+              --query 'taskDefinition.taskDefinitionArn' \
+              --output text)
+            echo "$family=$TASK_DEF" >> "$GITHUB_OUTPUT"
+          done
+          echo "container=$(jq -r '.containerDefinitions[0].name' app-task-definition.json)" >> "$GITHUB_OUTPUT"
 
           # Remember the running task definition for the rollback step
           PREV_TASK_DEF=$(aws ecs describe-services \
@@ -307,7 +333,7 @@ jobs:
           # Migrate with the new task definition, so the new image's migrations run
           TASK_ARN=$(aws ecs run-task \
             --cluster "$NAME_PREFIX-cluster" \
-            --task-definition "{% raw %}${{ steps.task-def.outputs.task-def }}{% endraw %}" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" \
             --overrides '{"containerOverrides":[{"name":"{% raw %}${{ steps.task-def.outputs.container }}{% endraw %}","command":["python","manage.py","migrate","--noinput"]}]}' \
             --launch-type FARGATE \
             --network-configuration "awsvpcConfiguration={subnets=[{% raw %}${{ secrets.PRODUCTION_SUBNET_IDS }}{% endraw %}],securityGroups=[{% raw %}${{ secrets.PRODUCTION_SECURITY_GROUP_ID }}{% endraw %}],assignPublicIp=DISABLED}" \
@@ -338,7 +364,7 @@ jobs:
           aws ecs update-service \
             --cluster "$NAME_PREFIX-cluster" \
             --service "$NAME_PREFIX-app" \
-            --task-definition "{% raw %}${{ steps.task-def.outputs.task-def }}{% endraw %}" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" \
             --deployment-configuration "maximumPercent=200,minimumHealthyPercent=100,deploymentCircuitBreaker={enable=true,rollback=true}"
 
           # Wait for service to stabilize (the waiter gives up after 10 minutes)
@@ -356,7 +382,7 @@ jobs:
             --services "$NAME_PREFIX-app" \
             --query 'services[0].taskDefinition' \
             --output text)
-          if [ "$RUNNING_TASK_DEF" != "{% raw %}${{ steps.task-def.outputs.task-def }}{% endraw %}" ]; then
+          if [ "$RUNNING_TASK_DEF" != "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" ]; then
             echo "Deployment rolled back: the service runs $RUNNING_TASK_DEF"
             exit 1
           fi
@@ -397,6 +423,24 @@ jobs:
           fi
 
           echo "Deployment verified successfully: $RUNNING_COUNT tasks running and healthy"
+{%- if background_tasks in ['celery', 'both'] %}
+
+      - name: Deploy Celery
+        run: |
+          # The workers follow once the web service is verified on the new image
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-worker" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-worker }}{% endraw %}"
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-beat" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-beat }}{% endraw %}"
+
+          aws ecs wait services-stable \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-celery-worker" "$NAME_PREFIX-celery-beat"
+{%- endif %}
 
       - name: Rollback on failure
         if: failure() && steps.verify.outcome == 'failure'
@@ -421,7 +465,7 @@ jobs:
         env:
           SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
           SENTRY_ORG: {% raw %}${{ secrets.SENTRY_ORG }}{% endraw %}
-          SENTRY_PROJECT: {{ project_slug }}
+          SENTRY_PROJECT: {{ project_slug | lower }}
         with:
           environment: production
           release: {% raw %}${{ github.sha }}{% endraw %}
@@ -454,20 +498,27 @@ jobs:
           aws-region: {% raw %}${{ env.AWS_REGION }}{% endraw %}
 
       - name: Clean up old task definitions
+        env:
+          NAME_PREFIX: {{ project_slug_dns }}-{% raw %}${{ github.event.inputs.environment || github.ref == 'refs/heads/production' && 'production' || 'staging' }}{% endraw %}
         run: |
-          # List all task definitions
-          TASK_DEFS=$(aws ecs list-task-definitions \
-            --family-prefix {{ project_slug_dns }} \
-            --sort DESC \
-            --query 'taskDefinitionArns[10:]' \
-            --output json)
-
-          # Deregister old task definitions (keep last 10)
-          if [ "$TASK_DEFS" != "[]" ]; then
-            echo "$TASK_DEFS" | jq -r '.[]' | while read -r task_def; do
-              aws ecs deregister-task-definition --task-definition "$task_def"
-            done
-          fi
+          # Keep the newest 10 revisions of each family the deploy registers, and any older
+          # revision that a deployment of its service still runs
+          for family in app{% if background_tasks in ['celery', 'both'] %} celery-worker celery-beat{% endif %}; do
+            IN_USE=$(aws ecs describe-services \
+              --cluster "$NAME_PREFIX-cluster" \
+              --services "$NAME_PREFIX-$family" \
+              --query 'services[].deployments[].taskDefinition' \
+              --output json)
+            aws ecs list-task-definitions \
+              --family-prefix "$NAME_PREFIX-$family" \
+              --sort DESC \
+              --query 'taskDefinitionArns[10:]' \
+              --output json \
+              | jq -r --argjson in_use "$IN_USE" '. - $in_use | .[]' \
+              | while read -r task_def; do
+                aws ecs deregister-task-definition --task-definition "$task_def" > /dev/null
+              done
+          done
 
       - name: Clean up old DB snapshots
         run: |

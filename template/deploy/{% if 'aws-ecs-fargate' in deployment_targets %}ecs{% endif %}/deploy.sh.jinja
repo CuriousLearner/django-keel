@@ -367,13 +367,15 @@ update_ecs_service() {
     print_status "Updating ECS service..."
 
     local cluster_name="${PROJECT_NAME}-${ENVIRONMENT}-cluster"
-    local service_name="${PROJECT_NAME}-${ENVIRONMENT}-app"
+    local services=("${PROJECT_NAME}-${ENVIRONMENT}-app"{% if background_tasks in ['celery', 'both'] %} "${PROJECT_NAME}-${ENVIRONMENT}-celery-worker" "${PROJECT_NAME}-${ENVIRONMENT}-celery-beat"{% endif %})
 
-    aws ecs update-service \
-        --cluster "$cluster_name" \
-        --service "$service_name" \
-        --force-new-deployment \
-        --region "$AWS_REGION"
+    for service_name in "${services[@]}"; do
+        aws ecs update-service \
+            --cluster "$cluster_name" \
+            --service "$service_name" \
+            --force-new-deployment \
+            --region "$AWS_REGION"
+    done
 
     print_status "ECS service update initiated"
 
@@ -381,7 +383,7 @@ update_ecs_service() {
     print_status "Waiting for service to stabilize..."
     aws ecs wait services-stable \
         --cluster "$cluster_name" \
-        --services "$service_name" \
+        --services "${services[@]}" \
         --region "$AWS_REGION"
 
     print_status "Service deployed successfully"

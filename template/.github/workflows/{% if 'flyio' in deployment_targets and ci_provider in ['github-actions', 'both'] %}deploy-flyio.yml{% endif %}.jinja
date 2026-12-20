@@ -191,7 +191,7 @@ jobs:
         env:
           SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
           SENTRY_ORG: {% raw %}${{ secrets.SENTRY_ORG }}{% endraw %}
-          SENTRY_PROJECT: {{ project_slug }}
+          SENTRY_PROJECT: {{ project_slug | lower }}
         with:
           environment: production
           release: {% raw %}${{ github.sha }}{% endraw %}

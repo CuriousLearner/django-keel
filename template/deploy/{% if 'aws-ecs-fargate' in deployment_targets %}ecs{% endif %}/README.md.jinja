@@ -496,7 +496,7 @@ The included workflow (`.github/workflows/deploy-ecs.yml`) provides:
 3. **Push**: Tag and push to ECR (`:latest`, `:sha`, `:branch-name`)
 4. **Backup**: Create RDS snapshot (production only)
 5. **Migrate**: Run the new image's migrations from the new task definition, with exit code validation
-6. **Deploy**: Update ECS service with new task definition
+6. **Deploy**: Update ECS service with new task definition{% if background_tasks in ['celery', 'both'] %}, then the Celery worker and beat services once the web service passes its checks{% endif %}
 7. **Wait**: Use proper AWS wait conditions (no hardcoded sleeps)
 8. **Verify**: Fail if the deployment circuit breaker rolled the service back, then health checks with retry logic
 9. **Rollback**: Automatic rollback on failure (production only)

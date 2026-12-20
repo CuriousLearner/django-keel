@@ -508,6 +508,10 @@ resource "aws_ecs_service" "celery_beat" {
   desired_count   = 1  # Only one beat scheduler should run
   launch_type     = "FARGATE"
 
+  # Deployments stop the old scheduler before starting the new one, so two never run at once
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
+
   network_configuration {
     subnets          = aws_subnet.private[*].id
     security_groups  = [aws_security_group.app.id]
