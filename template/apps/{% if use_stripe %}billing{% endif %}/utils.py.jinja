@@ -68,9 +68,9 @@ def create_checkout_session(user, price_id, success_url, cancel_url, metadata=No
 
 
 def cancel_subscription(subscription_id):
-    """Cancel a subscription."""
+    """Cancel a subscription at the end of its current billing period."""
     try:
-        subscription = stripe.Subscription.delete(subscription_id)
+        subscription = stripe.Subscription.modify(subscription_id, cancel_at_period_end=True)
         return subscription
     except stripe.error.StripeError as e:
         logger.error(f"Error canceling subscription: {e}")
