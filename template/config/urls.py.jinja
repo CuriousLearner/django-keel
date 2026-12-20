@@ -1,9 +1,17 @@
 """URL configuration for {{ project_name }} project."""
+{% if use_2fa -%}
+from allauth.account.decorators import secure_admin_login
+{% endif -%}
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import URLPattern, URLResolver, include, path
 
+{% if use_2fa -%}
+# Send admin logins through allauth so they can't skip its 2FA step.
+admin.site.login = secure_admin_login(admin.site.login)
+
+{% endif -%}
 urlpatterns: list[URLPattern | URLResolver] = [
     path("admin/", admin.site.urls),
     # Health checks - django-alive provides standardized endpoints

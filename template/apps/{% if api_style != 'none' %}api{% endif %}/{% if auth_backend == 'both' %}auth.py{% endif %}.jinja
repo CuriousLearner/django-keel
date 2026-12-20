@@ -1,0 +1,18 @@
+"""Who may obtain and refresh JWTs."""
+from allauth.account.utils import has_verified_email
+{% if use_2fa -%}
+from allauth.mfa.utils import is_mfa_enabled
+{% endif -%}
+from rest_framework_simplejwt.authentication import default_user_authentication_rule
+
+
+def user_authentication_rule(user):
+    """Issue and refresh tokens only for verified emails, as the allauth login requires."""
+    return (
+        default_user_authentication_rule(user)
+        and has_verified_email(user, user.email)
+{%- if use_2fa %}
+        # The token endpoint takes no second factor, so 2FA accounts sign in through allauth.
+        and not is_mfa_enabled(user)
+{%- endif %}
+    )

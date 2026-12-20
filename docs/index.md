@@ -122,7 +122,7 @@ Visit:
 
 - **django-allauth** with email verification
 - **JWT authentication** (SimpleJWT)
-- **2FA support** (TOTP with QR codes)
+- **2FA** with allauth's MFA (TOTP and recovery codes)
 - **Security hardening** (HSTS, CSP, rate limiting)
 - **SOPS** for encrypted secrets management
 

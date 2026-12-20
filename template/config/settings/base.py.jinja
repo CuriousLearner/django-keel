@@ -72,9 +72,7 @@ THIRD_PARTY_APPS = [
     "rest_framework_simplejwt.token_blacklist",
 {% endif -%}
 {% if use_2fa -%}
-    "django_otp",
-    "django_otp.plugins.otp_totp",
-    "django_otp.plugins.otp_static",
+    "allauth.mfa",
 {% endif -%}
 {% if background_tasks in ['celery', 'both'] -%}
     "django_celery_beat",
@@ -137,9 +135,6 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
 {% if auth_backend in ['allauth', 'both'] -%}
     "allauth.account.middleware.AccountMiddleware",
-{% endif -%}
-{% if use_2fa -%}
-    "django_otp.middleware.OTPMiddleware",
 {% endif -%}
     "apps.users.impersonation.ImpersonationMiddleware",
     "waffle.middleware.WaffleMiddleware",
@@ -399,6 +394,9 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "ALGORITHM": "HS256",
     "SIGNING_KEY": SECRET_KEY,
+{% if auth_backend == 'both' -%}
+    "USER_AUTHENTICATION_RULE": "apps.api.auth.user_authentication_rule",
+{% endif -%}
 }
 {% endif %}
 

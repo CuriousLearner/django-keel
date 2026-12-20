@@ -119,7 +119,8 @@ apps/api/
 ├── views.py          # DRF views
 ├── schema.py         # Strawberry GraphQL schema
 ├── graphql_urls.py   # GraphQL endpoint (/api/graphql/)
-└── auth_urls.py      # JWT auth endpoints (with JWT auth)
+├── auth_urls.py      # JWT auth endpoints (with JWT auth)
+└── auth.py           # Who may get JWTs (with allauth + JWT)
 ```
 
 ## No API
@@ -152,7 +153,7 @@ Choose this for traditional Django views-only projects.
 ### Both Allauth + JWT
 
 - Session-based for web
-- JWT for mobile/API clients
+- JWT for mobile/API clients, only for verified email addresses and accounts without 2FA ([details](authentication.md))
 - Flexible authentication options
 
 ## CORS Configuration
