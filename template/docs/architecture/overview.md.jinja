@@ -425,7 +425,9 @@ Feature gating allows access to premium features
 {% endif -%}
 
 ### Database Optimization
+{% if not use_channels -%}
 - Connection pooling (production)
+{% endif -%}
 - Select/prefetch related for N+1 prevention
 - Database indexes on frequently queried fields
 - Query optimization with Django Debug Toolbar (dev)
