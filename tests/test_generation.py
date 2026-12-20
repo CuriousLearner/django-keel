@@ -548,7 +548,7 @@ def test_answers_file_records_every_answer(generate, copier_answers, template_di
     assert set(copier_answers) <= set(answers)
 
 
-def test_generation_writes_uv_lockfile(template_dir, temp_dir):
+def test_generation_writes_uv_lockfile(template_dir, temp_dir, capfd):
     """The Docker build installs from uv.lock, so generation must create it."""
     from copier import run_copy
 
@@ -571,6 +571,7 @@ def test_generation_writes_uv_lockfile(template_dir, temp_dir):
 
     assert (dest / "uv.lock").is_file()
     assert "COPY pyproject.toml uv.lock ./" in (dest / "Dockerfile").read_text()
+    assert "does not have an extra" not in capfd.readouterr().err
 
 
 def test_compose_env_file_is_optional(generate):
