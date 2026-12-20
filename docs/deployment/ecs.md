@@ -182,7 +182,7 @@ The configuration is a set of flat `.tf` files (no modules):
 
 ## Environment Variables
 
-Sensitive values are set in `terraform.tfvars` and stored in AWS Secrets Manager (`security.tf`). The task definitions inject `django_secret_key` (as `DJANGO_SECRET_KEY`) and the database URL (as `DATABASE_URL`). The `sentry_dsn` and `stripe_secret_key` secrets are created in Secrets Manager but are not wired into the task definitions by default; add them to the task's `secrets` in `ecs.tf` if your app needs them. Non-sensitive settings are passed as plain environment variables from tfvars: `allowed_hosts` as `DJANGO_ALLOWED_HOSTS` and `django_debug` as `DEBUG`. These names match what `config/settings` reads.
+Sensitive values are set in `terraform.tfvars` and stored in AWS Secrets Manager (`security.tf`). Every task definition injects `django_secret_key` (as `DJANGO_SECRET_KEY`) and the database URL (as `DATABASE_URL`), plus, when set, `sentry_dsn` (as `SENTRY_DSN`) and `stripe_secret_key` (as `STRIPE_TEST_SECRET_KEY`, or `STRIPE_LIVE_SECRET_KEY` when `stripe_live_mode = true`). Non-sensitive settings are passed as plain environment variables: `allowed_hosts` as `DJANGO_ALLOWED_HOSTS`, `django_debug` as `DEBUG`, `stripe_live_mode` as `STRIPE_LIVE_MODE`, `stripe_publishable_key` as the matching `STRIPE_*_PUBLIC_KEY`, and `environment` as `SENTRY_ENVIRONMENT`. When Redis is enabled (the Redis cache, or Celery, which uses it as its broker), every task also gets `REDIS_URL` and, with Celery, `CELERY_BROKER_URL`. These names match what `config/settings` reads.
 
 ## Deploying Updates
 

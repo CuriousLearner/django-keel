@@ -30,7 +30,7 @@ db_allocated_storage        = 20
 db_backup_retention_period  = 7
 db_deletion_protection      = true
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 # Redis Configuration
 enable_redis    = true
 redis_node_type = "cache.t3.micro"
@@ -51,6 +51,7 @@ sentry_dsn = "https://xxx@xxx.ingest.sentry.io/xxx"
 # Stripe Configuration
 stripe_secret_key      = "sk_test_xxx"
 stripe_publishable_key = "pk_test_xxx"
+stripe_live_mode       = false  # true for sk_live_/pk_live_ keys
 {% endif %}
 
 # S3 Storage

@@ -46,7 +46,7 @@ output "media_bucket_name" {
   value       = var.create_s3_buckets ? aws_s3_bucket.media[0].id : null
 }
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 output "redis_endpoint" {
   description = "Redis endpoint"
   value       = var.enable_redis ? aws_elasticache_cluster.redis[0].cache_nodes[0].address : null

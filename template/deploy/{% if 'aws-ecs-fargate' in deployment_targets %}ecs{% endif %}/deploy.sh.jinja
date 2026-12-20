@@ -244,7 +244,7 @@ alarm_email      = ""  # Add your email for CloudWatch alarms
 # Cost optimization
 enable_spot_capacity = $([ "$ENVIRONMENT" != "production" ] && echo "true" || echo "false")
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 # Redis
 enable_redis = true
 redis_node_type = "cache.t3.micro"
