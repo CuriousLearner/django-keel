@@ -96,7 +96,7 @@
 {% if api_style == 'graphql-strawberry' or api_style == 'both' -%}
   - GraphQL schema (Strawberry)
   - Type-safe resolvers
-  - GraphQL Playground
+  - GraphiQL explorer (only when `DEBUG` is on)
 {% endif -%}
   - Authentication ({% if auth_backend in ['jwt', 'both'] %}JWT tokens{% else %}session + token{% endif %})
   - Permissions and throttling

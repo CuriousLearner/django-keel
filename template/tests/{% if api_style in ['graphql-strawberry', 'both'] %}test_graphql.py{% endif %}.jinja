@@ -1,0 +1,61 @@
+"""Tests for the GraphQL API."""
+import pytest
+
+GRAPHQL_URL = "/api/graphql/"
+
+
+def post_graphql(client, query, **variables):
+    """POST a GraphQL operation and return the decoded response."""
+    response = client.post(
+        GRAPHQL_URL, {"query": query, "variables": variables}, content_type="application/json"
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.django_db
+def test_me_refuses_anonymous_requests(client, user):
+    """Anonymous requests get an error on `me` instead of a user."""
+    result = post_graphql(client, "{ me { email } }")
+
+    assert result["data"] is None
+    assert result["errors"][0]["path"] == ["me"]
+
+
+@pytest.mark.django_db
+def test_me_returns_the_requesting_user(client, user, multiple_users):
+    """An authenticated user gets their own record."""
+    client.force_login(user)
+
+    result = post_graphql(client, "{ me { id email } }")
+
+    assert result == {"data": {"me": {"id": str(user.pk), "email": user.email}}}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "query",
+    [
+        "{ users { email } }",
+        "query ($pk: ID!) { user(pk: $pk) { email } }",
+        'mutation ($pk: Int!) { updateUserName(id: $pk, firstName: "X", lastName: "Y") { email } }',
+    ],
+)
+def test_other_users_cannot_be_read_or_changed(client, user, multiple_users, query):
+    """No operation lists users, fetches one by id or edits another account."""
+    other = multiple_users[0]
+    client.force_login(user)
+
+    result = post_graphql(client, query, pk=other.pk)
+
+    assert other.email not in str(result)
+    other.refresh_from_db()
+    assert other.first_name == "User0"
+
+
+@pytest.mark.django_db
+def test_graphiql_is_not_served_without_debug(client):
+    """GraphiQL is only served when DEBUG is on."""
+    response = client.get(GRAPHQL_URL, HTTP_ACCEPT="text/html")
+
+    assert response.status_code == 404
