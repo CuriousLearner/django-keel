@@ -81,13 +81,12 @@ DATABASE_URL=postgres://prod.db.com/mydb      # Remote
 ### Build Stage
 - Creates deployment artifact
 - Installs dependencies
-- Compiles assets
+- Compiles assets and collects static files
 - Creates Docker image
 
 ### Release Stage
 - Combines build with config
 - Runs database migrations
-- Collects static files
 - Executed via `release.sh`
 
 ### Run Stage
@@ -102,7 +101,7 @@ docker build -t myapp:v123 .
 
 **Release command:**
 ```bash
-./release.sh  # Migrations, collectstatic
+./release.sh  # Migrations
 ```
 
 **Run command:**
