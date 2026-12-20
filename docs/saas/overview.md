@@ -55,9 +55,9 @@ Superusers can impersonate users for debugging and support.
 ### 🚩 Feature Flags
 A/B testing and gradual feature rollouts with django-waffle.
 
-- **Flags**: Boolean on/off per user
+- **Flags**: Per-user on/off and percentage rollouts
 - **Switches**: Global on/off
-- **Samples**: Percentage-based rollouts
+- **Samples**: Random percentage of checks
 - User/group targeting
 - Template tags and decorators
 
@@ -339,9 +339,9 @@ class ProjectListView(TeamMemberRequiredMixin, ListView):
 **Feature flags:**
 
 ```python
-from apps.core.feature_flags import is_feature_enabled
+from waffle import flag_is_active
 
-if is_feature_enabled("new_dashboard", user=request.user):
+if flag_is_active(request, "new_dashboard"):
     return render(request, "dashboard_v2.html")
 else:
     return render(request, "dashboard.html")
