@@ -94,7 +94,7 @@ jobs:
           sleep 30
 
           # Check health endpoint
-          curl -f https://{{ project_slug }}-staging.fly.dev/health/ || exit 1
+          curl -f https://{{ project_slug }}-staging.fly.dev/health/health/ || exit 1
 
           # Run basic smoke tests
           flyctl ssh console --app {{ project_slug }}-staging -C "python manage.py check --deploy"
@@ -155,7 +155,7 @@ jobs:
           sleep 60
 
           # Check health endpoint
-          curl -f https://{{ project_slug }}.fly.dev/health/ || exit 1
+          curl -f https://{{ project_slug }}.fly.dev/health/health/ || exit 1
 
           # Run deployment checks
           flyctl ssh console --app {{ project_slug }} -C "python manage.py check --deploy"

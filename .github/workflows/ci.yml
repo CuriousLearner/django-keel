@@ -242,15 +242,28 @@ jobs:
           # django-alive's health check queries the database
           curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "${https[@]}" "$url/health/health/"
 
+          # Load balancer and orchestrator probes: plain HTTP, the instance address as Host
+          for path in /health/alive/ /health/health/; do
+            for host in 10.0.10.5:8000 localhost:8000; do
+              status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: $host" "$url$path")
+              echo "$path $host $status"
+              test "$status" = 200
+            done
+          done
+
           headers=$(curl -fsS -o /dev/null -D - "${https[@]}" "$url/health/health/")
           echo "$headers"
           grep -qi '^strict-transport-security: max-age=' <<<"$headers"
           grep -qi '^x-content-type-options: nosniff' <<<"$headers"
           grep -qi '^x-frame-options: deny' <<<"$headers"
 
-          redirect=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$url/health/health/")
+          # Every other page still redirects to HTTPS and rejects unknown hosts
+          redirect=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$url/admin/login/")
           echo "$redirect"
-          test "$redirect" = "301 https://localhost:8000/health/health/"
+          test "$redirect" = "301 https://localhost:8000/admin/login/"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: 10.0.10.5:8000" "$url/admin/login/")
+          echo "unknown host $status"
+          test "$status" = 400
 
           # Static files are collected at build time and served by WhiteNoise
           assets=$(curl -fsS "${https[@]}" "$url${{ matrix.static-page }}" | grep -o '/static/[^"]*')

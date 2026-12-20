@@ -11,48 +11,39 @@ from django.urls import reverse
 
 
 @pytest.mark.django_db
-def test_health_check_endpoint(client):
-    """Test that health check endpoint returns healthy status."""
-    response = client.get(reverse("health-check"))
+@pytest.mark.parametrize("path", ["/health/alive/", "/health/health/"])
+@pytest.mark.parametrize("host", ["10.0.10.5:8000", "localhost:8000"])
+def test_health_probes_pass_over_http_with_any_host(client, settings, path, host):
+    """Load balancer and orchestrator probes use plain HTTP and the instance address as Host."""
+    settings.ALLOWED_HOSTS = ["example.com"]
+    settings.SECURE_SSL_REDIRECT = True
+
+    response = client.get(path, HTTP_HOST=host)
 
     assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "healthy"
+
+
+def test_liveness_probe_needs_no_database(client):
+    """A database outage must not restart every instance.
+
+    Without the django_db mark, any database access fails this test.
+    """
+    assert client.get("/health/alive/").status_code == 200
 
 
 @pytest.mark.django_db
-def test_readiness_check_endpoint(client):
-    """Test that readiness check endpoint works."""
-    response = client.get(reverse("readiness-check"))
+def test_other_pages_keep_host_and_https_checks(client, settings):
+    """Only the health URLs skip the ALLOWED_HOSTS check and the HTTPS redirect."""
+    settings.ALLOWED_HOSTS = ["example.com"]
+    settings.SECURE_SSL_REDIRECT = True
 
-    # May return 200 or 503 depending on database/cache availability
-    assert response.status_code in [200, 503]
-    data = response.json()
-    assert "ready" in data
-    assert "checks" in data
-
-
-@pytest.mark.django_db
-def test_health_check_has_correct_content_type(client):
-    """Test that health check returns JSON content type."""
-    response = client.get(reverse("health-check"))
-
-    assert response["Content-Type"] == "application/json"
+    assert client.get("/admin/login/", HTTP_HOST="10.0.10.5:8000").status_code == 400
+    response = client.get("/admin/login/", HTTP_HOST="example.com")
+    assert response.status_code == 301
+    assert response["Location"] == "https://example.com/admin/login/"
 
 
 # URL Resolution Tests
-
-
-@pytest.mark.django_db
-def test_core_urls_resolve():
-    """Test that core URLs can be resolved."""
-    # Health check should resolve
-    url = reverse("health-check")
-    assert url is not None
-
-    # Readiness check should resolve
-    url = reverse("readiness-check")
-    assert url is not None
 
 
 @pytest.mark.django_db

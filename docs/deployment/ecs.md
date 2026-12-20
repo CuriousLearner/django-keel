@@ -176,7 +176,7 @@ The configuration is a set of flat `.tf` files (no modules):
 
 - Application Load Balancer
 - Target group (ECS tasks)
-- Health checks (`/health/`)
+- Health checks (`/health/alive/`)
 - HTTPS listener when a custom domain is configured
 - HTTP → HTTPS redirect
 
@@ -386,7 +386,7 @@ aws logs tail /ecs/your-project-production --since 1h
 ```
 
 Common causes:
-- Health check failing (`/health/` endpoint)
+- Health check failing (`/health/alive/` endpoint)
 - Database connection issues
 - Missing environment variables
 - Out of memory (increase `container_memory`)

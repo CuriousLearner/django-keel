@@ -213,7 +213,7 @@ jobs:
           # Wait for health endpoint to be ready (retry for up to 5 minutes)
           echo "Waiting for application to be ready..."
           for i in {1..30}; do
-            if curl -f -s -o /dev/null http://$ALB_URL/health/; then
+            if curl -f -s -o /dev/null http://$ALB_URL/health/health/; then
               echo "Application is healthy!"
               exit 0
             fi
@@ -324,7 +324,7 @@ jobs:
           # Wait for health endpoint to be ready (retry for up to 5 minutes)
           echo "Verifying application health..."
           for i in {1..30}; do
-            if curl -f -s -o /dev/null https://$ALB_URL/health/; then
+            if curl -f -s -o /dev/null https://$ALB_URL/health/health/; then
               echo "Application is healthy!"
               break
             fi

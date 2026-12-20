@@ -7,7 +7,7 @@
 ```
 {{ project_slug }}/
 ├── apps/                   # Django applications
-│   ├── core/              # Core functionality (health checks, utils, middleware)
+│   ├── core/              # Core functionality (home page, feature flags)
 │   ├── users/             # Custom user model and authentication
 {% if api_style != 'none' -%}
 │   ├── api/               # API endpoints{% if api_style == 'drf' %} (DRF){% elif api_style == 'graphql-strawberry' %} (GraphQL){% else %} (DRF + GraphQL){% endif %}
@@ -68,7 +68,6 @@
 ### Django Apps
 
 - **core**: Core functionality shared across the project
-  - Health check endpoints (`/health/`)
   - Middleware (security, logging{% if use_teams %}, team context{% endif %})
   - Utility functions and helpers
 {% if background_tasks in ['celery', 'both'] -%}
@@ -403,7 +402,7 @@ Feature gating allows access to premium features
 - **Tracing**: OpenTelemetry (distributed request tracing)
 - **APM**: Application performance monitoring
 {% endif -%}
-- **Health Checks**: `/health/` endpoint (database, cache{% if cache == 'redis' %}, Redis{% endif %})
+- **Health Checks**: `/health/alive/` (liveness) and `/health/health/` (database check)
 
 {% endif -%}
 ## Performance Optimization

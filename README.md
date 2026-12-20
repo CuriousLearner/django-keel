@@ -67,7 +67,7 @@ Before diving in, here's what's **included by default**, **optional**, or **plan
 | **Docker + Compose**                   | ✅ Included | Local development                        |
 | **pytest + coverage**                  | ✅ Included | Coverage reported to Codecov in CI       |
 | **ruff + ty**                          | ✅ Included | Code quality enforced                    |
-| **Health/readiness endpoints**         | ✅ Included | `/health/` and `/ready/`                 |
+| **Health/readiness endpoints**         | ✅ Included | `/health/alive/` and `/health/health/`   |
 
 ### API & Frontend
 
@@ -501,7 +501,7 @@ copier copy gh:CuriousLearner/django-keel your-project-name
 ```
 your-project/
 ├── apps/                      # Django applications
-│   ├── core/                 # Core functionality (health checks, feature flags, etc.)
+│   ├── core/                 # Core functionality (feature flags, etc.)
 │   ├── users/                # Custom user model
 │   ├── api/                  # API endpoints (if selected)
 │   ├── teams/                # Multi-tenant teams (if selected)

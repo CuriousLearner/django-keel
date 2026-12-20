@@ -10,7 +10,7 @@ tracking, which is enabled separately by the "Include Sentry error tracking?" pr
 ### Minimal
 
 - Structured JSON logging
-- Health and readiness endpoints (`/health/`, `/ready/`)
+- Health and readiness endpoints (`/health/alive/`, `/health/health/`)
 
 ### Standard
 

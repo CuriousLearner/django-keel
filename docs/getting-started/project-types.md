@@ -106,7 +106,7 @@ deployment_targets: render     # Easy PaaS hosting
 - ✅ **CORS** - Cross-origin requests configured
 - ✅ **Rate Limiting** - API throttling
 - ✅ **Celery** - Background task processing
-- ✅ **Health Checks** - `/health/` and `/ready/` endpoints
+- ✅ **Health Checks** - `/health/alive/` and `/health/health/` endpoints
 
 ### Use Cases
 

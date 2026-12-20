@@ -8,31 +8,6 @@ from django.urls import reverse
 from rest_framework import status
 
 
-# Health Check Tests
-
-
-@pytest.mark.django_db
-def test_health_check_endpoint(api_client):
-    """Test that health check endpoint returns 200."""
-    url = reverse("health-check")
-    response = api_client.get(url)
-
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json()["status"] == "healthy"
-
-
-@pytest.mark.django_db
-def test_readiness_check_endpoint(api_client):
-    """Test that readiness check endpoint works."""
-    url = reverse("readiness-check")
-    response = api_client.get(url)
-
-    # May return 200 or 503 depending on database/cache availability
-    assert response.status_code in [status.HTTP_200_OK, status.HTTP_503_SERVICE_UNAVAILABLE]
-    assert "ready" in response.json()
-    assert "checks" in response.json()
-
-
 # Authentication Tests
 
 
@@ -128,7 +103,7 @@ def test_api_filtering(authenticated_api_client, multiple_users):
 @pytest.mark.django_db
 def test_api_returns_json(api_client):
     """Test that API returns JSON responses."""
-    url = reverse("health-check")
+    url = reverse("alive_health")
     response = api_client.get(url)
 
     assert response["Content-Type"] == "application/json"
@@ -160,7 +135,7 @@ def test_api_404_returns_json(api_client):
 @pytest.mark.django_db
 def test_api_invalid_method(api_client):
     """Test that health endpoint handles different methods gracefully."""
-    url = reverse("health-check")
+    url = reverse("alive_health")
     # Health check may accept all methods or restrict to GET
     response = api_client.post(url)
 
@@ -179,7 +154,7 @@ def test_api_response_time(api_client):
     """Test that API responds in reasonable time."""
     import time
 
-    url = reverse("health-check")
+    url = reverse("alive_health")
     start = time.time()
     response = api_client.get(url)
     duration = time.time() - start
@@ -210,7 +185,7 @@ def test_api_cors_headers(api_client):
 @pytest.mark.django_db
 def test_api_rate_limiting(api_client):
     """Test that rate limiting is configured."""
-    url = reverse("health-check")
+    url = reverse("alive_health")
 
     # Make multiple requests
     responses = []

@@ -367,7 +367,7 @@ Before deploying to production, ensure:
 - [ ] Rollback procedure documented
 - [ ] Zero-downtime deployment tested
 - [ ] Database migration strategy defined
-- [ ] Health check endpoint working (`/health/`)
+- [ ] Health check endpoints working (`/health/alive/`, `/health/health/`)
 
 ### Documentation
 - [ ] Deployment runbook created
@@ -412,7 +412,7 @@ Before deploying to production, ensure:
 **Symptoms:** App marked unhealthy, keeps restarting
 
 **Solutions:**
-1. Check `/health/` endpoint returns 200
+1. Check `/health/alive/` and `/health/health/` return 200
 2. Verify database migrations ran
 3. Check container logs for startup errors
 4. Increase health check grace period

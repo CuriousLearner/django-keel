@@ -156,7 +156,7 @@ primary_region = "iad"  # Change to your preferred region
   min_machines_running = 1
 
 [[http_service.checks]]
-  path = "/health/"
+  path = "/health/health/"
 ```
 
 ### Database
@@ -291,7 +291,7 @@ fly machines list
 
 ### Health Checks
 
-Fly.io automatically monitors `/health/` endpoint:
+Fly.io stops routing to a machine while its `/health/health/` check fails, for example when Django can't reach the database:
 
 ```bash
 # Check health
@@ -429,9 +429,9 @@ graph LR
 
 ## Health Monitoring
 
-The generated project serves `/health/` and `/ready/` from `apps/core` (with
-database and cache checks), and `fly.toml` points its HTTP health check at
-`/health/`. No extra setup is needed.
+The generated project serves `/health/alive/` and `/health/health/` (with a
+database check) from django-alive, and `fly.toml` points its HTTP health check
+at `/health/health/`. No extra setup is needed.
 
 ## Advanced Features
 
