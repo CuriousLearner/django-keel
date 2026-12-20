@@ -7,124 +7,49 @@ on:
   workflow_dispatch: # Allow manual triggering
 
 jobs:
-  full-matrix-test:
-    name: Full Test Matrix
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.12", "3.13", "3.14", "3.15"]
-        django-version: ["5.2", "6.0", "6.1"]
-        dependency-manager: [uv, poetry]
-        database: [postgresql, sqlite-dev-postgres-prod]
-        # Django 5.2 and 6.0 do not support Python 3.15; copier.yml rejects these combos
-        exclude:
-          - python-version: "3.15"
-            django-version: "5.2"
-          - python-version: "3.15"
-            django-version: "6.0"
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install Copier
-        run: pip install copier
-
-      - name: Generate project
-        run: |
-          copier copy --vcs-ref=HEAD . ../test_project \
-            --data project_name="Test Project" \
-            --data project_slug=test_project \
-            --data project_description="Test project for CI" \
-            --data author_name="CI Test" \
-            --data author_email="ci@test.local" \
-            --data python_version="${{ matrix.python-version }}" \
-            --data django_version="${{ matrix.django-version }}" \
-            --data dependency_manager="${{ matrix.dependency-manager }}" \
-            --data database="${{ matrix.database }}" \
-            --defaults \
-            --trust
-
-      - name: Verify generation
-        run: |
-          cd ../test_project
-          test -f pyproject.toml
-          echo "✅ Project generated successfully"
-
-  template-consistency:
-    name: Template Consistency Check
+  all-options:
+    name: All-options project with fresh dependencies
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Check for debug statements
-        run: |
-          echo "Checking for debug statements..."
-          status=0
-          grep -r "print(\|pdb\|breakpoint()" template/ --include="*.py" --include="*.py.jinja" || status=$?
-          if [ "$status" -eq 0 ]; then
-            echo "Debug statements found"
-            exit 1
-          elif [ "$status" -ne 1 ]; then
-            echo "grep failed (exit $status)"
-            exit "$status"
-          fi
-          echo "No debug statements found"
-
-      - name: Verify all Jinja files are valid
-        run: |
-          pip install jinja2
-          python -c "
-          import sys
-          from jinja2 import Environment, FileSystemLoader, TemplateSyntaxError
-          from pathlib import Path
-
-          errors = []
-          for file in Path('template').rglob('*.jinja'):
-              try:
-                  env = Environment(loader=FileSystemLoader(file.parent))
-                  env.get_template(file.name)
-              except TemplateSyntaxError as e:
-                  errors.append(f'{file}: {e}')
-
-          if errors:
-              print('Jinja syntax errors found:')
-              for error in errors:
-                  print(error)
-              sys.exit(1)
-          print('✅ All Jinja templates are valid')
-          "
-
-  performance-test:
-    name: Template Generation Performance
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
 
-      - name: Install Copier
-        run: pip install copier
-
-      - name: Benchmark template generation
+      # Copier locks the project's dependencies while generating it, so every run
+      # tests the newest releases the generated project's 7-day cooldown allows.
+      - name: Generate project
         run: |
-          echo "Testing generation speed..."
-          time copier copy --vcs-ref=HEAD . ../test_project --data project_name="Test Project" --data project_slug=test_project --data project_description="Test project for CI" --data author_name="CI Test" --data author_email="ci@test.local" --defaults --trust
+          uvx --from 'copier>=9.19.1,<10' copier copy . ../all_options --vcs-ref=HEAD \
+            --data project_name="All Options" \
+            --data project_slug=all_options \
+            --data project_description="Every option enabled" \
+            --data author_name="Django Keel CI" \
+            --data author_email="ci@django-keel.test" \
+            --data-file .github/all-options.yml \
+            --defaults \
+            --trust
 
-          echo "Project size:"
-          du -sh ../test_project
+      - name: Lint and test generated project
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.test
+          SECRET_KEY: ci-not-a-real-secret
+        run: |
+          cd ../all_options
+          uv sync --all-extras
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run ty check
+          uv run pytest -q
 
   notify:
     name: Notify on Failure
-    needs: [full-matrix-test, template-consistency, performance-test]
+    needs: [all-options]
     runs-on: ubuntu-latest
     if: failure()
     permissions:
