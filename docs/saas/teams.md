@@ -52,6 +52,7 @@ class TeamMember(models.Model):
 - `is_owner()` - Check if owner
 - `is_admin()` - Check if admin or owner
 - `can_manage_members()` - Check if can add/remove members
+- `can_manage_billing()` - Check if can start a checkout for the team (owners only)
 
 ### TeamInvitation
 
