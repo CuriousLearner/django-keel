@@ -9,8 +9,14 @@ locals {
       value = "config.settings.prod"
     },
     {
+      # Requests reach the app on the ALB's own DNS name until a domain points at it
       name  = "DJANGO_ALLOWED_HOSTS"
-      value = var.allowed_hosts
+      value = join(",", compact([var.allowed_hosts, aws_lb.main.dns_name]))
+    },
+    {
+      # Without a custom domain the ALB has no HTTPS listener to redirect to
+      name  = "SECURE_SSL_REDIRECT"
+      value = tostring(var.domain_name != "")
     },
     {
       name  = "DEBUG"

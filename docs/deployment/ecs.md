@@ -305,7 +305,7 @@ Terraform creates alarms for:
 
 ## Custom Domain
 
-HTTPS is only available with a custom domain. Set it in tfvars:
+HTTPS is only available with a custom domain. Without one, the app is served over plain HTTP on the ALB's DNS name: Terraform adds that host to `DJANGO_ALLOWED_HOSTS` and turns off Django's HTTPS redirect. Production session and CSRF cookies are HTTPS-only, so sign-in needs the custom domain. Set it in tfvars:
 
 ```hcl
 # terraform.tfvars

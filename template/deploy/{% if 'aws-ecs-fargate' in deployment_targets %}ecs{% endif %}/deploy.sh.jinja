@@ -83,8 +83,8 @@ init_terraform() {
 
     cd "$TERRAFORM_DIR"
 
-    # Initialize with backend config if S3 backend is used
-    if grep -q "backend \"s3\"" main.tf; then
+    # Initialize with backend config if the S3 backend block is uncommented
+    if grep -qE '^[[:space:]]*backend "s3"' main.tf; then
         BACKEND_BUCKET="${PROJECT_NAME}-terraform-state-${AWS_ACCOUNT_ID}"
 
         # Create S3 bucket for state if it doesn't exist
@@ -221,7 +221,7 @@ aws_region       = "${AWS_REGION}"
 # Django configuration
 django_secret_key = "${DJANGO_SECRET_KEY}"
 django_debug      = false
-allowed_hosts     = "${PROJECT_NAME}.${AWS_REGION}.elb.amazonaws.com"
+allowed_hosts     = ""  # Your domain(s), comma-separated; Terraform always allows the ALB's DNS name
 
 # Container resources
 container_cpu    = $([ "$ENVIRONMENT" = "production" ] && echo "1024" || echo "512")
@@ -479,9 +479,9 @@ full_deployment() {
     build_docker_image
     push_to_ecr
 
-    # Update service with new image
-    update_ecs_service
+    # Migrate before the new image takes traffic
     run_migrations
+    update_ecs_service
     show_deployment_info
 }
 
