@@ -1,0 +1,69 @@
+"""Fly.io deploy config checks: fly.toml, deploy/flyio/deploy.sh and the deploy workflow."""
+import tomllib
+{%- if ci_provider in ['github-actions', 'both'] %}
+
+import yaml
+{%- endif %}
+from django.conf import settings
+
+BASE_DIR = settings.BASE_DIR
+FLY_TOML = tomllib.loads((BASE_DIR / "fly.toml").read_text())
+DEPLOY_SCRIPT = (BASE_DIR / "deploy/flyio/deploy.sh").read_text()
+{%- if ci_provider in ['github-actions', 'both'] %}
+WORKFLOW = yaml.safe_load((BASE_DIR / ".github/workflows/deploy-flyio.yml").read_text())
+JOBS = WORKFLOW["jobs"]
+
+
+def has_token(env):
+    return "FLY_API_TOKEN" in (env or {})
+
+
+def test_deploy_token_stays_out_of_pull_request_code():
+    """Only deploy jobs and the preview's flyctl steps get the token; the test job runs PR code."""
+    assert not has_token(WORKFLOW.get("env"))
+    test_job = JOBS["test"]
+    assert not has_token(test_job.get("env"))
+    assert not any(has_token(step.get("env")) for step in test_job["steps"])
+    assert not has_token(JOBS["preview"].get("env"))
+    for step in JOBS["preview"]["steps"]:
+        if has_token(step.get("env")):
+            assert "flyctl" in step["run"], step["name"]
+
+
+def test_closing_a_pull_request_cleans_up_its_preview():
+    """Cleanup needs the closed event, and Fly Postgres clusters are apps to destroy."""
+    pull_request = WORKFLOW[True]["pull_request"]  # PyYAML reads the "on" key as YAML 1.1 true
+    assert "closed" in pull_request["types"]
+    for name in ("test", "preview"):
+        assert "github.event.action != 'closed'" in JOBS[name]["if"]
+    cleanup = "\n".join(step.get("run", "") for step in JOBS["cleanup-preview"]["steps"])
+    assert "flyctl apps destroy $APP_NAME-db" in cleanup
+
+
+def test_preview_secrets_match_settings():
+    """Settings read DJANGO_ALLOWED_HOSTS, and the secret key must not be derivable from the PR."""
+    steps = JOBS["preview"]["steps"]
+    setup = next(s for s in steps if s.get("name") == "Create or update preview app")
+    assert "DJANGO_ALLOWED_HOSTS=" in setup["run"]
+    assert " ALLOWED_HOSTS=" not in setup["run"]
+    secret_line = next(line for line in setup["run"].splitlines() if "DJANGO_SECRET_KEY=" in line)
+    assert "github." not in secret_line
+{%- endif %}
+
+
+def test_deploy_script_deploys_the_app_it_was_given():
+    """Without --app, fly deploy targets fly.toml's app, so --app x-staging deployed to production."""
+    deploys = [line for line in DEPLOY_SCRIPT.splitlines() if line.strip().startswith("fly deploy")]
+    assert deploys
+    assert all('--app "$APP_NAME"' in line for line in deploys)
+{%- if background_tasks in ['celery', 'both'] %}
+
+
+def test_celery_worker_runs_with_a_broker():
+    """fly.toml runs a worker process group, and deploy.sh gives it CELERY_BROKER_URL."""
+    processes = FLY_TOML["processes"]
+    assert processes["app"] == ""  # the image's CMD, the web server
+    assert processes["worker"].startswith("celery -A config worker")
+    assert FLY_TOML["http_service"]["processes"] == ["app"]
+    assert 'CELERY_BROKER_URL="$REDIS_URL"' in DEPLOY_SCRIPT
+{%- endif %}

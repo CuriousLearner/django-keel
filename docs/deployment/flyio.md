@@ -202,16 +202,16 @@ Fly.io automatically routes users to the nearest region.
 
 ### Celery Worker and Beat
 
-Add process groups to `fly.toml` so worker and beat machines run from the same image:
+With Celery enabled, the generated `fly.toml` already runs a worker process group from the same image (an empty `app` command runs the image's `CMD`). Celery reads its broker from `CELERY_BROKER_URL`, which `deploy/flyio/deploy.sh` sets to the Redis URL. For scheduled tasks, add a beat group:
 
 ```toml
 [processes]
-  app = "gunicorn config.wsgi:application --bind 0.0.0.0:8000"
+  app = ""
   worker = "celery -A config worker -l info"
   beat = "celery -A config beat -l info"
 ```
 
-Make sure `[http_service]` keeps `processes = ["app"]` so only web machines receive traffic, then:
+`[http_service]` keeps `processes = ["app"]` so only web machines receive traffic, then:
 
 ```bash
 fly deploy
