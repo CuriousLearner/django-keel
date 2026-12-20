@@ -43,8 +43,9 @@ services:
       POSTGRES_PASSWORD: {{ project_slug }}_password
     volumes:
       - postgres_data:/var/lib/postgresql
+    # Backing services publish on localhost only; Docker-published ports bypass host firewalls
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U {{ project_slug }}_user -d {{ project_slug }}_db"]
       interval: 10s
@@ -55,7 +56,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -130,8 +131,8 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 {% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}
 
   vite:
@@ -171,7 +172,7 @@ services:
       - POSTGRES_PWD={{ project_slug }}_password
       - POSTGRES_SEEDS=db
     ports:
-      - "7233:7233"
+      - "127.0.0.1:7233:7233"
     healthcheck:
       test: ["CMD", "temporal", "workflow", "list", "--address", "temporal:7233"]
       interval: 10s
@@ -186,7 +187,7 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - TEMPORAL_CORS_ORIGINS=http://localhost:3000
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
 
   temporal-worker:
     build: .
@@ -212,8 +213,8 @@ services:
   jaeger:
     image: jaegertracing/all-in-one:latest
     ports:
-      - "16686:16686"  # UI
-      - "4318:4318"    # OTLP gRPC
+      - "127.0.0.1:16686:16686"  # UI
+      - "127.0.0.1:4318:4318"    # OTLP HTTP
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
 {% endif %}

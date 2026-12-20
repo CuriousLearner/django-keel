@@ -584,6 +584,20 @@ def test_compose_db_volume_uses_postgres_18_layout(generate):
     assert compose["services"]["db"]["volumes"] == ["postgres_data:/var/lib/postgresql"]
 
 
+def test_compose_backing_services_publish_on_localhost(generate):
+    """Docker publishes ports on every interface by default, past host firewalls, so
+    backing services such as Postgres (committed password), Redis (no password) and
+    Mailpit (password-reset links) must publish on 127.0.0.1 only."""
+    project = generate(background_tasks="both", observability_level="full")
+    services = yaml.safe_load((project / "docker-compose.yml").read_text())["services"]
+
+    for name, service in services.items():
+        if name in {"web", "vite", "nextjs"}:
+            continue
+        for port in service.get("ports", []):
+            assert port.startswith("127.0.0.1:"), f"{name} publishes {port} on all interfaces"
+
+
 def test_devcontainer_installs_dev_extras(generate):
     """The uv post-create step must install the dev extra (ruff, pytest, ty),
     matching the repo's `uv sync --all-extras` convention; plain `uv sync` skips
