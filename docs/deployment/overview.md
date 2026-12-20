@@ -122,6 +122,7 @@ deploy/render/
 ├── build.sh              # Build script
 └── README.md
 render.yaml               # Blueprint config (root)
+.python-version           # Python version Render installs (root)
 ```
 
 ### Fly.io
