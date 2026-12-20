@@ -6,7 +6,7 @@ on:
       - main
       - production
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
     inputs:
       environment:
@@ -18,15 +18,16 @@ on:
           - production
           - staging
 
+# FLY_API_TOKEN is set only on the jobs and steps that run flyctl, never where
+# repository code runs.
 env:
-  FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
   PYTHON_VERSION: '{{ python_version }}'
 
 jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,6 +73,8 @@ jobs:
     name: Deploy to Staging
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    env:
+      FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,6 +131,9 @@ jobs:
     environment:
       name: production
       url: https://{{ project_slug }}.fly.dev
+
+    env:
+      FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -213,7 +219,7 @@ jobs:
   preview:
     name: Deploy Preview
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
 
     environment:
       name: preview-pr-{% raw %}${{ github.event.number }}{% endraw %}
@@ -228,12 +234,14 @@ jobs:
       - name: Generate preview app name
         id: app-name
         run: |
-          echo "name={{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}" >> $GITHUB_OUTPUT
+          echo "name={{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}" >> "$GITHUB_OUTPUT"
 
       - name: Create or update preview app
+        env:
+          FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
         run: |
           # Check if app exists
-          if flyctl apps list | grep -q "{% raw %}${{ steps.app-name.outputs.name }}{% endraw %}"; then
+          if flyctl status --app "{% raw %}${{ steps.app-name.outputs.name }}{% endraw %}" > /dev/null 2>&1; then
             echo "Preview app exists, updating..."
           else
             echo "Creating new preview app..."
@@ -242,6 +250,8 @@ jobs:
             # Create small database for preview
             flyctl postgres create \
               --name {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}-db \
+              --org personal \
+              --region iad \
               --initial-cluster-size 1 \
               --vm-size shared-cpu-1x \
               --volume-size 1
@@ -252,13 +262,15 @@ jobs:
 
             # Set basic secrets
             flyctl secrets set \
-              DJANGO_SECRET_KEY="preview-{% raw %}${{ github.event.number }}{% endraw %}-{% raw %}${{ github.sha }}{% endraw %}" \
+              DJANGO_SECRET_KEY="$(openssl rand -hex 32)" \
               DEBUG=False \
-              ALLOWED_HOSTS="{% raw %}${{ steps.app-name.outputs.name }}{% endraw %}.fly.dev" \
+              DJANGO_ALLOWED_HOSTS="{% raw %}${{ steps.app-name.outputs.name }}{% endraw %}.fly.dev" \
               --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}
           fi
 
       - name: Deploy preview
+        env:
+          FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
         run: |
           flyctl deploy \
             --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %} \
@@ -311,6 +323,8 @@ jobs:
     name: Cleanup Preview
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    env:
+      FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
 
     steps:
       - name: Setup Fly.io CLI
@@ -323,8 +337,8 @@ jobs:
           # Delete app
           flyctl apps destroy $APP_NAME --yes || true
 
-          # Delete database
-          flyctl postgres destroy $APP_NAME-db --yes || true
+          # Delete database (Fly Postgres clusters are apps)
+          flyctl apps destroy $APP_NAME-db --yes || true
 
       - name: Comment on PR
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

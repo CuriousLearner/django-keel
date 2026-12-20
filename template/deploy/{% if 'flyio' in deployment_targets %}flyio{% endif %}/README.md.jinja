@@ -116,10 +116,10 @@ fly secrets set DJANGO_SECRET_KEY="$(python -c 'from django.core.management.util
 fly secrets set DEBUG=False
 fly secrets set DJANGO_ALLOWED_HOSTS="{{ project_slug }}.fly.dev"
 
-{% if cache == 'redis' -%}
-# Optional: Redis (if using cache/Celery)
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
+# Redis{% if background_tasks in ['celery', 'both'] %}, also the Celery broker{% endif %}
 fly redis create
-fly secrets set REDIS_URL="<redis-connection-string>"
+fly secrets set REDIS_URL="<redis-connection-string>"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="<redis-connection-string>"{% endif %}
 {% endif -%}
 
 {% if use_sentry -%}
@@ -329,16 +329,11 @@ Or use A/AAAA records (shown in `fly certs show`).
 {% if background_tasks in ['celery', 'both'] -%}
 ### Celery Workers
 
-Create a separate machine for Celery workers:
+`fly.toml` runs the Celery worker as its own `worker` process group, next to the
+web server in `app`. Each deploy updates both; scale them separately:
 
 ```bash
-# Create worker process in fly.toml
-[processes]
-  app = "gunicorn config.wsgi:application"
-  worker = "celery -A config worker -l info"
-
-# Deploy worker
-fly deploy --process worker
+fly scale count app=2 worker=1
 ```
 
 {% endif -%}
@@ -399,6 +394,10 @@ fly auth token
 2. Add the token to GitHub Secrets:
    - Go to Settings → Secrets → Actions
    - Add `FLY_API_TOKEN` with your token
+
+The workflow gives `FLY_API_TOKEN` only to the deploy jobs and the preview steps that run
+`flyctl`; the test job, which runs the pull request's code, never sees it. Preview deploys
+create apps and Postgres clusters, so the token needs access to your organization.
 
 ### Features
 

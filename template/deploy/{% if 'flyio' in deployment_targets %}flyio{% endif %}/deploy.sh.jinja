@@ -96,7 +96,7 @@ setup_postgres() {
     print_status "PostgreSQL setup complete"
 }
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 setup_redis() {
     print_status "Setting up Redis..."
 
@@ -111,9 +111,10 @@ setup_redis() {
             --no-replicas \
             --plan "Free"
 
-        # Get Redis URL and set it as secret
-        REDIS_URL=$(fly redis status "$APP_NAME-redis" --json | jq -r '.url')
-        fly secrets set REDIS_URL="$REDIS_URL" --app "$APP_NAME"
+        # Get the Redis URL (the "Private URL" row of the status table) and set it as a secret
+        REDIS_URL=$(fly redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')
+        [ -n "$REDIS_URL" ] || print_error "Could not read the Redis URL from 'fly redis status $APP_NAME-redis'"
+        fly secrets set REDIS_URL="$REDIS_URL"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="$REDIS_URL"{% endif %} --app "$APP_NAME"
     fi
 
     print_status "Redis setup complete"
@@ -183,9 +184,9 @@ deploy_app() {
 
     # Deploy the app
     if [ "$ENVIRONMENT" = "production" ]; then
-        fly deploy --strategy rolling --wait-timeout 300
+        fly deploy --app "$APP_NAME" --strategy rolling --wait-timeout 300
     else
-        fly deploy --wait-timeout 300
+        fly deploy --app "$APP_NAME" --wait-timeout 300
     fi
 
     print_status "Deployment complete"
@@ -253,7 +254,7 @@ main() {
     if ! check_app_exists; then
         create_app
         setup_postgres
-        {% if cache == 'redis' -%}
+        {% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
         setup_redis
         {% endif %}
         set_secrets
