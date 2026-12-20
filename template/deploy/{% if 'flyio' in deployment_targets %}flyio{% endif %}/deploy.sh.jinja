@@ -163,10 +163,12 @@ set_secrets() {
             STRIPE_LIVE_SECRET_KEY="$STRIPE_LIVE_SECRET_KEY" \
             STRIPE_LIVE_MODE="True" \
             --app "$APP_NAME"
+        {%- if stripe_mode == 'basic' %}
 
         if [ -n "${STRIPE_WEBHOOK_SECRET:-}" ]; then
-            fly secrets set {% if stripe_mode == 'advanced' %}DJSTRIPE_WEBHOOK_SECRET{% else %}STRIPE_WEBHOOK_SECRET{% endif %}="$STRIPE_WEBHOOK_SECRET" --app "$APP_NAME"
+            fly secrets set STRIPE_WEBHOOK_SECRET="$STRIPE_WEBHOOK_SECRET" --app "$APP_NAME"
         fi
+        {%- endif %}
     fi
     {% endif %}
 

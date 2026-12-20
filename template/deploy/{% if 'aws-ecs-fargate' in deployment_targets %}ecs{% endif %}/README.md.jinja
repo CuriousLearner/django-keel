@@ -214,7 +214,7 @@ ECS Service (Fargate)
 RDS PostgreSQL / Aurora Serverless
    |
    v
-S3 (Static/Media Files)
+S3 (Media Files)
 ```
 
 ## Configuration
@@ -295,21 +295,10 @@ Benefits of Aurora Serverless:
 
 ## Static & Media Files
 
-Configure S3 for static and media files:
-
-```python
-# settings/prod.py
-AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME")
-AWS_S3_REGION_NAME = env("AWS_REGION", default="us-east-1")
-AWS_S3_CUSTOM_DOMAIN = f"{AWS_STORAGE_BUCKET_NAME}.s3.amazonaws.com"
-
-# Static files
-STATICFILES_STORAGE = "storages.backends.s3boto3.S3StaticStorage"
-
-# Media files
-DEFAULT_FILE_STORAGE = "storages.backends.s3boto3.S3Boto3Storage"
-```
-
+Static files are collected into the image at build time and served by WhiteNoise.
+{% if media_storage == 'aws-s3' %}
+Media uploads go to the bucket in `terraform/storage.tf`, which blocks public access. Uploads stay private, and django-storages links to them with presigned URLs that expire after an hour (`AWS_QUERYSTRING_EXPIRE`). Setting `AWS_S3_CUSTOM_DOMAIN` turns that signing off unless you also set up CloudFront signed URLs (`AWS_CLOUDFRONT_KEY_ID` and `AWS_CLOUDFRONT_KEY`).
+{% endif %}
 ## DNS and Domain Configuration
 
 ### Route53 Setup (Optional)

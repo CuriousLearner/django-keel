@@ -172,15 +172,15 @@ def handle_subscription_deleted(sender, event, **kwargs):
     logger.info(f"Subscription deleted: {subscription['id']}")
 
 {% if use_teams %}
-    # Deactivate team if subscription is deleted
+    # Record the cancellation but keep the team: get_active_subscription() already
+    # stops granting paid access, and members keep the team and its data.
     try:
         djstripe_subscription = Subscription.objects.get(id=subscription["id"])
         if hasattr(djstripe_subscription, "subscription_metadata") and djstripe_subscription.subscription_metadata.team:
             team = djstripe_subscription.subscription_metadata.team
             team.subscription_status = "canceled"
-            team.is_active = False
             team.save()
-            logger.info(f"Deactivated team: {team.name}")
+            logger.info(f"Team subscription canceled: {team.name}")
     except Subscription.DoesNotExist:
         logger.error(f"Subscription not found: {subscription['id']}")
 {% endif %}

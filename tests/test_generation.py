@@ -409,7 +409,7 @@ def test_nextjs_wired_into_compose(generate):
         (generate(project_slug="nx_next", frontend="nextjs") / "docker-compose.yml").read_text()
     )
     assert "nextjs" in nextjs["services"]
-    assert "3000:3000" in nextjs["services"]["nextjs"]["ports"]
+    assert "127.0.0.1:3000:3000" in nextjs["services"]["nextjs"]["ports"]
 
     htmx = yaml.safe_load(
         (
@@ -500,24 +500,32 @@ def test_devcontainer_json_is_valid_minimal(generate):
     config = json.loads(content)
     assert config["service"] == "web"
     assert 8000 in config["forwardPorts"]
-    assert 6379 not in config["forwardPorts"]
+    assert "redis:6379" not in config["forwardPorts"]
 
 
-def test_devcontainer_json_is_valid_all_options(generate):
-    """Test that devcontainer.json is valid JSON with all conditional options enabled."""
+@pytest.mark.parametrize(
+    "frontend,dev_server", [("htmx-tailwind", "vite:5173"), ("nextjs", "nextjs:3000")]
+)
+def test_devcontainer_json_is_valid_all_options(generate, frontend, dev_server):
+    """Ports served outside the web container forward from the compose service that
+    serves them ("service:port"), and every forwarded port has a label."""
     project = generate(
         cache="redis",
-        frontend="htmx-tailwind",
-        frontend_bundling="vite",
+        frontend=frontend,
         background_tasks="temporal",
         observability_level="full",
     )
     content = (project / ".devcontainer/devcontainer.json").read_text()
     config = json.loads(content)
-    assert 6379 in config["forwardPorts"]
-    assert 5173 in config["forwardPorts"]
-    assert 7233 in config["forwardPorts"]
-    assert 16686 in config["forwardPorts"]
+    services = yaml.safe_load((project / "docker-compose.yml").read_text())["services"]
+
+    forwards = config["forwardPorts"]
+    assert {"redis:6379", dev_server, "temporal:7233", "jaeger:16686"} <= set(forwards)
+    for forward in forwards:
+        if forward != 8000:
+            name, port = forward.split(":")
+            assert any(p.endswith(f":{port}") for p in services[name]["ports"]), forward
+    assert set(config["portsAttributes"]) == {str(p) for p in forwards}
 
 
 def test_devcontainer_compose_override_is_valid_yaml(generate):
@@ -582,6 +590,21 @@ def test_compose_db_volume_uses_postgres_18_layout(generate):
     project = generate()
     compose = yaml.safe_load((project / "docker-compose.yml").read_text())
     assert compose["services"]["db"]["volumes"] == ["postgres_data:/var/lib/postgresql"]
+
+
+@pytest.mark.parametrize("frontend,dev_server", [("htmx-tailwind", "vite"), ("nextjs", "nextjs")])
+def test_compose_services_publish_on_localhost(generate, frontend, dev_server):
+    """Docker publishes ports on every interface by default, past host firewalls, so every
+    service, such as Postgres (committed password), Redis (no password), Mailpit
+    (password-reset links) and the DEBUG app, must publish on 127.0.0.1 only."""
+    project = generate(frontend=frontend, background_tasks="both", observability_level="full")
+    services = yaml.safe_load((project / "docker-compose.yml").read_text())["services"]
+    published = {name: svc["ports"] for name, svc in services.items() if "ports" in svc}
+
+    assert {"web", "db", "redis", "mailpit", dev_server, "temporal", "jaeger"} <= set(published)
+    for name, ports in published.items():
+        for port in ports:
+            assert port.startswith("127.0.0.1:"), f"{name} publishes {port} on all interfaces"
 
 
 def test_devcontainer_installs_dev_extras(generate):

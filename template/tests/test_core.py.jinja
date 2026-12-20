@@ -138,6 +138,82 @@ def test_whitenoise_middleware_loaded():
 {% endif -%}
 
 
+{% if media_storage == 'aws-s3' -%}
+def test_media_files_are_private():
+    """Uploads send no ACL, so the bucket keeps them private, and their URLs are
+    presigned with SigV4, which every S3 bucket accepts."""
+    from storages.backends.s3boto3 import S3Boto3Storage
+
+    storage = S3Boto3Storage(access_key="test", secret_key="test", bucket_name="media")
+
+    assert "ACL" not in storage._get_write_parameters("avatar.png")
+    assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.s3boto3 import S3Boto3Storage
+
+    storage = S3Boto3Storage(bucket_name="media")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
+{% elif media_storage == 'gcp-gcs' -%}
+def test_media_files_are_private():
+    """Uploads get no ACL, so the bucket keeps them private, and their URLs are signed."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from google.oauth2 import service_account
+    from storages.backends.gcloud import GoogleCloudStorage
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    credentials = service_account.Credentials.from_service_account_info(
+        {
+            "client_email": "media@test.iam.gserviceaccount.com",
+            "private_key": pem,
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }
+    )
+    storage = GoogleCloudStorage(bucket_name="media", project_id="test", credentials=credentials)
+
+    assert storage.default_acl is None
+    assert "X-Goog-Signature=" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.gcloud import GoogleCloudStorage
+
+    storage = GoogleCloudStorage(bucket_name="media")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
+{% elif media_storage == 'azure-storage' -%}
+def test_media_files_are_private():
+    """Media URLs carry an expiring SAS signature, so the container can stay private."""
+    from storages.backends.azure_storage import AzureStorage
+
+    storage = AzureStorage(account_name="test", account_key="dGVzdA==")
+
+    assert "sig=" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.azure_storage import AzureStorage
+
+    storage = AzureStorage(account_name="test", account_key="dGVzdA==")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
+{% endif -%}
+
+
 # Settings Tests
 
 

@@ -132,7 +132,7 @@ def test_billing_app_generated_when_stripe_advanced(generate):
     # .env.example keys must match what settings read
     env_example = (project / ".env.example").read_text()
     assert "STRIPE_TEST_SECRET_KEY" in env_example
-    assert "DJSTRIPE_WEBHOOK_SECRET" in env_example
+    assert "DJSTRIPE_WEBHOOK_SECRET" not in env_example  # dj-stripe keeps it per endpoint
 
 
 def test_billing_app_not_generated_when_stripe_disabled(generate):
@@ -460,6 +460,62 @@ def test_docker_deployment_generated(generate):
     assert "WORKDIR" in content
 
     assert (project / "docker-compose.yml").exists()
+
+
+def _dockerignored(path, patterns):
+    """Docker's .dockerignore matching: a pattern excludes a path when it matches the path
+    or one of its parent directories; `*` stays inside one directory and a leading `**/`
+    spans any number of them, including none."""
+    # shortcut: skips "!" re-include patterns; add them if the template ever uses one
+    escaped = (re.escape(p.rstrip("/")) for p in patterns if p and not p.startswith("#"))
+    regexes = [re.compile(e.replace(r"\*\*/", "(.*/)?").replace(r"\*", "[^/]*")) for e in escaped]
+    parts = path.split("/")
+    return any(r.fullmatch("/".join(parts[: i + 1])) for r in regexes for i in range(len(parts)))
+
+
+def test_dockerignore_keeps_secrets_out_of_images(generate):
+    """`COPY . .` bakes the build context into the image, so env files, database dumps,
+    deploy/ (Terraform state and tfvars) and bytecode caches must stay out at any depth."""
+    project = generate()
+    patterns = (project / ".dockerignore").read_text().splitlines()
+    excluded = [
+        ".env.fly",
+        "frontend/.env.local",
+        "backups/app_data_20260101_000000.json",
+        "deploy/ecs/terraform/terraform.tfstate",
+        "apps/users/__pycache__/models.cpython-314.pyc",
+    ]
+    kept = ["manage.py", "apps/users/models.py", "frontend/.npmrc"]
+
+    assert [p for p in excluded + kept if _dockerignored(p, patterns)] == excluded
+
+
+def test_gitignore_keeps_secrets_out_of_git(generate):
+    """Terraform state, tfvars and plans, env files and database dumps hold secrets;
+    the Terraform lock file and the example files stay tracked."""
+    project = generate()
+    tf = "deploy/ecs/terraform"
+    secrets = [
+        ".env.fly",
+        "backups/app_data_20260101_000000.json",
+        "deploy/flyio/backups/app_data_20260101_000000.json",
+        f"{tf}/.terraform/terraform.tfstate",
+        f"{tf}/terraform.tfstate",
+        f"{tf}/terraform.tfstate.backup",
+        f"{tf}/terraform.tfvars",
+        f"{tf}/tfplan",
+    ]
+    tracked = [".env.example", f"{tf}/.terraform.lock.hcl", f"{tf}/terraform.tfvars.example"]
+
+    subprocess.run(["git", "init", "-q"], cwd=project, check=True)
+    # Empty core.excludesFile keeps the developer's global ignores out of the check
+    ignored = subprocess.run(
+        ["git", "-c", "core.excludesFile=", "check-ignore", *secrets, *tracked],
+        cwd=project,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    assert ignored == secrets
 
 
 def test_compose_has_celery_services_when_celery_enabled(generate):
@@ -843,22 +899,24 @@ def test_jwt_without_api_skips_simplejwt(generate):
 
 
 def test_gcs_media_storage_configured(generate):
-    """GCS backend and settings are wired for gcp-gcs."""
+    """GCS backend and settings are wired for gcp-gcs, without a public upload ACL."""
     project = generate(media_storage="gcp-gcs")
 
     content = (project / "config/settings/base.py").read_text()
     assert "storages.backends.gcloud.GoogleCloudStorage" in content
     assert "GS_BUCKET_NAME" in content
+    assert "GS_DEFAULT_ACL" not in content
     assert "google" in (project / "pyproject.toml").read_text()
 
 
 def test_azure_media_storage_configured(generate):
-    """Azure backend and settings are wired for azure-storage."""
+    """Azure backend and settings are wired for azure-storage, with signed URLs."""
     project = generate(media_storage="azure-storage")
 
     content = (project / "config/settings/base.py").read_text()
     assert "storages.backends.azure_storage.AzureStorage" in content
     assert "AZURE_ACCOUNT_NAME" in content
+    assert "AZURE_URL_EXPIRATION_SECS" in content
     assert "azure" in (project / "pyproject.toml").read_text()
 
 

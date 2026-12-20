@@ -213,6 +213,15 @@ def get_billable_teams(user):
     return [m.team for m in memberships if m.can_manage_billing()]
 
 
+def get_team_subscription(team):
+    """Get the team's subscription unless it has ended (canceled or incomplete_expired)."""
+    if not team.stripe_subscription_id:
+        return None
+    return Subscription.objects.filter(id=team.stripe_subscription_id).exclude(
+        stripe_data__status__in=["canceled", "incomplete_expired"]
+    ).first()
+
+
 {% endif -%}
 def get_active_subscription(user):
     """Get user's active subscription."""
@@ -225,20 +234,14 @@ def get_active_subscription(user):
         # Get user's teams
         team_memberships = TeamMember.objects.filter(
             user=user,
-            is_active=True
+            is_active=True,
+            team__is_active=True,
         ).select_related("team")
 
         for membership in team_memberships:
-            # Check if team has active subscription
-            if membership.team.stripe_subscription_id:
-                try:
-                    subscription = Subscription.objects.get(
-                        id=membership.team.stripe_subscription_id,
-                        stripe_data__status__in=["active", "trialing"]
-                    )
-                    return subscription
-                except Subscription.DoesNotExist:
-                    continue
+            subscription = get_team_subscription(membership.team)
+            if subscription and subscription.status in ("active", "trialing"):
+                return subscription
 
         return None
     except Exception as e:

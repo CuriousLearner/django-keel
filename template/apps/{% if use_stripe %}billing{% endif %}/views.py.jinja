@@ -25,6 +25,7 @@ from .utils import (
     get_active_subscription,
     {% if use_teams -%}
     get_billable_teams,
+    get_team_subscription,
     {% endif -%}
 )
 {% endif -%}
@@ -91,9 +92,17 @@ class CheckoutView(LoginRequiredMixin, View):
         {% if use_teams and stripe_mode == 'advanced' -%}
         # The webhook links the subscription to this team, so only its owner may pick it.
         team_id = request.POST.get("team_id")
-        if not any(str(team.pk) == team_id for team in get_billable_teams(request.user)):
+        team = next((t for t in get_billable_teams(request.user) if str(t.pk) == team_id), None)
+        if team is None:
             messages.error(request, _("Choose a team you own to subscribe."))
             return redirect("billing:pricing")
+        # A second subscription would replace the first on the team, leaving it billing unlinked,
+        # so until it has ended the owner manages it, or fixes its payment, in the portal.
+        # shortcut: two checkouts opened before either is paid both get through; refuse the
+        # second in the checkout.session.completed handler if that happens in practice.
+        if get_team_subscription(team):
+            messages.info(request, _("This team already has a subscription."))
+            return redirect("billing:customer_portal")
         metadata["team_id"] = team_id
         {% endif -%}
 
