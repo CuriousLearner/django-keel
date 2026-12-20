@@ -1,7 +1,10 @@
 """Tests for billing decorators."""
+import json
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
+from django.urls import reverse
 from unittest.mock import Mock, patch
 
 from apps.billing.decorators import (
@@ -55,6 +58,7 @@ class TestSubscriptionRequiredDecorator:
             response = view(request)
 
         assert response.status_code == 302  # Redirect
+        assert response.url == reverse("billing:pricing")
 
     def test_unauthenticated_user(self, rf):
         """Test decorator redirects unauthenticated users."""
@@ -83,6 +87,7 @@ class TestSubscriptionRequiredDecorator:
 
         assert response.status_code == 403
         assert response["Content-Type"] == "application/json"
+        assert json.loads(response.content)["redirect"] == reverse("billing:pricing")
 
 
 @pytest.mark.django_db
@@ -116,6 +121,7 @@ class TestFeatureRequiredDecorator:
             response = view(request)
 
         assert response.status_code == 302
+        assert response.url == reverse("billing:pricing")
 
 
 @pytest.mark.django_db
@@ -137,7 +143,7 @@ class TestPlanRequiredDecorator:
 
         with (
             patch("apps.billing.decorators.get_active_subscription", return_value=mock_subscription),
-            patch("apps.billing.models.PlanConfiguration.objects.get", return_value=mock_plan_config),
+            patch("apps.billing.models.PlanConfiguration.for_subscription", return_value=mock_plan_config),
         ):
             response = view(request)
         {% else -%}
@@ -164,7 +170,7 @@ class TestPlanRequiredDecorator:
 
         with (
             patch("apps.billing.decorators.get_active_subscription", return_value=mock_subscription),
-            patch("apps.billing.models.PlanConfiguration.objects.get", return_value=mock_plan_config),
+            patch("apps.billing.models.PlanConfiguration.for_subscription", return_value=mock_plan_config),
         ):
             response = view(request)
         {% else -%}
@@ -175,6 +181,7 @@ class TestPlanRequiredDecorator:
         {% endif -%}
 
         assert response.status_code == 302
+        assert response.url == reverse("billing:pricing")
 
 
 @pytest.mark.django_db
@@ -208,6 +215,7 @@ class TestUsageLimitCheckDecorator:
             response = view(request)
 
         assert response.status_code == 302
+        assert response.url == reverse("billing:pricing")
 
     def test_over_limit_ajax(self, user, rf):
         """Test decorator returns 429 for AJAX when over limit."""

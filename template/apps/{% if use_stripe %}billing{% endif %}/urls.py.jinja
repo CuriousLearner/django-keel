@@ -19,7 +19,6 @@ from .views import (
     CustomerPortalView,
     SubscriptionView,
     UsageStatsView,
-    UpdateUsageView,
 )
 {% endif -%}
 
@@ -43,9 +42,8 @@ urlpatterns = [
     {% endif -%}
 
     {% if stripe_mode == 'advanced' -%}
-    # Usage tracking (AJAX endpoints)
+    # Usage tracking (AJAX endpoint)
     path("usage/stats/", UsageStatsView.as_view(), name="usage_stats"),
-    path("usage/update/", UpdateUsageView.as_view(), name="update_usage"),
     {% endif -%}
 
     # Webhooks

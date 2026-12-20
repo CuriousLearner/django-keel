@@ -168,8 +168,8 @@ def handle_subscription_updated(sender, event, **kwargs):
         # Update metadata if features changed
         if hasattr(djstripe_subscription, "subscription_metadata"):
             metadata = djstripe_subscription.subscription_metadata
-            # Update features based on plan
-            # This is where you'd sync plan features from PlanConfiguration
+            # Plan features and limits are read from PlanConfiguration on every check,
+            # so only per-subscription overrides belong in the metadata.
             metadata.save()
         {% if use_teams %}
 
