@@ -94,7 +94,7 @@ Visit `/admin/waffle/` to manage flags, switches, and samples.
 2. Click "Add Flag"
 3. Configure:
    - **Name**: `new_dashboard`
-   - **Everyone**: Off (default)
+   - **Everyone**: Unknown (default). Yes or No turns the flag on or off for everyone and overrides the settings below
    - **Percent**: 0 (or 10 for 10% rollout)
    - **Superusers**: On (enable for staff testing)
    - **Groups**: Select specific groups
@@ -108,7 +108,6 @@ from waffle.models import Flag
 # Create a flag
 flag = Flag.objects.create(
     name="new_dashboard",
-    everyone=False,
     percent=10.0,  # 10% of users
     superusers=True,
 )
@@ -300,9 +299,9 @@ flag.save()
 Enable for internal users first:
 
 ```python
-# Enable for superusers only
+# Enable for superusers only (everyone=False would turn it off for them too)
 flag.superusers = True
-flag.everyone = False
+flag.everyone = None
 
 # Then enable for beta testers group
 beta_group = Group.objects.get(name="Beta Testers")
@@ -315,22 +314,19 @@ flag.save()
 
 ### A/B Testing
 
-Split users into control and treatment groups:
+Split users into control and treatment groups with a single flag: visitors with it on get the new variant, everyone else is the control group. Waffle stores each visitor's result in a cookie, so they stay in their group on later requests. Two separate 50% flags would draw independently and overlap.
 
 ```python
-# Create two flags for A/B test
-flag_a = Flag.objects.create(name="checkout_v1", percent=50.0)
-flag_b = Flag.objects.create(name="checkout_v2", percent=50.0)
+# About half of visitors get checkout v2
+Flag.objects.create(name="checkout_v2", percent=50.0)
 
 # In view
-if flag_is_active(request, "checkout_v2"):
-    return checkout_v2(request)
-else:
-    return checkout_v1(request)
+variant = "v2" if flag_is_active(request, "checkout_v2") else "v1"
+analytics.track("checkout_started", {"variant": variant})
 
-# Track conversions
-if flag_is_active(request, "checkout_v2"):
-    analytics.track("purchase", {"variant": "v2"})
+if variant == "v2":
+    return checkout_v2(request)
+return checkout_v1(request)
 ```
 
 ### Emergency Kill Switch
@@ -498,25 +494,6 @@ from waffle import switch_is_active
 # Works for all users (anonymous or authenticated)
 if switch_is_active("new_feature"):
     show_feature()
-```
-
-### Performance Issues
-
-**Cache flag lookups:**
-```python
-from django.core.cache import cache
-from waffle import flag_is_active
-
-
-def get_flag_status(request, flag_name):
-    cache_key = f"flag_{flag_name}_{request.user.id}"
-    status = cache.get(cache_key)
-
-    if status is None:
-        status = flag_is_active(request, flag_name)
-        cache.set(cache_key, status, 60)  # Cache for 1 minute
-
-    return status
 ```
 
 ## Further Reading

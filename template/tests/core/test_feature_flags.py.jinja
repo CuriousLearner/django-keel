@@ -6,6 +6,7 @@ from django.core.management import call_command
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from waffle import flag_is_active
 from waffle.models import Flag, Sample, Switch
 
 from apps.core.feature_flags import (
@@ -65,3 +66,15 @@ class TestDefaultFlagsAndSwitches:
         assert Flag.objects.filter(name="beta_features").exists()
         assert Switch.objects.filter(name="maintenance_mode").exists()
         assert not Sample.objects.exists()
+
+    def test_seeded_flag_turns_on_for_an_added_user(self, user, rf):
+        """A seeded flag stays off until targeted, and adding a user turns it on for them."""
+        call_command("init_feature_flags", stdout=StringIO())
+        request = rf.get("/")
+        request.user = user
+
+        assert not flag_is_active(request, "beta_features")
+
+        Flag.objects.get(name="beta_features").users.add(user)
+
+        assert flag_is_active(request, "beta_features")

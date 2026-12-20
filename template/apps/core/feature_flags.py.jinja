@@ -13,10 +13,12 @@ def create_default_flags():
     """
     from waffle.models import Flag
 
+    # everyone=None leaves a flag off until users, groups or a percent turn it on;
+    # everyone=False would switch it off for everyone and override those settings
     default_flags: list[dict[str, Any]] = [
         {
             "name": "beta_features",
-            "everyone": False,
+            "everyone": None,
             "note": "Enable access to beta features",
         },
         {% if use_teams -%}
@@ -29,13 +31,13 @@ def create_default_flags():
         {% if use_stripe -%}
         {
             "name": "premium_features",
-            "everyone": False,
+            "everyone": None,
             "note": "Enable premium subscription features",
         },
         {% endif -%}
         {
             "name": "api_v2",
-            "everyone": False,
+            "everyone": None,
             "note": "Enable API v2 endpoints",
         },
     ]
