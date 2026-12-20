@@ -18,6 +18,7 @@ The most popular Django API framework with comprehensive features.
 - **drf-spectacular** for OpenAPI 3.0 schema generation
 - **Swagger UI** for interactive API documentation
 - **ReDoc** alternative documentation
+- Both docs UIs are served from the app's own static files (`drf-spectacular-sidecar`), not a CDN, so they load under `security_profile: strict`
 - **CORS** configuration for cross-origin requests
 - **Pagination**, **filtering**, and **search** configured
 - **Versioning** ready to use

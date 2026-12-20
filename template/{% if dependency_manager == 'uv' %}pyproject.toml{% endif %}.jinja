@@ -23,7 +23,7 @@ dependencies = [
     "python-json-logger>=2.0.7",
 {% if api_style in ['drf', 'both'] -%}
     "djangorestframework>=3.15.0",
-    "drf-spectacular>=0.27.0",
+    "drf-spectacular[sidecar]>=0.27.0",
     "django-filter>=24.0",
     "django-cors-headers>=4.3.0",
 {% endif -%}
