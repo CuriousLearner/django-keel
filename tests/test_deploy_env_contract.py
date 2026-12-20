@@ -10,10 +10,11 @@ secret key. Every other target already used the ``DJANGO_``-prefixed names.
 """
 
 import pytest
+import yaml
 
 
 # Names config/settings reads from the environment for core prod config.
-REQUIRED_ENV_NAMES = ["DJANGO_SECRET_KEY", "DJANGO_ALLOWED_HOSTS"]
+REQUIRED_ENV_NAMES = ["DJANGO_SECRET_KEY", "DJANGO_ALLOWED_HOSTS", "DATABASE_URL"]
 
 
 def _deploy_text(project, target_dir, extra_files):
@@ -44,6 +45,16 @@ def test_deploy_target_uses_settings_env_names(generate, target, target_dir, ext
     assert text, f"no deploy artifacts found for {target}"
     for name in REQUIRED_ENV_NAMES:
         assert name in text, f"{target} never references {name}, which config/settings reads"
+
+
+def test_render_services_get_prod_required_env(generate):
+    """Every Render service on prod settings, including the worker, gets the vars they require."""
+    project = generate(deployment_targets=["render"], background_tasks="celery")
+    services = yaml.safe_load((project / "render.yaml").read_text())["services"]
+    for service in services:
+        keys = {var["key"] for var in service.get("envVars", [])}
+        if "DJANGO_SETTINGS_MODULE" in keys:
+            assert {"DJANGO_SECRET_KEY", "DATABASE_URL"} <= keys, service["name"]
 
 
 def test_ecs_env_names_match_settings(generate):
