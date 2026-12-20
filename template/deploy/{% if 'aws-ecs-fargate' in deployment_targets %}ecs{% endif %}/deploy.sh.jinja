@@ -106,12 +106,13 @@ init_terraform() {
                 --server-side-encryption-configuration '{"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]}'
         fi
 
-        terraform init \
+        # init stops when TF_WORKSPACE names a workspace the backend does not hold yet
+        TF_WORKSPACE=default terraform init \
             -backend-config="bucket=$BACKEND_BUCKET" \
             -backend-config="key=ecs-fargate/terraform.tfstate" \
             -backend-config="region=$AWS_REGION"
     else
-        terraform init
+        TF_WORKSPACE=default terraform init
     fi
 
     cd - > /dev/null
@@ -126,7 +127,7 @@ get_ecr_repository() {
     ECR_REPO_NAME="${PROJECT_NAME}-${ENVIRONMENT}"
 
     # Try to get repository URL from Terraform output first
-    if [ -d "$TERRAFORM_DIR" ] && [ -f "$TERRAFORM_DIR/terraform.tfstate" ]; then
+    if [ -d "$TERRAFORM_DIR" ]; then
         cd "$TERRAFORM_DIR"
         ECR_URI=$(terraform output -raw ecr_repository_url 2>/dev/null || echo "")
         cd - > /dev/null
@@ -164,7 +165,6 @@ build_docker_image() {
     docker build \
         --platform linux/amd64 \
         --tag "${PROJECT_NAME}:${IMAGE_TAG}" \
-        --build-arg ENVIRONMENT="$ENVIRONMENT" \
         .
 
     print_status "Docker image built successfully"
@@ -193,10 +193,10 @@ push_to_ecr() {
 generate_tfvars() {
     print_status "Generating Terraform variables..."
 
-    local tfvars_file="${TERRAFORM_DIR}/terraform.tfvars"
+    local tfvars_file="${TERRAFORM_DIR}/${ENVIRONMENT}.tfvars"
 
     if [ -f "$tfvars_file" ]; then
-        print_warning "terraform.tfvars already exists"
+        print_warning "${ENVIRONMENT}.tfvars already exists"
         print_prompt "Overwrite? (y/n):"
         read -r response
         if [[ ! "$response" =~ ^[Yy]$ ]]; then
@@ -216,7 +216,7 @@ environment      = "${ENVIRONMENT}"
 aws_region       = "${AWS_REGION}"
 # container_image is automatically set from ECR repository created by Terraform
 # Uncomment and set only if using an external image:
-# container_image  = "${ECR_URI}:latest"
+# container_image  = "<registry>/<repository>:<tag>"
 
 # Django configuration
 django_secret_key = "${DJANGO_SECRET_KEY}"
@@ -280,18 +280,20 @@ deploy_terraform() {
 
     # Plan deployment
     print_status "Planning deployment..."
-    terraform plan -out=tfplan
+    terraform plan -var-file="${ENVIRONMENT}.tfvars" -out=tfplan
 
-    # Show plan summary
-    terraform show -no-color tfplan | grep -E "^  # |^Plan:"
+    # Show plan summary (grep matches nothing when the plan has no changes)
+    terraform show -no-color tfplan | grep -E "^  # |^Plan:" || true
 
-    print_prompt "Do you want to apply this plan? (yes/no):"
-    read -r response
+    if [ "${AUTO_APPROVE:-false}" != true ]; then
+        print_prompt "Do you want to apply this plan? (yes/no):"
+        read -r response
 
-    if [ "$response" != "yes" ]; then
-        print_status "Deployment cancelled"
-        rm tfplan
-        return 1
+        if [ "$response" != "yes" ]; then
+            print_status "Deployment cancelled"
+            rm tfplan
+            return 1
+        fi
     fi
 
     # Apply plan
@@ -421,14 +423,19 @@ rollback() {
     local cluster_name="${PROJECT_NAME}-${ENVIRONMENT}-cluster"
     local service_name="${PROJECT_NAME}-${ENVIRONMENT}-app"
 
-    # Get previous task definition
-    local prev_task_def=$(aws ecs describe-services \
+    # A finished deployment is the only one the service lists, so the previous task
+    # definition is the newest active revision of the family before the running one
+    local current_task_def=$(aws ecs describe-services \
         --cluster "$cluster_name" \
         --services "$service_name" \
-        --query "services[0].deployments[1].taskDefinition" \
+        --query "services[0].taskDefinition" \
         --output text)
+    local prev_task_def=$(aws ecs list-task-definitions \
+        --family-prefix "$service_name" \
+        --output json | jq -r --arg family "${current_task_def%:*}:" --argjson revision "${current_task_def##*:}" \
+        '[.taskDefinitionArns[] | ltrimstr($family) | tonumber | select(. < $revision)] | max // empty | "\($family)\(.)"')
 
-    if [ "$prev_task_def" != "null" ] && [ -n "$prev_task_def" ]; then
+    if [ -n "$prev_task_def" ]; then
         aws ecs update-service \
             --cluster "$cluster_name" \
             --service "$service_name" \
@@ -437,7 +444,7 @@ rollback() {
 
         print_status "Rollback initiated to: $prev_task_def"
     else
-        print_error "No previous deployment found to rollback to"
+        print_error "No earlier active task definition revision to roll back to"
     fi
 }
 
@@ -455,7 +462,7 @@ show_menu() {
     echo "4. Update ECS service"
     echo "5. Run database migrations"
     echo "6. Show deployment info"
-    echo "7. Generate terraform.tfvars"
+    echo "7. Generate ${ENVIRONMENT}.tfvars"
     echo "8. Rollback deployment"
     echo "9. Destroy infrastructure"
     echo "10. Exit"
@@ -470,7 +477,7 @@ full_deployment() {
     init_terraform
 
     # Deploy infrastructure first (which creates ECR)
-    if [ ! -f "${TERRAFORM_DIR}/terraform.tfvars" ]; then
+    if [ ! -f "${TERRAFORM_DIR}/${ENVIRONMENT}.tfvars" ]; then
         generate_tfvars
     fi
 
@@ -499,7 +506,7 @@ destroy_infrastructure() {
     fi
 
     cd "$TERRAFORM_DIR"
-    terraform destroy
+    terraform destroy -var-file="${ENVIRONMENT}.tfvars"
     cd - > /dev/null
 }
 
@@ -538,6 +545,12 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# Each environment keeps its own Terraform state, in the workspace named after it
+export TF_WORKSPACE="$ENVIRONMENT"
+
+# Every aws call works in the chosen region, whether or not it passes --region
+export AWS_REGION AWS_DEFAULT_REGION="$AWS_REGION"
 
 # Main execution
 if [ "${AUTO_APPROVE:-false}" = true ]; then

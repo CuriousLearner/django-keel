@@ -1,6 +1,8 @@
 """ECS Fargate: the Terraform in deploy/ecs, deploy.sh and the GitHub Actions deploy workflow."""
 
+import os
 import re
+import subprocess
 
 import pytest
 import yaml
@@ -76,6 +78,81 @@ def test_ecs_deploy_script_looks_up_subnets_of_its_environment(generate):
 
     assert '"Name=tag:Environment,Values=${ENVIRONMENT}"' in lookup
     assert '"Name=tag:Project,Values=${PROJECT_NAME}"' in lookup
+
+
+def _run_deploy_script(project, tmp_path, args, stdin, stubs):
+    """Run deploy.sh with stub commands first on PATH; each stub's calls land in calls.log."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log = tmp_path / "calls.log"
+    log.write_text("")
+    for name in ("aws", "terraform", "docker", "python3"):
+        stub = bin_dir / name
+        stub.write_text(
+            f'#!/bin/sh\necho "{name} ${{TF_WORKSPACE-}} $*" >> "{log}"\n{stubs.get(name, "")}\n'
+        )
+        stub.chmod(0o755)
+    subprocess.run(
+        ["bash", "deploy/ecs/deploy.sh", *args],
+        cwd=project,
+        input=stdin,
+        text=True,
+        capture_output=True,
+        env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"},
+    )
+    return log.read_text().splitlines()
+
+
+def test_ecs_deploy_script_keeps_state_and_variables_per_environment(generate, tmp_path):
+    """Staging and production shared one state and one terraform.tfvars, so deploying
+    one planned over the other."""
+    project = generate(**ECS)
+    terraform = project / "deploy/ecs/terraform"
+    stubs = {"terraform": 'if [ "$1" = plan ]; then touch tfplan; fi'}
+
+    # --auto applies the plan without asking, so the script reads no input
+    calls = _run_deploy_script(project, tmp_path, ["-e", "staging", "-y"], "", stubs)
+    staging_tfvars = (terraform / "staging.tfvars").read_text()
+    calls += _run_deploy_script(project, tmp_path, ["-e", "production", "-y"], "", stubs)
+
+    assert 'environment      = "staging"' in staging_tfvars
+    assert (terraform / "staging.tfvars").read_text() == staging_tfvars
+    assert 'environment      = "production"' in (terraform / "production.tfvars").read_text()
+    assert not (terraform / "terraform.tfvars").exists()
+    for environment in ("staging", "production"):
+        # init runs in the default workspace: it fails on a workspace the backend lacks
+        assert "terraform default init" in calls
+        assert f"terraform {environment} plan -var-file={environment}.tfvars -out=tfplan" in calls
+        assert f"terraform {environment} apply tfplan" in calls
+
+
+def test_ecs_deploy_script_runs_every_aws_call_in_the_chosen_region(generate, tmp_path):
+    """Only some aws calls pass --region, and the script never exported the region."""
+    project = generate(**ECS)
+    aws = f'echo "region $AWS_REGION $AWS_DEFAULT_REGION" >> "{tmp_path}/calls.log"'
+
+    calls = _run_deploy_script(project, tmp_path, ["-r", "eu-west-1"], "8\nx10\n", {"aws": aws})
+
+    regions = [call for call in calls if call.startswith("region ")]
+    assert regions
+    assert set(regions) == {"region eu-west-1 eu-west-1"}
+
+
+def test_ecs_deploy_script_rolls_back_to_the_previous_revision(generate, tmp_path):
+    """A finished deployment is the only entry in the service's deployments list, so
+    deployments[1] never named the previous task definition."""
+    project = generate(**ECS)
+    family = "arn:aws:ecs:us-east-1:123456789012:task-definition/test-project-production-app"
+    arns = ", ".join(f'"{family}:{revision}"' for revision in (5, 8, 6, 7))
+    aws = f"""case "$*" in
+  *describe-services*) echo "{family}:7" ;;
+  *list-task-definitions*) echo '{{"taskDefinitionArns": [{arns}]}}' ;;
+esac"""
+
+    calls = _run_deploy_script(project, tmp_path, [], "8\nx10\n", {"aws": aws})
+
+    (update,) = [call for call in calls if "update-service" in call]
+    assert f"--task-definition {family}:6 " in update
 
 
 def test_ecs_dashboard_metrics_have_dimensions(generate):
