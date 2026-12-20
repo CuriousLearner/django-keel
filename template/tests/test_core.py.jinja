@@ -1,4 +1,8 @@
 """Tests for core application functionality."""
+import importlib
+import signal
+import sys
+
 import pytest
 from django.urls import reverse
 
@@ -310,3 +314,17 @@ def test_500_error_handling():
 
     # In production, custom error handlers should be configured
     assert hasattr(settings, "DEBUG")
+
+
+# Shutdown Tests
+
+
+@pytest.mark.parametrize("module", ["config.wsgi", "config.asgi"])
+def test_app_import_leaves_shutdown_signals_to_server(module, monkeypatch):
+    """Importing the app must leave SIGTERM/SIGINT to the server's graceful shutdown."""
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    monkeypatch.delitem(sys.modules, module, raising=False)
+    importlib.import_module(module)
+    # signal.signal() returns the handler it replaces, so this also restores the originals
+    installed = {sig: signal.signal(sig, handler) for sig, handler in handlers.items()}
+    assert installed == handlers

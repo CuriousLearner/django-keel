@@ -174,8 +174,7 @@ ignore = [
 "*/migrations/*" = ["E501", "DJ"]  # ignore in migrations
 "tests/**" = ["S"]  # allow assert/test-only patterns
 "config/settings/*.py" = ["F403", "F405", "E402", "I001"]  # star + conditional/ordered imports
-"config/wsgi.py" = ["E402"]  # signal handlers imported after app init
-"config/asgi.py" = ["E402", "I001"]  # signal handlers + conditional imports
+"config/asgi.py" = ["E402", "I001"]  # routing imported after Django init + conditional imports
 
 [tool.ruff.lint.isort]
 known-first-party = ["{{ project_slug }}", "apps", "config"]

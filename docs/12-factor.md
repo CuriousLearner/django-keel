@@ -188,24 +188,9 @@ docker-compose up --scale worker=10
 - Connection pooling with timeouts
 
 ### Graceful Shutdown
-- SIGTERM handler registered
-- Closes database connections
-- Finishes current requests
+- The app server handles SIGTERM: Gunicorn stops accepting connections and lets each worker finish its current request (up to `--graceful-timeout`) before exiting
 - No orphaned transactions
 - Celery workers finish current tasks
-
-**Signal handler:**
-```python
-def graceful_shutdown(signum, frame):
-    logger.info("Shutting down gracefully...")
-    # Close connections
-    for conn in connections.all():
-        conn.close()
-    sys.exit(0)
-
-
-signal.signal(signal.SIGTERM, graceful_shutdown)
-```
 
 ### Crash Resilience
 - Process supervisor restarts crashed processes
