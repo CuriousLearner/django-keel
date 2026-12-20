@@ -188,6 +188,20 @@ def test_custom_user_model_configured():
     assert settings.AUTH_USER_MODEL == "users.User"
 
 
+@pytest.mark.parametrize("name", ["DJANGO_SECRET_KEY", "DATABASE_URL"])
+def test_prod_settings_require_secret_key_and_database(monkeypatch, name):
+    """Production refuses base.py's fallbacks: a public dev key and SQLite."""
+    import importlib
+
+    from django.core.exceptions import ImproperlyConfigured
+
+    monkeypatch.setenv("DJANGO_SECRET_KEY", "test-secret-key")
+    monkeypatch.setenv("DATABASE_URL", "postgres://localhost/test")
+    monkeypatch.delenv(name)
+    with pytest.raises(ImproperlyConfigured, match=name):
+        importlib.import_module("config.settings.prod")
+
+
 # Middleware Tests
 
 

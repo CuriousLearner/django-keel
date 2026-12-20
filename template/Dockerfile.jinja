@@ -67,8 +67,10 @@ COPY . .
 # Copy built frontend assets
 COPY --from=frontend-builder /app/static/dist ./static/dist
 {% endif %}
-# Collect static files for WhiteNoise; this needs no secrets or database
+# Collect static files for WhiteNoise; this needs no secrets or database, so
+# placeholders fill the variables production settings require
 RUN {% if cache == 'none' and background_tasks in ['celery', 'both'] %}CELERY_BROKER_URL=memory:// {% endif %}DJANGO_SETTINGS_MODULE=config.settings.prod \
+    DJANGO_SECRET_KEY=collectstatic-placeholder DATABASE_URL=sqlite://:memory: \
     python manage.py collectstatic --noinput
 
 # Change ownership

@@ -146,6 +146,7 @@ Settings are environment-specific and split across files:
   - Test-specific settings
 
 - **`prod.py`**: Production hardening
+  - Refuses to start without `DJANGO_SECRET_KEY` and `DATABASE_URL`, instead of using the development fallbacks
   - `DEBUG = False`
   - Strict security headers (CSP, HSTS{% if security_profile == 'strict' %}, strict mode{% endif %})
   - Gunicorn WSGI server
