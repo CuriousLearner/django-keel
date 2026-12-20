@@ -5,7 +5,9 @@ from allauth.account.decorators import secure_admin_login
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.db.transaction import non_atomic_requests
 from django.urls import URLPattern, URLResolver, include, path
+from django_alive.views import alive, healthcheck
 
 {% if use_2fa -%}
 # Send admin logins through allauth so they can't skip its 2FA step.
@@ -14,8 +16,9 @@ admin.site.login = secure_admin_login(admin.site.login)
 {% endif -%}
 urlpatterns: list[URLPattern | URLResolver] = [
     path("admin/", admin.site.urls),
-    # Health checks - django-alive provides standardized endpoints
-    path("health/", include("django_alive.urls")),
+    # django-alive's views, kept out of ATOMIC_REQUESTS so liveness never opens a DB connection
+    path("health/alive/", non_atomic_requests(alive), name="alive_alive"),
+    path("health/health/", non_atomic_requests(healthcheck), name="alive_health"),
     path("", include("apps.core.urls")),
 {% if api_style != 'none' -%}
     path("api/", include("apps.api.urls")),

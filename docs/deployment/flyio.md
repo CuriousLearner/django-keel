@@ -99,7 +99,7 @@ primary_region = "iad"  # Washington D.C. - change as needed
   interval = "30s"
   method = "GET"
   timeout = "5s"
-  path = "/health/"
+  path = "/health/health/"
 
 [[vm]]
   size = "shared-cpu-1x"
@@ -335,7 +335,7 @@ Machines stop when idle and start on incoming traffic. Raise `min_machines_runni
 
 ## Health Checks
 
-Fly.io uses your `/health/` endpoint (already configured in the generated `fly.toml`):
+The generated `fly.toml` points the HTTP check at `/health/health/`, which also queries the database. Fly.io stops routing to a machine while its check fails:
 
 ```toml
 [[http_service.checks]]
@@ -343,7 +343,7 @@ Fly.io uses your `/health/` endpoint (already configured in the generated `fly.t
   interval = "30s"
   method = "GET"
   timeout = "5s"
-  path = "/health/"
+  path = "/health/health/"
 ```
 
 Django Keel provides this endpoint by default.

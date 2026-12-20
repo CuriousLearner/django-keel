@@ -118,7 +118,12 @@ LOCAL_APPS = [
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
+# Probes use plain HTTP, so the health URLs skip SECURE_SSL_REDIRECT (on in prod)
+SECURE_REDIRECT_EXEMPT = [r"^health/"]
+
 MIDDLEWARE = [
+    # Probes send the instance IP or localhost as Host; django-alive's URLs skip ALLOWED_HOSTS
+    "django_alive.middleware.healthcheck_bypass_host_check",
 {% if observability_level == 'full' -%}
     "apps.core.metrics.MetricsMiddleware",
     "django_prometheus.middleware.PrometheusBeforeMiddleware",

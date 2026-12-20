@@ -421,21 +421,25 @@ Adjust in deployment YAML files as needed.
 
 ### Health Checks
 
-The deployment uses TCP socket probes to verify application availability:
+The web pods are probed over HTTP. `/health/alive/` returns `ok` whenever Django can serve a request, so a failing liveness probe means the pod needs a restart. `/health/health/` also queries the database, so a pod that can't reach it stops receiving traffic without being restarted:
 
 ```yaml
 livenessProbe:
-  tcpSocket:
+  httpGet:
+    path: /health/alive/
     port: http
   initialDelaySeconds: 60
   periodSeconds: 10
 
 readinessProbe:
-  tcpSocket:
+  httpGet:
+    path: /health/health/
     port: http
   initialDelaySeconds: 15
   periodSeconds: 10
 ```
+
+Both URLs skip the `ALLOWED_HOSTS` check and the HTTPS redirect, because the kubelet sends plain HTTP with the pod IP as `Host`.
 
 ## Monitoring and Troubleshooting
 

@@ -43,7 +43,7 @@ services:
     buildCommand: "./deploy/render/build.sh"
     preDeployCommand: "./release.sh"
     startCommand: "gunicorn config.wsgi:application"
-    healthCheckPath: /health/
+    healthCheckPath: /health/alive/
     envVars:
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.prod
@@ -355,7 +355,7 @@ Before going live:
 4. **Automate Backups** - Use Render CLI for automated backups
 5. **Review Logs Regularly** - Set up log aggregation (Papertrail, Logtail)
 6. **Use Environment Groups** - Share env vars across services
-7. **Health Checks** - Render uses `/health/` endpoint automatically
+7. **Health Checks** - Render uses the `/health/alive/` endpoint automatically
 
 ## Further Reading
 

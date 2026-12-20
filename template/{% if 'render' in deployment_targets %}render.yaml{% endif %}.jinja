@@ -55,7 +55,7 @@ services:
         value: us-east-1
 {% endif %}
 
-    healthCheckPath: /health/
+    healthCheckPath: /health/alive/
 {% if cache == 'redis' or background_tasks in ['celery', 'both'] %}
 
   - type: redis

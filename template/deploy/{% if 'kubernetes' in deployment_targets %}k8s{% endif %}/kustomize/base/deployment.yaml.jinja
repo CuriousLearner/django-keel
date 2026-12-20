@@ -36,14 +36,16 @@ spec:
             - secretRef:
                 name: {{ project_slug | replace("_", "-") }}-secrets
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /health/alive/
               port: http
             initialDelaySeconds: 60
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /health/health/
               port: http
             initialDelaySeconds: 15
             periodSeconds: 10

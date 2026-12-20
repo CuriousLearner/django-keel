@@ -71,7 +71,7 @@ Your generated project will have the following structure:
 ```
 my-awesome-project/
 ├── apps/                      # Django applications
-│   ├── core/                 # Core app (health checks, utils)
+│   ├── core/                 # Core app (home page, feature flags)
 │   ├── users/                # Custom user model
 │   └── api/                  # API endpoints (DRF)
 ├── config/                    # Django configuration

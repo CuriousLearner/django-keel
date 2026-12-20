@@ -253,7 +253,7 @@ The ECS task definition includes:
 - **CPU**: 256-1024 (0.25-1 vCPU)
 - **Memory**: 512-2048 MB
 - **Port Mappings**: 8000 (Gunicorn)
-- **Health Check**: `/health/` endpoint
+- **Health Check**: `/health/alive/` endpoint
 - **Logging**: CloudWatch Logs
 
 ### Auto Scaling
@@ -553,7 +553,7 @@ Check:
 
 ### Health Check Failing
 
-- Ensure `/health/` endpoint is accessible
+- Ensure `/health/alive/` endpoint is accessible
 - Check security group rules
 - Verify container is listening on port 8000
 - Check CloudWatch logs for errors
