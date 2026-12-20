@@ -500,6 +500,24 @@ def test_helm_chart_structure(generate):
     assert chart_meta["name"] == "test_project"
 
 
+def test_kubernetes_names_use_dns_safe_slug(generate):
+    """Kubernetes rejects underscores in release, host, Secret and image names the docs use."""
+    project = generate(deployment_targets=["kubernetes"])
+    k8s = project / "deploy/k8s"
+
+    values = yaml.safe_load((k8s / "helm/test_project/values.yaml").read_text())
+    assert values["image"]["repository"] == "test-project"
+    assert values["ingress"]["hosts"][0]["host"] == "test-project.example.com"
+    assert values["ingress"]["tls"] == [
+        {"secretName": "test-project-tls", "hosts": ["test-project.example.com"]}
+    ]
+    readme = (k8s / "README.md").read_text()
+    assert "helm install test-project ./helm/test_project\n" in readme
+    assert "docker build -t test-project:latest ." in readme
+    assert "svc/test-project-web 8000:80\n" in readme
+    assert "test_project-" not in readme
+
+
 def test_render_yaml_is_valid_yaml_with_redis(generate):
     """Test that render.yaml parses as YAML with redis and celery enabled."""
     project = generate(cache="redis", background_tasks="celery", deployment_targets=["render"])
