@@ -340,16 +340,22 @@ fly scale count app=2 worker=1
 {% if background_tasks in ['temporal', 'both'] -%}
 ### Temporal Workers
 
-For Temporal, run worker as separate machine:
+`fly.toml` doesn't start the Temporal worker. To run it as its own process group from the
+same image, list it under `[processes]` in `fly.toml`:
+
+```toml
+[processes]
+{% if background_tasks == 'both' %}  # the generated app and worker groups stay as they are
+{% else %}  app = ""  # empty runs the image's CMD, the web server
+{% endif %}  temporal_worker = "python manage.py run_temporal_worker"
+```
+
+`fly deploy` starts the new group, and each deploy updates every group; scale the worker
+separately:
 
 ```bash
-# Create worker process
-[processes]
-  app = "gunicorn config.wsgi:application"
-  temporal_worker = "python manage.py run_temporal_worker"
-
-# Deploy
-fly deploy --process temporal_worker
+fly deploy
+fly scale count temporal_worker=1
 ```
 
 {% endif -%}

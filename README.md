@@ -406,10 +406,9 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
 
 - **AWS EC2 (Ansible)** (Full control):
 
-  - Ubuntu 24.04 playbooks
+  - Playbooks for an Ubuntu release that packages your Python version
   - Caddy reverse proxy with auto-HTTPS
   - Systemd services
-  - Zero-downtime deploys (socket activation/rolling restart)
 
 - **Docker** (Universal):
   - Multi-stage optimized builds
