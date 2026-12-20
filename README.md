@@ -104,7 +104,7 @@ Before diving in, here's what's **included by default**, **optional**, or **plan
 | **Multi-tenant teams (RBAC)** | 📦 Optional | Enable with `use_teams: true`                       |
 | **Stripe (basic)**            | 📦 Optional | `use_stripe: true` + `stripe_mode: basic`           |
 | **Stripe (dj-stripe)**        | 📦 Optional | `use_stripe: true` + `stripe_mode: advanced`        |
-| **2FA (TOTP)**                | 📦 Optional | Enable with `use_2fa: true`                         |
+| **2FA (TOTP)**                | 📦 Optional | `use_2fa: true` + `auth_backend: allauth` or `both` |
 
 ### Additional Features
 
@@ -172,7 +172,7 @@ use_channels: false # WebSockets disabled
 
 # Authentication
 auth_backend: allauth # Or: jwt, both
-use_2fa: false # Two-factor authentication disabled
+use_2fa: false # Two-factor authentication disabled (asked only when auth_backend is allauth or both)
 
 # Observability
 observability_level: standard # Or: minimal, full
@@ -334,7 +334,7 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
 
 - django-allauth with email verification
 - JWT authentication (SimpleJWT)
-- 2FA support (TOTP)
+- 2FA with allauth's MFA (TOTP and recovery codes), required on the admin login too
 - Security hardening (HSTS, SSL redirect, secure cookies; CSP via django-csp with `security_profile: strict`)
 - SOPS config scaffold for encrypted secrets (optional)
 

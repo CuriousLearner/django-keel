@@ -205,25 +205,27 @@ def test_base_template_generated_for_all_frontends(generate):
 
 
 def test_2fa_packages_when_enabled(generate):
-    """Test that 2FA packages are included when enabled."""
+    """2FA is allauth's MFA, and the admin login goes through allauth so it can't skip it."""
     project = generate(use_2fa=True)
 
-    settings = project / "config/settings/base.py"
-    content = settings.read_text()
-
-    assert "django_otp" in content
-    assert "django_otp.plugins.otp_totp" in content
-    assert "django_otp.middleware.OTPMiddleware" in content
+    assert '"allauth.mfa"' in (project / "config/settings/base.py").read_text()
+    assert "django-allauth[socialaccount,mfa]" in (project / "pyproject.toml").read_text()
+    urls = (project / "config/urls.py").read_text()
+    assert "admin.site.login = secure_admin_login(admin.site.login)" in urls
 
 
 def test_2fa_excluded_when_disabled(generate):
     """Test that 2FA is excluded when disabled."""
     project = generate(use_2fa=False)
 
-    settings = project / "config/settings/base.py"
-    content = settings.read_text()
+    assert "allauth.mfa" not in (project / "config/settings/base.py").read_text()
+    assert "secure_admin_login" not in (project / "config/urls.py").read_text()
 
-    assert "django_otp" not in content
+
+def test_2fa_requires_allauth(generate):
+    """2FA is allauth's MFA, so copier refuses it for a JWT-only project."""
+    with pytest.raises(ValueError, match="2FA requires django-allauth"):
+        generate(auth_backend="jwt", use_2fa=True)
 
 
 # i18n Feature Tests
@@ -577,7 +579,7 @@ def test_all_features_enabled_generates_successfully(generate):
     # Optional features
     assert "django_celery" in content
     assert "channels" in content
-    assert "django_otp" in content
+    assert "allauth.mfa" in content
     assert "parler" in content
 
     # Ensure Python syntax is valid

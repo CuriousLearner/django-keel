@@ -122,7 +122,6 @@ deployment_targets: render     # Easy PaaS hosting
 project_type: api
 auth_backend: jwt
 use_channels: true          # WebSockets for real-time chat
-use_2fa: true               # TOTP for sensitive operations
 observability_level: standard
 deployment_targets: render
 ```

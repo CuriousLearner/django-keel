@@ -317,10 +317,10 @@ Feature gating allows access to premium features
    - Token refresh mechanism
 {% else -%}
    - Session-based (django-allauth)
-   - Token-based (JWT for API)
+   - Token-based (JWT for API), only for verified email addresses{% if use_2fa %} and accounts without 2FA{% endif %}
 {% endif -%}
 {% if use_2fa -%}
-   - Two-factor authentication (TOTP)
+   - Two-factor authentication (TOTP and recovery codes via django-allauth), required on the admin login too
 {% endif -%}
 
 2. **Authorization**
