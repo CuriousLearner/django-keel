@@ -185,7 +185,7 @@ docker-compose up --scale worker=10
 ### Fast Startup
 - Minimal initialization time
 - Lazy loading where possible
-- Connection pooling with timeouts
+- Persistent database connections under Gunicorn (`CONN_MAX_AGE`); Channels projects close them after each request
 
 ### Graceful Shutdown
 - The app server handles SIGTERM: Gunicorn stops accepting connections and lets each worker finish its current request (up to `--graceful-timeout`) before exiting

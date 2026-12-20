@@ -78,6 +78,10 @@ def test_channels_asgi_when_enabled(generate):
     test_settings = (project / "config/settings/test.py").read_text()
     assert "InMemoryChannelLayer" in test_settings
 
+    # Production keeps base's CONN_MAX_AGE of 0: persistent connections pile up under ASGI
+    assert 'env.int("CONN_MAX_AGE", default=0)' in content
+    assert "CONN_MAX_AGE" not in (project / "config/settings/prod.py").read_text()
+
 
 def test_wsgi_when_channels_disabled(generate):
     """Test that WSGI is used when Channels is disabled."""

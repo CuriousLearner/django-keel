@@ -49,9 +49,11 @@ CONTENT_SECURITY_POLICY = {
 }
 {% endif %}
 
+{% if not use_channels -%}
 # Database connection pooling
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=600)  # noqa: F405
 
+{% endif -%}
 {% if observability_level != 'minimal' -%}
 # Logging - JSON format for production
 LOGGING = {  # noqa: F405

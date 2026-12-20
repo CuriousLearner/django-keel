@@ -205,7 +205,10 @@ DATABASES = {
     "default": env.db("DATABASE_URL"),
 }
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
-DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=60)
+{% if use_channels -%}
+# ASGI runs each request in a new thread, so persistent connections would pile up unused
+{% endif -%}
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default={{ 0 if use_channels else 60 }})
 
 # Custom user model
 AUTH_USER_MODEL = "users.User"
