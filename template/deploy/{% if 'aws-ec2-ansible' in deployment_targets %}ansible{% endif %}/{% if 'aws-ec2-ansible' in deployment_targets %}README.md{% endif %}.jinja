@@ -5,30 +5,54 @@ Deploy {{ project_name }} to AWS EC2 using Ansible.
 ## Prerequisites
 
 - Ansible 2.15+
-- AWS CLI configured
-- SSH key for EC2 instances
+- An Ubuntu EC2 instance reachable over SSH as a user with sudo. The playbook installs
+  `python{{ python_version }}`{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %} and Node.js{% endif %} from apt, so use a release that packages {% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}them{% else %}it{% endif %}:
+  Ubuntu 26.04 LTS has Python 3.14{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %} and Node.js 22 (Vite needs 20.19 or newer){% endif %}.
+- A PostgreSQL database{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and a Redis instance (for example RDS and ElastiCache){% else %} (for example RDS){% endif %} the instance can reach
+- A DNS record pointing your domain at the instance (Caddy uses it to get a TLS certificate)
 
-## Quick Start
+## Files
 
-1. Update inventory:
-```bash
-cp inventory/hosts.example inventory/hosts
-# Edit with your EC2 instance details
+- `playbooks/deploy.yml`: installs system packages, creates the app user, clones the
+  repository, installs dependencies, builds static files, runs migrations, and configures
+  Caddy and the systemd service. Re-run it to deploy updates.
+- `templates/Caddyfile.j2`: Caddy reverse proxy with automatic HTTPS.
+- `templates/{{ project_slug }}.service.j2`: systemd unit for the app.
+
+## Deploy
+
+1. Create an inventory with a `webservers` group:
+
+```ini
+# inventory/hosts
+[webservers]
+your-ec2-host.example.com ansible_user=ubuntu
 ```
 
-2. Configure variables:
-```bash
-cp group_vars/all.yml.example group_vars/all.yml
-# Update with your settings
+2. Put the deploy variables in a file and keep it out of git (it holds secrets):
+
+```yaml
+# deploy-vars.yml
+git_repo: https://github.com/you/{{ project_slug }}.git
+domain_name: app.example.com
+django_secret_key: "<long random string>"
+database_url: postgres://user:password@db-host:5432/{{ project_slug }}
+{%- if cache == 'redis' %}
+redis_url: redis://redis-host:6379/0
+{%- endif %}
+{%- if background_tasks in ['celery', 'both'] %}
+celery_broker_url: redis://redis-host:6379/1
+{%- endif %}
 ```
 
-3. Deploy:
+3. Run the playbook:
+
 ```bash
-ansible-playbook -i inventory/hosts playbooks/deploy.yml
+ansible-playbook -i inventory/hosts playbooks/deploy.yml --extra-vars @deploy-vars.yml
 ```
 
-## Playbooks
+Add `git_branch=<branch or tag>` to deploy something other than `main`. The app user clones
+`git_repo` itself, so use an HTTPS URL or give that user a deploy key.
 
-- `setup.yml`: Initial server setup
-- `deploy.yml`: Deploy/update application
-- `rollback.yml`: Rollback to previous version
+The playbook writes the settings to `/etc/{{ project_slug }}.env` (readable only by root and
+the app user), which systemd loads for the service.
