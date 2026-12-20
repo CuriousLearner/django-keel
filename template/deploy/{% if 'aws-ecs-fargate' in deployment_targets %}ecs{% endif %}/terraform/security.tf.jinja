@@ -74,7 +74,30 @@ resource "aws_secretsmanager_secret_version" "stripe_secret_key" {
   secret_id     = aws_secretsmanager_secret.stripe_secret_key[0].id
   secret_string = var.stripe_secret_key
 }
+{% if stripe_mode == 'basic' %}
+# Stripe Webhook Signing Secret
+resource "aws_secretsmanager_secret" "stripe_webhook_secret" {
+  count = var.stripe_webhook_secret != "" ? 1 : 0
+
+  name                         = "${local.name_prefix}-stripe-webhook-secret"
+  recovery_window_in_days      = var.environment == "production" ? 30 : 0
+
+  tags = merge(
+    local.common_tags,
+    {
+      Name = "${local.name_prefix}-stripe-webhook-secret"
+    }
+  )
+}
+
+resource "aws_secretsmanager_secret_version" "stripe_webhook_secret" {
+  count = var.stripe_webhook_secret != "" ? 1 : 0
+
+  secret_id     = aws_secretsmanager_secret.stripe_webhook_secret[0].id
+  secret_string = var.stripe_webhook_secret
+}
 {% endif %}
+{%- endif %}
 
 {% if use_sentry -%}
 # Sentry DSN

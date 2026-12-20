@@ -182,7 +182,7 @@ The configuration is a set of flat `.tf` files (no modules):
 
 ## Environment Variables
 
-Sensitive values are set in `terraform.tfvars` and stored in AWS Secrets Manager (`security.tf`). Every task definition injects `django_secret_key` (as `DJANGO_SECRET_KEY`) and the database URL (as `DATABASE_URL`), plus, when set, `sentry_dsn` (as `SENTRY_DSN`) and `stripe_secret_key` (as `STRIPE_TEST_SECRET_KEY`, or `STRIPE_LIVE_SECRET_KEY` when `stripe_live_mode = true`). Non-sensitive settings are passed as plain environment variables: `allowed_hosts` as `DJANGO_ALLOWED_HOSTS`, `django_debug` as `DEBUG`, `stripe_live_mode` as `STRIPE_LIVE_MODE`, `stripe_publishable_key` as the matching `STRIPE_*_PUBLIC_KEY`, and `environment` as `SENTRY_ENVIRONMENT`. When Redis is enabled (the Redis cache, or Celery, which uses it as its broker), every task also gets `REDIS_URL` and, with Celery, `CELERY_BROKER_URL`. These names match what `config/settings` reads.
+Sensitive values are set in `terraform.tfvars` and stored in AWS Secrets Manager (`security.tf`). Every task definition injects `django_secret_key` (as `DJANGO_SECRET_KEY`) and the database URL (as `DATABASE_URL`), plus, when set, `sentry_dsn` (as `SENTRY_DSN`), `stripe_secret_key` (as `STRIPE_TEST_SECRET_KEY`, or `STRIPE_LIVE_SECRET_KEY` when `stripe_live_mode = true`) and, with basic Stripe, `stripe_webhook_secret` (as `STRIPE_WEBHOOK_SECRET`). Non-sensitive settings are passed as plain environment variables: `allowed_hosts` as `DJANGO_ALLOWED_HOSTS`, `django_debug` as `DEBUG`, `stripe_live_mode` as `STRIPE_LIVE_MODE`, `stripe_publishable_key` as the matching `STRIPE_*_PUBLIC_KEY`, and `environment` as `SENTRY_ENVIRONMENT`. When Redis is enabled (the Redis cache, or Celery, which uses it as its broker), every task also gets `REDIS_URL` and, with Celery, `CELERY_BROKER_URL`. These names match what `config/settings` reads.
 
 ## Deploying Updates
 
@@ -332,11 +332,11 @@ RDS automatic backups:
 - Automated snapshots daily
 - Point-in-time recovery available
 
-Manual snapshot:
+Manual snapshot (with `use_aurora_serverless = true`, snapshot the cluster with `aws rds create-db-cluster-snapshot --db-cluster-identifier your-project-production-aurora` instead):
 
 ```bash
 aws rds create-db-snapshot \
-  --db-instance-identifier your-project-db \
+  --db-instance-identifier your-project-production-postgres \
   --db-snapshot-identifier manual-backup-$(date +%Y%m%d)
 ```
 

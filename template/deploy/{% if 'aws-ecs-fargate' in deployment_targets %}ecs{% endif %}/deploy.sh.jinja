@@ -322,7 +322,7 @@ run_migrations() {
 
     # Get subnet and security group information
     local subnet_ids=$(aws ec2 describe-subnets \
-        --filters "Name=tag:Project,Values=${PROJECT_NAME}" "Name=tag:Type,Values=Private" \
+        --filters "Name=tag:Project,Values=${PROJECT_NAME}" "Name=tag:Environment,Values=${ENVIRONMENT}" "Name=tag:Type,Values=Private" \
         --query "Subnets[*].SubnetId" \
         --output json | jq -r '. | join(",")')
     local security_group=$(aws ec2 describe-security-groups \

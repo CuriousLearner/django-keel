@@ -51,6 +51,9 @@ sentry_dsn = "https://xxx@xxx.ingest.sentry.io/xxx"
 # Stripe Configuration
 stripe_secret_key      = "sk_test_xxx"
 stripe_publishable_key = "pk_test_xxx"
+{%- if stripe_mode == 'basic' %}
+stripe_webhook_secret  = "whsec_xxx"
+{%- endif %}
 stripe_live_mode       = false  # true for sk_live_/pk_live_ keys
 {% endif %}
 

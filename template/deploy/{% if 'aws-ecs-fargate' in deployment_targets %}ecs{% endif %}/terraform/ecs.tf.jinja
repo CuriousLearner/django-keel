@@ -71,6 +71,12 @@ locals {
       name      = var.stripe_live_mode ? "STRIPE_LIVE_SECRET_KEY" : "STRIPE_TEST_SECRET_KEY"
       valueFrom = secret.arn
     }],
+{%- if stripe_mode == 'basic' %}
+    [for secret in aws_secretsmanager_secret.stripe_webhook_secret : {
+      name      = "STRIPE_WEBHOOK_SECRET"
+      valueFrom = secret.arn
+    }],
+{%- endif %}
 {%- endif %}
 {%- if use_sentry %}
     [for secret in aws_secretsmanager_secret.sentry_dsn : {
