@@ -2,9 +2,8 @@
 
 replicaCount: 2
 
-# Environment injection for all pods (web, celery worker/beat). Both refs must
-# exist in the namespace before install; create them from your .env file, with
-# DJANGO_SECRET_KEY and DATABASE_URL in the Secret.
+# Environment injection for all pods (web, celery worker/beat, migrate hook). The
+# chart creates neither; create both before install with the commands in the README.
 envFrom:
   configMapName: {{ project_slug_dns }}-config
   secretName: {{ project_slug_dns }}-secrets
