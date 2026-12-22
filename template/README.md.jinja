@@ -332,6 +332,10 @@ Each selected target ships a guide alongside its generated config:
 {% if 'kubernetes' in deployment_targets -%}
 - **[Kubernetes](deploy/k8s/README.md)**: Helm + Kustomize for GitOps
 {% endif %}
+{% set mailed = (['sign-up'] if auth_backend in ['allauth', 'both'] else []) + (['team invitation'] if use_teams else []) -%}
+{% if mailed %}Every {{ mailed | join(' and every ') }} sends an email, so production needs an SMTP server. Set `EMAIL_HOST`, `EMAIL_PORT` (587 by default, with STARTTLS), `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` and `DEFAULT_FROM_EMAIL`. Until you do, each {{ mailed | join(' or ') }} fails with a 500 error and saves nothing.{% if 'aws-ecs-fargate' in deployment_targets %} On ECS, add the variables to `common_environment` in `deploy/ecs/terraform/ecs.tf`. The password goes in `common_secrets` instead, with its own Secrets Manager secret in `security.tf`, like `django_secret_key`.{% endif %}{% if 'aws-ec2-ansible' in deployment_targets %} On EC2, add them to `app_env` in `deploy/ansible/playbooks/deploy.yml`, and keep the password in your vars file.{% endif %}
+
+{% endif -%}
 {% if auth_backend in ['jwt', 'both'] %}The JWT blacklist stores a row for every refresh token issued and never deletes it. Run `python manage.py flushexpiredtokens` once a day on the production environment (a cron job or your platform's scheduled job) to delete expired tokens.
 {% endif %}
 ## Documentation
