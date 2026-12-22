@@ -24,8 +24,10 @@
         sync: false
       - key: STRIPE_LIVE_MODE
         value: "True"
-      - key: {% if stripe_mode == 'advanced' %}DJSTRIPE_WEBHOOK_SECRET{% else %}STRIPE_WEBHOOK_SECRET{% endif %}
+{%- if stripe_mode == 'basic' %}
+      - key: STRIPE_WEBHOOK_SECRET
         sync: false
+{%- endif %}
 {%- endif %}
 {% endset %}
 
@@ -114,6 +116,6 @@ services:
 databases:
   - name: {{ project_slug }}-db
     databaseName: {{ project_slug }}
-    plan: free  # free, starter, standard, pro
+    plan: 0.1c-256mb  # Smallest paid plan; free databases are deleted after 30 days
     region: oregon
     ipAllowList: []  # Allow from web service
