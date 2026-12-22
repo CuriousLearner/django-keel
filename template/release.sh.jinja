@@ -19,6 +19,8 @@ for index in registry.get_indices():
     if not index.exists():
         index.create()
 "
+# Add new document fields; an incompatible type change fails here and needs a manual rebuild and reindex
+python manage.py opensearch index update --force
 {% endif -%}
 
 {% if use_stripe and stripe_mode == 'advanced' -%}
