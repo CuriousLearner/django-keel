@@ -14,8 +14,9 @@ import pytest
 
 
 @pytest.mark.slow
-def test_django_check_passes(generate):
-    """Boot test for the default combo (uv, drf, no frontend).
+@pytest.mark.parametrize("options", [{}, {"background_tasks": "celery", "cache": "none"}])
+def test_django_check_passes(generate, options):
+    """Boot test for the default combo (uv, drf, no frontend) and Celery without Redis.
 
     Installs the generated project's runtime dependencies with uv and runs
     ``manage.py check`` against the dev settings, which fall back to SQLite
@@ -23,7 +24,8 @@ def test_django_check_passes(generate):
     and missing dependencies that text assertions on template output cannot.
     """
     assert shutil.which("uv"), "uv is required for this test"
-    project = generate()
+    project = generate(**options)
+    env = {k: v for k, v in os.environ.items() if k != "CELERY_BROKER_URL"}
 
     sync = subprocess.run(
         ["uv", "sync"],
@@ -36,11 +38,28 @@ def test_django_check_passes(generate):
     result = subprocess.run(
         ["uv", "run", "--no-sync", "python", "manage.py", "check"],
         cwd=project,
+        env=env,
         capture_output=True,
         text=True,
     )
     assert result.returncode == 0, f"manage.py check failed:\n{result.stdout}\n{result.stderr}"
     assert "ERRORS" not in result.stdout
+
+    if options:
+        # The localhost broker default is for dev and tests only
+        prod = subprocess.run(
+            ["uv", "run", "--no-sync", "python", "manage.py", "check"],
+            cwd=project,
+            env={
+                **env,
+                "DJANGO_SETTINGS_MODULE": "config.settings.prod",
+                "DJANGO_SECRET_KEY": "x" * 50,
+                "DATABASE_URL": "sqlite:///prod.sqlite3",
+            },
+            capture_output=True,
+            text=True,
+        )
+        assert "Set the CELERY_BROKER_URL environment variable" in prod.stderr
 
 
 @pytest.mark.slow
