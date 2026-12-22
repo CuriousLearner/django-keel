@@ -33,6 +33,8 @@ class CloseOldConnectionsInterceptor(Interceptor):
 class _CloseOldConnectionsActivityInbound(ActivityInboundInterceptor):
     # shortcut: covers the sync_to_async thread that async activities use for the ORM, not the
     # executor threads of plain `def` activities; close connections inside those if you add any.
+    # Both hooks queue behind ORM work already running on that shared thread, so a long query
+    # delays the start of other activities; move slow queries off it if that starts to hurt.
     async def execute_activity(self, input: ExecuteActivityInput):
         await sync_to_async(close_old_connections)()
         try:
