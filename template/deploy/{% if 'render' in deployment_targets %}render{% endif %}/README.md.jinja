@@ -10,7 +10,7 @@ Render provides:
 - **Auto Deploy**: Automatic deploys on git push
 - **Managed Services**: PostgreSQL, Redis included
 - **SSL/HTTPS**: Automatic SSL certificates
-- **Free Tier**: Generous free tier for hobby projects
+- **Free Tier**: Free web services for trying things out
 - **Zero Config**: Works out of the box
 
 ## Prerequisites
@@ -52,7 +52,7 @@ Render will automatically create:
 1. **Create PostgreSQL Database**
    - New → PostgreSQL
    - Name: `{{ project_slug }}-db`
-   - Plan: Free
+   - Plan: `0.1c-256mb` or larger (free databases expire after 30 days)
    - Create
 
 2. **Create Web Service**
@@ -113,8 +113,8 @@ AWS_S3_REGION_NAME=us-east-1
 STRIPE_LIVE_PUBLIC_KEY=<your-publishable-key>
 STRIPE_LIVE_SECRET_KEY=<your-secret-key>
 STRIPE_LIVE_MODE=True
-{% if stripe_mode == 'advanced' %}DJSTRIPE_WEBHOOK_SECRET{% else %}STRIPE_WEBHOOK_SECRET{% endif %}=<your-webhook-secret>
-```
+{% if stripe_mode == 'basic' %}STRIPE_WEBHOOK_SECRET=<your-webhook-secret>
+{% endif %}```
 {% endif -%}
 
 {% if background_tasks in ['celery', 'both'] -%}
@@ -161,9 +161,10 @@ Render PostgreSQL is automatically configured.
 ```
 
 **Backup:**
-- Render automatically backs up PostgreSQL databases
-- Free tier: 7 days retention
-- Paid tiers: 30+ days retention
+- Render continuously backs up paid databases for point-in-time recovery: the past
+  3 days on a Hobby workspace, 7 days on Pro or higher
+- Logical backups you trigger from the dashboard are kept for 7 days
+- Free databases have no backups of any kind
 
 ### Static Files
 
@@ -404,15 +405,15 @@ Tips for reducing costs:
 
 1. **Free Tier**: Good for hobby projects
    - Web service spins down after 15 min inactivity
-   - PostgreSQL: 1 GB free
-   - 750 hours/month free
+   - 750 free instance hours per workspace each month
+   - Free PostgreSQL (1 GB) expires after 30 days, so keep it for throwaway projects
 
 2. **Starter Plan** ($7/month):
    - Always-on service
    - Better performance
    - No spin-down
 
-3. **Database**: Start with free tier (1 GB)
+3. **Database**: Start on `0.1c-256mb`, the smallest paid plan
 
 4. **Media Files**: Use S3 instead of Render Disks
 
@@ -421,9 +422,11 @@ Tips for reducing costs:
 ### Free Tier Limitations
 
 - Services spin down after 15 minutes of inactivity
-- 90-second cold start
-- PostgreSQL limited to 1 GB
-- Best for development/staging
+- About a minute to spin back up
+- PostgreSQL limited to 1 GB, with no backups
+- Free PostgreSQL expires 30 days after creation and is deleted, with its data,
+  14 days later unless upgraded
+- Best for short-lived experiments, not staging or production
 
 ## Troubleshooting
 
@@ -466,7 +469,7 @@ Check:
 ### Slow Cold Starts (Free Tier)
 
 Free tier services spin down after 15 minutes:
-- First request takes ~30-90 seconds
+- First request takes about a minute
 - Upgrade to Starter plan ($7/month) for always-on
 
 ## Cleanup

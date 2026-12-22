@@ -37,7 +37,7 @@ All platforms below have comprehensive documentation and tested deployment confi
 ✅ You need **$7/month pricing** for small apps
 ✅ You prefer **PaaS simplicity**
 
-**Free tier:** 750 hours/month web service, 90-day free database
+**Free tier:** 750 hours/month web service, 30-day free database
 **Scaling:** Automatic horizontal + vertical scaling
 **Database:** Managed PostgreSQL + Redis included
 
