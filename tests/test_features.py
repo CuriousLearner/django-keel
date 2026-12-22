@@ -896,12 +896,17 @@ def test_helm_guide_creates_every_config_object_the_pods_read(generate, cache, b
     }
     assert not re.search(r"kind: (ConfigMap|Secret)", templates)
 
-    env_from = yaml.safe_load((k8s / "helm/test_project/values.yaml").read_text())["envFrom"]
+    values = yaml.safe_load((k8s / "helm/test_project/values.yaml").read_text())
+    env_from = values["envFrom"]
     readme = (k8s / "README.md").read_text()
     install = readme.index("helm install test-project ./helm/test_project\n")
-    assert -1 < readme.find(f"kubectl create secret generic {env_from['secretName']} ") < install
+    helm_section = readme[readme.index("### Using Helm") : install]
+    create_secret = f"kubectl create secret generic {env_from['secretName']} "
     create_cm = f"kubectl create configmap {env_from['configMapName']} "
-    assert -1 < readme.find(create_cm) < install
+    assert -1 < helm_section.find(create_secret) < helm_section.find(create_cm)
+    secret = helm_section[helm_section.index(create_secret) : helm_section.index(create_cm)]
+    assert "--from-literal=DJANGO_SECRET_KEY=" in secret
+    assert "--from-literal=DATABASE_URL=" in secret
 
     # Same keys as the Kustomize ConfigMap, minus the Redis URLs these settings never read
     command = readme[readme.index(create_cm) : install]
@@ -912,6 +917,11 @@ def test_helm_guide_creates_every_config_object_the_pods_read(generate, cache, b
     assert set(literals) == expected
     assert literals["DJANGO_SETTINGS_MODULE"] == "config.settings.prod"
     assert literals["DEBUG"] == "False"
+    # The Service name app.fullname gives the release `helm install` creates, and the ingress host
+    chart = yaml.safe_load((k8s / "helm/test_project/Chart.yaml").read_text())["name"]
+    service = "test-project" if chart in "test-project" else f"test-project-{chart}"
+    hosts = literals["DJANGO_ALLOWED_HOSTS"].split(",")
+    assert {service, values["ingress"]["hosts"][0]["host"]} <= set(hosts)
 
 
 def test_kubernetes_names_use_dns_safe_slug(generate):

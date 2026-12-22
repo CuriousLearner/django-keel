@@ -44,7 +44,7 @@ kubectl create secret generic {{ project_slug_dns }}-secrets \
   --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 ```
 
-Add any other secret your settings read, such as `EMAIL_HOST_PASSWORD`, with more `--from-literal` flags. The Kustomize manifests read `DATABASE_URL` from the `{{ project_slug_dns }}-pg-app` Secret that CloudNativePG generates; for the Helm chart, add `DATABASE_URL` to this Secret too.
+Add any other secret your settings read, such as `EMAIL_HOST_PASSWORD`, with more `--from-literal` flags. The Kustomize manifests read `DATABASE_URL` from the `{{ project_slug_dns }}-pg-app` Secret that CloudNativePG generates; the Helm chart reads it from this Secret, see [Using Helm](#using-helm).
 
 ## Quick Deploy
 
@@ -67,9 +67,12 @@ kubectl apply -k kustomize/base
 
 ### Using Helm
 
-Every pod of the chart, including the migrate hook that runs before anything else is installed, reads the `{{ project_slug_dns }}-config` ConfigMap and the `{{ project_slug_dns }}-secrets` Secret, and the chart creates neither. Create the Secret as in [Create the App Secret](#create-the-app-secret), with `DATABASE_URL` added, and the ConfigMap with the same production settings as `kustomize/base/configmap.yaml`{% if cache == 'redis' or background_tasks in ['celery', 'both'] %}. The chart doesn't run Redis, so point the Redis URLs at yours{% endif %}:
+Every pod of the chart, including the migrate hook that runs before anything else is installed, reads the `{{ project_slug_dns }}-config` ConfigMap and the `{{ project_slug_dns }}-secrets` Secret, and the chart creates neither. The chart runs no database either, so create the Secret with your PostgreSQL `DATABASE_URL` in place of the command in [Create the App Secret](#create-the-app-secret), and the ConfigMap with the same production settings as `kustomize/base/configmap.yaml`{% if cache == 'redis' or background_tasks in ['celery', 'both'] %}. The chart doesn't run Redis, so point the Redis URLs at yours{% endif %}:
 
 ```bash
+kubectl create secret generic {{ project_slug_dns }}-secrets \
+  --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+  --from-literal=DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/DBNAME
 kubectl create configmap {{ project_slug_dns }}-config \
   --from-literal=DEBUG=False \
   --from-literal=DJANGO_SETTINGS_MODULE=config.settings.prod \
