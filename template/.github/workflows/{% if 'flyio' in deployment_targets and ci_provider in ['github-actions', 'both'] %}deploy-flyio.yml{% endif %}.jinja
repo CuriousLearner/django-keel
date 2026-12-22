@@ -80,6 +80,11 @@ jobs:
     if: |
       (github.ref == 'refs/heads/main' && github.event_name == 'push') ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'staging')
+    # Two deploys to one app would race, and the older commit could end up live
+    concurrency:
+      group: deploy-flyio-staging
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Notify deployment sets a commit status
     permissions:
       contents: read
@@ -100,7 +105,9 @@ jobs:
           flyctl deploy \
             --app {{ project_slug_dns }}-staging \
             --config fly.toml \
-            --build-arg ENVIRONMENT=staging \
+            {%- if use_sentry %}
+            --build-arg SENTRY_RELEASE={% raw %}${{ github.sha }}{% endraw %} \
+            {%- endif %}
             --strategy rolling \
             --wait-timeout 300
 
@@ -140,6 +147,11 @@ jobs:
     if: |
       (github.ref == 'refs/heads/production' && github.event_name == 'push') ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    # Two deploys to one app would race, and the older commit could end up live
+    concurrency:
+      group: deploy-flyio-production
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Notify deployment sets a commit status
     permissions:
       contents: read
@@ -181,7 +193,9 @@ jobs:
           flyctl deploy \
             --app {{ project_slug_dns }} \
             --config fly.toml \
-            --build-arg ENVIRONMENT=production \
+            {%- if use_sentry %}
+            --build-arg SENTRY_RELEASE={% raw %}${{ github.sha }}{% endraw %} \
+            {%- endif %}
             --strategy canary \
             --wait-timeout 600
 
@@ -245,6 +259,11 @@ jobs:
     runs-on: ubuntu-latest
     # Pull requests from forks and Dependabot can't read FLY_API_TOKEN
     if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    # The cleanup of a closed pull request waits for a preview that is still being created
+    concurrency:
+      group: flyio-preview-{% raw %}${{ github.event.number }}{% endraw %}
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Comment on PR writes to the pull request
     permissions:
       contents: read
@@ -330,7 +349,6 @@ jobs:
           flyctl deploy \
             --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %} \
             --config fly.toml \
-            --build-arg ENVIRONMENT=preview \
             --strategy immediate
 
       - name: Comment on PR
@@ -378,6 +396,10 @@ jobs:
     name: Cleanup Preview
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    concurrency:
+      group: flyio-preview-{% raw %}${{ github.event.number }}{% endraw %}
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Comment on PR writes to the pull request
     permissions:
       pull-requests: write

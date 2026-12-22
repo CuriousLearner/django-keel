@@ -15,7 +15,6 @@ NC='\033[0m' # No Color
 APP_NAME="{{ project_slug_dns }}"
 DB_APP_NAME="${APP_NAME}-db"
 BACKUP_DIR="./backups"
-TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 
 # Stop the background fly proxy when a command fails
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
@@ -82,7 +81,7 @@ create_backup() {
     ensure_backup_dir
 
     local backup_name="${1:-backup}"
-    local backup_file="$BACKUP_DIR/${APP_NAME}_${backup_name}_${TIMESTAMP}.sql"
+    local backup_file="$BACKUP_DIR/${APP_NAME}_${backup_name}_$(date +%Y%m%d_%H%M%S).sql"
 
     print_status "Creating database backup..."
     print_status "Backup file: $backup_file"
@@ -309,7 +308,7 @@ check_status() {
 export_data() {
     ensure_backup_dir
 
-    local export_file="$BACKUP_DIR/${APP_NAME}_data_${TIMESTAMP}.json"
+    local export_file="$BACKUP_DIR/${APP_NAME}_data_$(date +%Y%m%d_%H%M%S).json"
 
     print_status "Exporting Django data to fixtures..."
 
