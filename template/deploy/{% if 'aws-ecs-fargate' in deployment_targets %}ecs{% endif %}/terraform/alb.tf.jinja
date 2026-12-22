@@ -49,7 +49,7 @@ locals {
   # AWS refuses ALB names that begin with "internal-". The deploy workflow repeats this rule.
   alb_name = (
     substr("${local.alb_project}-", 0, 9) == "internal-"
-    ? "alb-${trim(local.alb_project, "-")}-${var.environment}"
+    ? "alb-${local.alb_project}-${var.environment}"
     : "${local.alb_project}-${var.environment}-alb"
   )
 }

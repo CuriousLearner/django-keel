@@ -34,7 +34,8 @@ def _step(job, name):
         (
             "internal_billing_reports_service",
             "alb-internal-billing-rep-staging",
-            "alb-internal-billing-production",
+            # the hyphen at the cut stays, or this would clash with a project named internal_billing
+            "alb-internal-billing--production",
         ),
     ],
 )
@@ -51,14 +52,14 @@ def test_ecs_alb_names_are_ones_aws_accepts(generate, slug, staging, production)
 
     assert "alb_project = substr(var.project_name, 0, 27 - length(var.environment))" in alb_tf
     assert 'substr("${local.alb_project}-", 0, 9) == "internal-"' in alb_tf
-    assert '? "alb-${trim(local.alb_project, "-")}-${var.environment}"' in alb_tf
+    assert '? "alb-${local.alb_project}-${var.environment}"' in alb_tf
     assert ': "${local.alb_project}-${var.environment}-alb"' in alb_tf
     assert "name               = local.alb_name" in alb_tf
     for environment, expected in (("staging", staging), ("production", production)):
         # what those Terraform expressions give for the rendered project_name
         cut = slug.replace("_", "-")[: 27 - len(environment)]
         internal = f"{cut}-"[:9] == "internal-"
-        name = f"alb-{cut.strip('-')}-{environment}" if internal else f"{cut}-{environment}-alb"
+        name = f"alb-{cut}-{environment}" if internal else f"{cut}-{environment}-alb"
         assert name == expected
         assert len(name) <= 32
         assert f'--names "{name}"' in looked_up[environment]

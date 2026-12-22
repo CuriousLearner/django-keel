@@ -3,7 +3,7 @@ name: Deploy to AWS ECS Fargate
 {#- The load balancer name that alb.tf gives for this project #}
 {%- macro alb_name(environment) %}
 {%- set project = project_slug_dns[:27 - environment | length] %}
-{%- if (project ~ '-').startswith('internal-') %}alb-{{ project | trim('-') }}-{{ environment }}
+{%- if (project ~ '-').startswith('internal-') %}alb-{{ project }}-{{ environment }}
 {%- else %}{{ project }}-{{ environment }}-alb
 {%- endif %}
 {%- endmacro %}
