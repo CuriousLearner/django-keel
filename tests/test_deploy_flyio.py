@@ -133,3 +133,20 @@ def test_flyio_preview_gets_redis_when_the_app_uses_it(generate, options, redis,
     assert ('REDIS_URL="$REDIS_URL"' in setup["run"]) is redis
     assert ('CELERY_BROKER_URL="$REDIS_URL"' in setup["run"]) is broker
     assert ('flyctl redis destroy "$APP_NAME-redis" --yes' in cleanup) is redis
+
+
+@pytest.mark.parametrize(
+    "answers,expected",
+    [
+        # allauth reads the header, so it never needs the count
+        (
+            {"auth_backend": "allauth", "api_style": "graphql-strawberry"},
+            {"TRUSTED_CLIENT_IP_HEADER": "Fly-Client-IP"},
+        ),
+        ({"auth_backend": "jwt", "api_style": "drf"}, {"TRUSTED_PROXY_COUNT": "2"}),
+    ],
+)
+def test_flyio_rate_limits_see_the_client_address(generate, answers, expected):
+    """Fly-Client-IP is the client; the last X-Forwarded-For entry is an IP assigned to the app."""
+    env = tomllib.loads((generate(**FLY, **answers) / "fly.toml").read_text())["env"]
+    assert {k: v for k, v in env.items() if k.startswith("TRUSTED_")} == expected
