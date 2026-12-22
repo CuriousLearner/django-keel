@@ -46,7 +46,7 @@ def test_django_check_passes(generate, options):
     assert "ERRORS" not in result.stdout
 
     if options:
-        # The in-memory broker fallback is for dev and tests only
+        # The localhost broker default is for dev and tests only
         prod = subprocess.run(
             ["uv", "run", "--no-sync", "python", "manage.py", "check"],
             cwd=project,

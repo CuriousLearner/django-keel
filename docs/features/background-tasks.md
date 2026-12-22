@@ -59,7 +59,7 @@ Environment variables:
 CELERY_BROKER_URL=redis://localhost:6379/1
 ```
 
-With `cache=none`, an unset `CELERY_BROKER_URL` falls back to Celery's in-memory broker, so tests and `manage.py` commands need no Redis, but a separate worker cannot see tasks sent to it. Set it to a real broker to run a worker, and in production, where the settings refuse to start without it.
+Without the Redis cache (`cache=none`), production settings refuse to start until `CELERY_BROKER_URL` is set.
 
 ### Temporal Setup
 
