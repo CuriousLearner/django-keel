@@ -65,7 +65,7 @@ ecs/
    - Set `domain_name = "example.com"`, `allowed_hosts = "example.com,www.example.com"` and `create_dns_zone = true` in terraform.tfvars
    - Terraform creates Route53 hosted zone and ACM certificate
    - HTTP traffic automatically redirects to HTTPS
-   - Update your domain's nameservers to point to Route53
+   - Update your domain's nameservers to point to Route53 [while Terraform waits for the certificate](#route53-setup-optional)
 
 **Note:** AWS ALB DNS names cannot be used with ACM certificates. For production deployments with HTTPS, a custom domain is required.
 
@@ -374,10 +374,10 @@ create_dns_zone  = true
 - A records pointing to your ALB (apex and www)
 - Certificate validation records
 
-**3. Update your domain registrar** with the nameservers, which Terraform shows in `deploy/ecs/terraform`. If `deploy.sh` manages the environment, select [its workspace](#environment-specific-deployments) first:
+**3. Update your domain registrar while Terraform runs.** Terraform waits until AWS has issued the certificate, and that needs the new zone's nameservers at your registrar. Look them up in another terminal, with the zone ID that Terraform prints for `aws_route53_zone.main`:
 ```bash
-# Get nameservers from Terraform output
-terraform output domain_nameservers
+# Get the nameservers of the new zone
+aws route53 get-hosted-zone --id <zone-id> --query DelegationSet.NameServers --output text
 
 # Update your domain registrar, such as Namecheap or GoDaddy, with these nameservers:
 # ns-123.awsdns-12.com
@@ -385,6 +385,7 @@ terraform output domain_nameservers
 # ns-789.awsdns-78.org
 # ns-012.awsdns-01.co.uk
 ```
+If Terraform times out first, run it again.
 
 **4. Certificate validation:**
 - Automatic when using Route53 (Terraform creates validation records)
@@ -405,9 +406,10 @@ allowed_hosts    = "example.com,www.example.com"
 create_dns_zone  = false  # Don't create Route53 zone
 ```
 
-Then manually create:
-- ACM certificate validation records (from AWS Console)
-- A record pointing to ALB DNS name (from `terraform output alb_dns_name`, run as in step 3 above)
+With these settings, the first run of Terraform stops with an error at the HTTPS listener, because the load balancer takes only an issued certificate. Then:
+1. Add the validation records from the ACM console at your DNS provider, and wait until the console shows the certificate as issued.
+2. Run Terraform again.
+3. Point the domain at the ALB's DNS name with CNAME records (ALIAS or ANAME for the apex domain). `terraform output alb_dns_name` shows the name, in [the environment's workspace](#environment-specific-deployments).
 
 ## Migrations
 
