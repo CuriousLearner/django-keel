@@ -230,7 +230,12 @@ def test_slug_has_no_default_when_the_project_name_gives_no_valid_one(
 
 
 @pytest.mark.parametrize(
-    ("slug", "deployment"), [("boutique_é", "boutique-é-web"), ("acme___tasks", "acme---tasks-web")]
+    ("slug", "deployment"),
+    [
+        ("boutique_é", "boutique-é-web"),
+        ("acme___tasks", "acme---tasks-web"),
+        ("_My_Shop_", "my-shop-web"),
+    ],
 )
 def test_existing_projects_keep_a_slug_new_projects_cannot_have(
     template_dir, temp_dir, copier_answers, slug, deployment

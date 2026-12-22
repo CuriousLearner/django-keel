@@ -953,19 +953,18 @@ def test_kubernetes_names_use_dns_safe_slug(generate):
     assert "test_project-" not in readme
 
 
-@pytest.mark.parametrize("slug", ["My_Shop", "_My_Shop_"])
-def test_infrastructure_names_lowercase_and_hyphenate_the_slug(generate, slug):
+def test_infrastructure_names_lowercase_and_hyphenate_the_slug(generate):
     """The slug is a Python identifier, so it can hold uppercase letters and underscores, which
     Kubernetes, AWS and Fly.io names and hostnames reject."""
     project = generate(
-        project_slug=slug,
+        project_slug="My_Shop",
         deployment_targets=["kubernetes", "aws-ecs-fargate", "flyio", "render"],
         media_storage="aws-s3",
     )
 
     for resource in _kustomize_base_resources(project):
         assert resource["metadata"]["name"].startswith("my-shop-"), resource["kind"]
-    chart = project / "deploy/k8s/helm" / slug
+    chart = project / "deploy/k8s/helm/My_Shop"
     assert yaml.safe_load((chart / "Chart.yaml").read_text())["name"] == "my-shop"
     assert yaml.safe_load((chart / "values.yaml").read_text())["image"]["repository"] == "my-shop"
 
