@@ -239,19 +239,16 @@ An environment that was applied from the default workspace (by hand, as in Optio
 
 ```bash
 cd deploy/ecs/terraform
-terraform workspace select default
-terraform state pull > default.tfstate
-terraform workspace new production
-terraform state push default.tfstate
+TF_WORKSPACE=default terraform state pull > default.tfstate
+TF_WORKSPACE=production terraform state push default.tfstate
 mv terraform.tfvars production.tfvars
-terraform plan -var-file=production.tfvars
+TF_WORKSPACE=production terraform plan -var-file=production.tfvars
 ```
 
 When the plan shows no changes, empty the default workspace. It still has a copy of the state, and `terraform destroy` there would delete the environment you moved:
 
 ```bash
-terraform workspace select default
-terraform state list | tr '\n' '\0' | xargs -0 terraform state rm
+TF_WORKSPACE=default terraform state list | tr '\n' '\0' | TF_WORKSPACE=default xargs -0 terraform state rm
 ```
 
 ## Architecture
