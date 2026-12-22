@@ -133,6 +133,10 @@ resource "aws_lb_listener" "http" {
 
     target_group_arn = var.domain_name == "" ? aws_lb_target_group.app.arn : null
   }
+
+  # With a domain, only the HTTPS listener forwards to the app, and it waits for the certificate.
+  # Until it exists, a redirect leads nowhere and AWS refuses to create the ECS service.
+  depends_on = [aws_lb_listener.https]
 }
 
 # HTTPS Listener (only created when domain is configured)
