@@ -45,8 +45,10 @@ _metadata:
 # can't see _copier_conf, count as existing projects. Not a prompt (when: false).
 is_new_project:
   type: bool
-  default: "{{ _copier_conf is defined and not _copier_conf.overwrite and not (_copier_conf.dst_path ~ '/.copier-answers.yml') | fileglob }}"
+  default: "{{ _copier_conf is defined and not _copier_conf.overwrite and not (_copier_conf.dst_path ~ '/.copier-answers.yml') | replace('[', '[[]') | fileglob }}"
   when: false
+  # Copier validates a hidden value only when `--data` sets it, which could undo the exemption
+  validator: Set by the template
 
 # Project Basics
 project_name:

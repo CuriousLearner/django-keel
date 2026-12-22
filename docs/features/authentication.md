@@ -27,7 +27,7 @@ With `auth_backend: jwt` the project has no login page, so it can't serve featur
 
 Copier refuses these combinations for new projects; choose `allauth` or `both` instead.
 
-A project that already uses one of them keeps its answers on `copier update`, which prints a warning. Moving it to `both` adds the login pages, but the token endpoints then serve only verified email addresses. Existing users get a 401 until they sign in once at `/accounts/login/`, which sends the confirmation email. GraphQL needs that session login too.
+A project that already uses one of them keeps its answers on `copier update`, which prints a warning. Moving it to `both` adds the login pages, but the token endpoints then serve only verified email addresses. Existing users get a 401 until they confirm theirs. Signing in once at `/accounts/login/` sends the confirmation email. GraphQL still needs that session login.
 
 ## Two-factor authentication
 
