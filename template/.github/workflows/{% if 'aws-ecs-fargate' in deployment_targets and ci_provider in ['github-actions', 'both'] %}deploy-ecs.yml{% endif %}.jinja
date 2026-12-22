@@ -555,8 +555,9 @@ jobs:
         env:
           NAME_PREFIX: {{ project_slug_dns }}-{% raw %}${{ github.event.inputs.environment || github.ref == 'refs/heads/production' && 'production' || 'staging' }}{% endraw %}
         run: |
-          # Keep the newest 10 revisions of each family the deploy registers, and any older
-          # revision that a deployment of its service still runs
+          # Keep the newest 10 revisions of each family the deploy registers, any older revision
+          # that a deployment of its service still runs, and Terraform's own, which deploy.sh
+          # moves the services to. Only a deploy's revisions run an image tagged with a commit.
           for family in app{% if background_tasks in ['celery', 'both'] %} celery-worker celery-beat{% endif %}; do
             IN_USE=$(aws ecs describe-services \
               --cluster "$NAME_PREFIX-cluster" \
@@ -570,7 +571,13 @@ jobs:
               --output json \
               | jq -r --argjson in_use "$IN_USE" '. - $in_use | .[]' \
               | while read -r task_def; do
-                aws ecs deregister-task-definition --task-definition "$task_def" > /dev/null
+                image=$(aws ecs describe-task-definition \
+                  --task-definition "$task_def" \
+                  --query 'taskDefinition.containerDefinitions[0].image' \
+                  --output text)
+                if [[ "$image" =~ :[0-9a-f]{40}$ ]]; then
+                  aws ecs deregister-task-definition --task-definition "$task_def" > /dev/null
+                fi
               done
           done
 

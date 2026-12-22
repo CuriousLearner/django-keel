@@ -651,8 +651,9 @@ def test_ecs_deploys_roll_celery_onto_the_new_image(generate, background_tasks):
         assert re.search(r"deployment_maximum_percent\s*=\s*100\n", beat)
 
 
-def test_ecs_task_definition_cleanup_keeps_recent_and_running_revisions(generate, tmp_path):
-    """Each family keeps its newest 10 of 15 revisions, plus an older one a service still runs."""
+def test_ecs_task_definition_cleanup_keeps_revisions_still_needed(generate, tmp_path):
+    """Each family keeps its newest 10 of 15 revisions, an older one a service still runs, and
+    the first, which Terraform registered and `deploy.sh` moves the services to."""
     project = generate(deployment_targets=["aws-ecs-fargate"], background_tasks="celery")
     workflow = yaml.safe_load((project / ".github/workflows/deploy-ecs.yml").read_text())
     cleanup = next(
@@ -676,6 +677,10 @@ def test_ecs_task_definition_cleanup_keeps_recent_and_running_revisions(generate
         "    assert value('--sort') == 'DESC' and value('--query') == 'taskDefinitionArns[10:]'\n"
         "    revisions = [arn.format(family('--family-prefix'), n) for n in range(15, 0, -1)]\n"
         "    print(json.dumps(revisions[10:]))\n"
+        "elif args[:2] == ['ecs', 'describe-task-definition']:\n"
+        "    assert value('--query') == 'taskDefinition.containerDefinitions[0].image'\n"
+        "    revision = int(value('--task-definition').rsplit(':', 1)[1])\n"
+        "    print('repo:latest' if revision == 1 else f'repo:{revision:040x}')\n"
         "elif args[:2] == ['ecs', 'deregister-task-definition']:\n"
         "    with open(sys.argv[0] + '.log', 'a') as log:\n"
         "        log.write(value('--task-definition') + '\\n')\n"
@@ -692,9 +697,9 @@ def test_ecs_task_definition_cleanup_keeps_recent_and_running_revisions(generate
     )
 
     deregistered = set((tmp_path / "aws.log").read_text().split())
-    expected = {arn.format("app", n) for n in (1, 3, 4, 5)}
+    expected = {arn.format("app", n) for n in (3, 4, 5)}
     expected |= {
-        arn.format(family, n) for family in ("celery-worker", "celery-beat") for n in range(1, 6)
+        arn.format(family, n) for family in ("celery-worker", "celery-beat") for n in range(2, 6)
     }
     assert deregistered == expected
 
