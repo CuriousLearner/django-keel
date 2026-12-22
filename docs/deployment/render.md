@@ -95,7 +95,7 @@ Render generates `DJANGO_SECRET_KEY` and prompts for the secrets the Blueprint m
 # Required
 DJANGO_ALLOWED_HOSTS=your-app.onrender.com
 
-# Optional (if using these features)
+# Optional, if you use these features
 AWS_ACCESS_KEY_ID=your-aws-key
 AWS_SECRET_ACCESS_KEY=your-aws-secret
 
@@ -190,15 +190,12 @@ Logical backups you trigger from the dashboard are kept for 7 days. Free databas
 
 ### Manual Backup
 
+Open your database's **Recovery** page in the dashboard and click **Create export**. The finished export appears there with a download link.
+
+You can also run `pg_dump` from your machine. The Blueprint blocks external connections, so first add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. The next Blueprint sync removes the address again. Use `pg_dump` 18 or newer, because it refuses a server newer than itself:
+
 ```bash
-# Install Render CLI
-brew install render
-
-# Backup database
-render db backup your-project-db
-
-# Download backup
-render db backup download your-project-db backup-id
+pg_dump --dbname="<external-database-url>" -n public --no-owner > backup.sql
 ```
 
 ## Monitoring
@@ -206,8 +203,14 @@ render db backup download your-project-db backup-id
 ### Logs
 
 ```bash
-# View logs via CLI
-render logs your-project
+# Install the Render CLI and log in
+brew install render
+render login
+```
+
+```bash
+# View logs via CLI, with the ID of your service
+render logs --resources srv-abc123 --tail
 
 # Or in dashboard
 # Dashboard → Your Service → Logs
@@ -274,7 +277,7 @@ Deploy staging separately from production.
 ### Build Fails
 
 **Error: "ModuleNotFoundError"**
-- Check `pyproject.toml` includes all dependencies and `uv.lock` is committed
+- Check `pyproject.toml` includes all dependencies and `uv.lock` (or `poetry.lock`) is committed
 - Verify Python version matches (default: 3.14)
 
 **Error: "collectstatic failed"**
@@ -284,10 +287,7 @@ Deploy staging separately from production.
 ### Database Connection Issues
 
 **Error: "could not connect to server"**
-```bash
-# Verify DATABASE_URL is set correctly
-render env your-project | grep DATABASE_URL
-```
+- Check `DATABASE_URL` under Dashboard → Your Service → Environment
 
 ### Memory Issues
 
@@ -299,10 +299,15 @@ render env your-project | grep DATABASE_URL
 ### Migration Issues
 
 **Error: "relation already exists"**
+
+To start over, download an [export](#manual-backup) first. Render keeps no backups of a deleted database.
+
 ```bash
-# Reset database (WARNING: deletes all data)
-render db reset your-project-db
+# WARNING: deletes the database, all its data and its backups
+render pg delete your_project-db --confirm
 ```
+
+Then click **Manual sync** on your Blueprint's page. Render recreates the missing database.
 
 For production, use `--fake` migrations:
 ```bash
@@ -345,8 +350,8 @@ Before going live:
 |---------|--------|--------|---------|
 | **Free Tier** | 750 hrs/month | No free tier | $5 trial credit |
 | **Setup** | `render.yaml` | `Procfile` | Railway UI |
-| **Database** | Included | Add-on ($5+) | Included |
-| **Redis** | Included | Add-on ($15+) | Included |
+| **Database** | Separate plan, free for 30 days | Add-on ($5+) | Billed by usage |
+| **Redis** | Separate plan, free without persistence | Add-on ($3+) | Billed by usage |
 | **Auto-deploy** | ✅ Yes | ✅ Yes | ✅ Yes |
 | **Custom Domains** | ✅ Free SSL | ✅ Free SSL | ✅ Free SSL |
 | **Pricing** | $7+/month | $5-$25+/month | $5+/month |
@@ -356,7 +361,7 @@ Before going live:
 1. **Use Infrastructure as Code** - Keep `render.yaml` in version control
 2. **Separate Staging/Production** - Use different Render services
 3. **Monitor Resource Usage** - Upgrade before hitting limits
-4. **Automate Backups** - Use Render CLI for automated backups
+4. **Automate Backups** - Upload `pg_dump` exports to S3 from a [cron job](https://render.com/docs/backup-postgresql-to-s3)
 5. **Review Logs Regularly** - Set up log aggregation (Papertrail, Logtail)
 6. **Use Environment Groups** - Share env vars across services
 7. **Health Checks** - Render uses the `/health/alive/` endpoint automatically

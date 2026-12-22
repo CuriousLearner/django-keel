@@ -418,7 +418,6 @@ show_deployment_info() {
     echo "Useful commands:"
     echo "  View logs:        aws logs tail $log_group --follow"
     echo "  Scale service:    aws ecs update-service --cluster ${PROJECT_NAME}-${ENVIRONMENT}-cluster --service ${PROJECT_NAME}-${ENVIRONMENT}-app --desired-count 3"
-    echo "  SSH to task:      aws ecs execute-command --cluster ${PROJECT_NAME}-${ENVIRONMENT}-cluster --task <task-id> --container ${PROJECT_NAME} --interactive --command /bin/bash"
     echo "======================================"
 }
 

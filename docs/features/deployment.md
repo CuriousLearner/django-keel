@@ -56,7 +56,7 @@ terraform init
 terraform apply
 ```
 
-See [ECS Fargate Deployment](../deployment/ecs.md) for details.
+The new image repository is still empty. Continue with [Start the App](../deployment/ecs.md#5-start-the-app) in the ECS guide.
 
 ## Fly.io
 
@@ -269,9 +269,11 @@ Each deployment target generates specific files:
 
 ### From Render to Fly.io
 
+First add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. Use `pg_dump` 18 or newer:
+
 ```bash
 # Export database
-render db dump myproject-db > dump.sql
+pg_dump --dbname="<external-database-url>" -n public --no-owner > dump.sql
 
 # Import to Fly.io
 fly postgres connect
@@ -285,7 +287,7 @@ psql < dump.sql
 fly postgres connect -a myproject-db
 pg_dump > dump.sql
 
-# Import to RDS
+# Import to RDS, from a machine inside the VPC with the app security group
 psql -h <rds-endpoint> -U postgres < dump.sql
 ```
 
