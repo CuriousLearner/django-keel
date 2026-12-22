@@ -187,6 +187,14 @@ restore_local_backup() {
         print_error "Backup file not found: $backup_file"
     fi
 
+    # A file cut short can still be valid SQL, so look for pg_dump's closing line before
+    # dropping anything. gunzip -cf passes an uncompressed file through unchanged.
+    local ending
+    ending=$(gunzip -cf "$backup_file" | tail -n 10) || print_error "Could not read $backup_file"
+    if ! grep -q '^-- PostgreSQL database dump complete' <<<"$ending"; then
+        print_error "$backup_file is not a complete pg_dump SQL backup; nothing was changed"
+    fi
+
     print_status "Restoring from local backup: $backup_file"
 
     # Start proxy
@@ -203,24 +211,16 @@ restore_local_backup() {
         local db_name=$(echo "$db_url" | sed -n 's/.*\/\([^?]*\).*/\1/p')
 
         # psql carries on after errors and exits 0 unless told to stop; one transaction undoes a
-        # failed restore, and gunzip -t keeps a truncated file from being half applied
-        if [[ "$backup_file" == *.gz ]]; then
-            gunzip -t "$backup_file"
-            gunzip -c "$backup_file" | PGPASSWORD="$db_pass" psql \
+        # failed restore. pg_dump 17+ sets transaction_timeout, which older servers reject.
+        # LC_ALL=C: sed on macOS stops at bytes that aren't valid UTF-8
+        gunzip -cf "$backup_file" \
+            | LC_ALL=C sed '/^SET transaction_timeout = 0;$/d' \
+            | PGPASSWORD="$db_pass" psql \
                 -v ON_ERROR_STOP=1 --single-transaction \
                 -h localhost \
                 -p 15432 \
                 -U "$db_user" \
                 -d "$db_name"
-        else
-            PGPASSWORD="$db_pass" psql \
-                -v ON_ERROR_STOP=1 --single-transaction \
-                -h localhost \
-                -p 15432 \
-                -U "$db_user" \
-                -d "$db_name" \
-                < "$backup_file"
-        fi
 
         print_status "Database restored successfully"
     else

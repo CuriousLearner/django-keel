@@ -109,6 +109,12 @@ setup_redis() {
 
     if grep -qw REDIS_URL <<<"$SECRETS"; then
         print_status "REDIS_URL already set"
+        {%- if background_tasks in ['celery', 'both'] %}
+        if ! grep -qw CELERY_BROKER_URL <<<"$SECRETS"; then
+            print_warning "CELERY_BROKER_URL is not set, so Celery looks for Redis on localhost. Set it with:"
+            print_warning "  fly secrets set CELERY_BROKER_URL=<redis url> --app $APP_NAME"
+        fi
+        {%- endif %}
         return
     fi
 

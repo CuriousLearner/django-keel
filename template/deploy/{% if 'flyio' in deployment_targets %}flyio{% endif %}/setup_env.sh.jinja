@@ -62,34 +62,34 @@ export ENVIRONMENT="production"
 export FLY_REGION="iad"
 
 # Django Settings
-export DJANGO_SECRET_KEY=""
+export DJANGO_SECRET_KEY=''
 export DEBUG="False"
-export DJANGO_ALLOWED_HOSTS=""
+export DJANGO_ALLOWED_HOSTS=''
 
 {% if use_sentry -%}
 # Sentry Configuration
-export SENTRY_DSN=""
+export SENTRY_DSN=''
 {% endif %}
 
 {% if media_storage == 'aws-s3' -%}
 # AWS S3 Configuration
-export AWS_ACCESS_KEY_ID=""
-export AWS_SECRET_ACCESS_KEY=""
+export AWS_ACCESS_KEY_ID=''
+export AWS_SECRET_ACCESS_KEY=''
 export AWS_STORAGE_BUCKET_NAME="{{ project_slug_dns }}-media"
 export AWS_S3_REGION_NAME="us-east-1"
 {% endif %}
 
 {% if use_stripe -%}
 # Stripe Configuration
-export STRIPE_LIVE_PUBLIC_KEY=""
-export STRIPE_LIVE_SECRET_KEY=""
+export STRIPE_LIVE_PUBLIC_KEY=''
+export STRIPE_LIVE_SECRET_KEY=''
 {% if stripe_mode == 'basic' -%}
-export STRIPE_WEBHOOK_SECRET=""
+export STRIPE_WEBHOOK_SECRET=''
 {% endif -%}
 {% endif %}
 
 # Custom Domain (optional)
-export CUSTOM_DOMAIN=""
+export CUSTOM_DOMAIN=''
 EOF
 
     print_status "$ENV_FILE created. Please edit it with your values."
@@ -191,6 +191,13 @@ interactive_setup() {
     save_env_file
 }
 
+# Quote a value for the env file, which is sourced as shell code.
+# Not printf %q: in bash 3.2 (macOS) it leaves ~ to be expanded
+quote() {
+    local escaped="'\\''"
+    printf "'%s'" "${1//\'/$escaped}"
+}
+
 # Save environment to file
 save_env_file() {
     print_status "Saving environment to $ENV_FILE..."
@@ -200,39 +207,39 @@ save_env_file() {
 # Generated on $(date)
 
 # App Configuration
-export APP_NAME="$APP_NAME"
-export ENVIRONMENT="$ENVIRONMENT"
-export FLY_REGION="$FLY_REGION"
+export APP_NAME=$(quote "$APP_NAME")
+export ENVIRONMENT=$(quote "$ENVIRONMENT")
+export FLY_REGION=$(quote "$FLY_REGION")
 
 # Django Settings
-export DJANGO_SECRET_KEY="$DJANGO_SECRET_KEY"
+export DJANGO_SECRET_KEY=$(quote "$DJANGO_SECRET_KEY")
 export DEBUG="False"
-export DJANGO_ALLOWED_HOSTS="$DJANGO_ALLOWED_HOSTS"
+export DJANGO_ALLOWED_HOSTS=$(quote "$DJANGO_ALLOWED_HOSTS")
 
 {% if use_sentry -%}
 # Sentry Configuration
-export SENTRY_DSN="${SENTRY_DSN:-}"
+export SENTRY_DSN=$(quote "${SENTRY_DSN:-}")
 {% endif %}
 
 {% if media_storage == 'aws-s3' -%}
 # AWS S3 Configuration
-export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-}"
-export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}"
-export AWS_STORAGE_BUCKET_NAME="${AWS_STORAGE_BUCKET_NAME:-}"
-export AWS_S3_REGION_NAME="${AWS_S3_REGION_NAME:-}"
+export AWS_ACCESS_KEY_ID=$(quote "${AWS_ACCESS_KEY_ID:-}")
+export AWS_SECRET_ACCESS_KEY=$(quote "${AWS_SECRET_ACCESS_KEY:-}")
+export AWS_STORAGE_BUCKET_NAME=$(quote "${AWS_STORAGE_BUCKET_NAME:-}")
+export AWS_S3_REGION_NAME=$(quote "${AWS_S3_REGION_NAME:-}")
 {% endif %}
 
 {% if use_stripe -%}
 # Stripe Configuration
-export STRIPE_LIVE_PUBLIC_KEY="${STRIPE_LIVE_PUBLIC_KEY:-}"
-export STRIPE_LIVE_SECRET_KEY="${STRIPE_LIVE_SECRET_KEY:-}"
+export STRIPE_LIVE_PUBLIC_KEY=$(quote "${STRIPE_LIVE_PUBLIC_KEY:-}")
+export STRIPE_LIVE_SECRET_KEY=$(quote "${STRIPE_LIVE_SECRET_KEY:-}")
 {% if stripe_mode == 'basic' -%}
-export STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET:-}"
+export STRIPE_WEBHOOK_SECRET=$(quote "${STRIPE_WEBHOOK_SECRET:-}")
 {% endif -%}
 {% endif %}
 
 # Custom Domain
-export CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
+export CUSTOM_DOMAIN=$(quote "${CUSTOM_DOMAIN:-}")
 EOF
 
     chmod 600 "$ENV_FILE"

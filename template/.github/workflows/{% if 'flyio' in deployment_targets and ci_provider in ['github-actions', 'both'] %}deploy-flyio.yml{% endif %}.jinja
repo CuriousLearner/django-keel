@@ -243,8 +243,8 @@ jobs:
   preview:
     name: Deploy Preview
     runs-on: ubuntu-latest
-    # Pull requests from forks can't read FLY_API_TOKEN
-    if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    # Pull requests from forks and Dependabot can't read FLY_API_TOKEN
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     # Comment on PR writes to the pull request
     permissions:
       contents: read
@@ -377,7 +377,7 @@ jobs:
   cleanup-preview:
     name: Cleanup Preview
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     # Comment on PR writes to the pull request
     permissions:
       pull-requests: write
@@ -394,19 +394,26 @@ jobs:
 
           FAILED=0
 
-          # Delete app
-          flyctl apps destroy "$APP_NAME" --yes || FAILED=1
+          # Delete only what is listed, so a preview that is already gone doesn't fail the job
+          listed() { awk -v name="$1" '$1 == name {found=1} END {exit !found}' <<<"$2"; }
 
-          # Delete database (Fly Postgres clusters are apps)
-          flyctl apps destroy "$APP_NAME-db" --yes || FAILED=1
+          # The app and its database (Fly Postgres clusters are apps)
+          APPS=$(flyctl apps list) || FAILED=1
+          for name in "$APP_NAME" "$APP_NAME-db"; do
+            if listed "$name" "$APPS"; then
+              flyctl apps destroy "$name" --yes || FAILED=1
+            fi
+          done
           {%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
 
-          # Delete Redis
-          flyctl redis destroy "$APP_NAME-redis" --yes || FAILED=1
+          REDIS_DATABASES=$(flyctl redis list) || FAILED=1
+          if listed "$APP_NAME-redis" "$REDIS_DATABASES"; then
+            flyctl redis destroy "$APP_NAME-redis" --yes || FAILED=1
+          fi
           {%- endif %}
 
           if [ "$FAILED" = 1 ]; then
-            echo "::error::Part of the preview was not deleted and may still be billed"
+            echo "::error::Part of the preview could not be listed or deleted and may still be billed"
             exit 1
           fi
 

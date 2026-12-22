@@ -423,7 +423,7 @@ The GitHub Actions workflow provides:
   `./deploy/flyio/deploy.sh --app {{ project_slug_dns }}-staging --env staging`.
 - **Production Deployment**: Deploy to production on merge to production branch
 - **Preview Environments**: Creates a preview app for each pull request from this
-  repository (forks have no access to the token), with its own
+  repository (forks and Dependabot have no access to the token), with its own
   Postgres{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis. Each open pull request's Redis is a separate
   pay-as-you-go Upstash database, billed for its requests{% if background_tasks in ['celery', 'both'] %}, and the Celery worker
   polls it continuously{% endif %}{% endif %}

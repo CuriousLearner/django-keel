@@ -1,5 +1,6 @@
 """Fly.io deploy config: fly.toml, deploy/flyio/deploy.sh and the GitHub Actions deploy workflow."""
 
+import gzip
 import json
 import os
 import re
@@ -45,10 +46,12 @@ def test_flyio_closing_a_pull_request_cleans_up_its_preview(generate):
     for name in ("test", "preview"):
         assert "github.event.action != 'closed'" in jobs[name]["if"]
     cleanup = "\n".join(step.get("run", "") for step in jobs["cleanup-preview"]["steps"])
-    assert 'flyctl apps destroy "$APP_NAME-db"' in cleanup
+    assert '"$APP_NAME-db"' in cleanup
     assert "|| true" not in cleanup  # a failed delete must not be reported as removed
-    for name in ("preview", "cleanup-preview"):  # forks can't read FLY_API_TOKEN
+    for name in ("preview", "cleanup-preview"):  # neither can read FLY_API_TOKEN
         assert "head.repo.full_name == github.repository" in jobs[name]["if"]
+        # not github.actor, which is whoever merged the pull request
+        assert "pull_request.user.login != 'dependabot[bot]'" in jobs[name]["if"]
 
 
 def test_flyio_preview_secrets_match_settings(generate):
@@ -163,12 +166,14 @@ def test_flyio_rate_limits_see_the_client_address(generate, answers, expected):
 
 # A stand-in for flyctl: the app, its databases and its secrets come from the environment.
 FAKE_FLY = """#!/bin/sh
-echo "$*" >> "$FLY_LOG"
+printf '%s\\n' "$*" >> "$FLY_LOG"
 case "$1 $2" in
   "status --app") [ "$FAKE_STATUS" = ok ] || [ -f "$FLY_LOG.created" ] ;;
   "apps create") [ "$FAKE_STATUS" = missing ] && touch "$FLY_LOG.created" ;;
   "secrets list") echo "NAME DIGEST"; for s in $FAKE_SECRETS; do echo "$s abc"; done ;;
-  "postgres list"|"redis list") echo " NAME"; for d in $FAKE_DATABASES; do echo " $d  org"; done ;;
+  "apps list"|"postgres list"|"redis list")
+    [ "$FAKE_LIST" != error ] || exit 1
+    echo " NAME"; for d in $FAKE_DATABASES; do echo " $d  org"; done ;;
   "redis status") echo "Private URL | redis://default:pw@fly-test-project-redis.upstash.io:6379" ;;
   "certs show") [ -n "$FAKE_CERT" ] || [ -f "$FLY_LOG.cert" ] ;;
   "certs add") [ -z "$FAKE_CERT" ] && touch "$FLY_LOG.cert" ;;
@@ -371,7 +376,7 @@ def test_flyio_custom_domain_can_be_deployed_again(generate, tmp_path, cert):
     assert ("certs add example.com --app test-project" in calls) is not bool(cert)
 
 
-def _run_fly_script(project, tmp_path, command, stdin="", **stubs):
+def _run_fly_script(project, tmp_path, command, stdin="", fake=None, **stubs):
     """Run a deploy/flyio script with FAKE_FLY and other stub commands first on PATH."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -382,9 +387,13 @@ def _run_fly_script(project, tmp_path, command, stdin="", **stubs):
     log.write_text("")
     path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
     env = {**os.environ, "PATH": path, "FLY_LOG": str(log), "FAKE_STATUS": "ok"}
+    env.update(fake or {})
     return subprocess.run(
         ["bash", *command], cwd=project, input=stdin, capture_output=True, text=True, env=env
     )
+
+
+DUMP_END = "--\n-- PostgreSQL database dump complete\n--\n"
 
 
 def test_flyio_database_script_reports_failed_restores_and_backups(generate, tmp_path):
@@ -392,7 +401,7 @@ def test_flyio_database_script_reports_failed_restores_and_backups(generate, tmp
     empty file that looked like a backup."""
     project = generate(**FLY)
     script = "deploy/flyio/manage_db.sh"
-    (project / "bad.sql").write_text("not sql;")
+    (project / "bad.sql").write_text(f"not sql;\n{DUMP_END}")
     # like psql: SQL errors only change the exit code with ON_ERROR_STOP
     psql = """#!/bin/sh
 cat > /dev/null
@@ -406,6 +415,50 @@ case "$*" in *"ON_ERROR_STOP=1 --single-transaction"*) exit 3 ;; esac
     result = _run_fly_script(project, tmp_path, [script, "backup"], pg_dump=pg_dump)
     assert result.returncode != 0
     assert not list((project / "backups").iterdir())
+
+
+@pytest.mark.parametrize("compress", [False, True])
+def test_flyio_restore_checks_the_backup_first(generate, tmp_path, compress):
+    """A file cut at a line end is valid SQL and restored some of the rows with exit 0, and
+    servers before 17 reject the transaction_timeout that pg_dump 17+ writes."""
+    project = generate(**FLY)
+    received = tmp_path / "received.sql"
+    psql = f"#!/bin/sh\ncat > '{received}'\n"
+    # enough rows to overflow a pipe, one of them not valid UTF-8
+    rows = b"INSERT INTO t VALUES ('caf\xe9');\n" * 20_000
+    dump = b"SET lock_timeout = 0;\nSET transaction_timeout = 0;\n" + rows
+
+    def restore(content):
+        (project / "b.sql").write_bytes(gzip.compress(content) if compress else content)
+        command = ["deploy/flyio/manage_db.sh", "restore"]
+        return _run_fly_script(project, tmp_path, command, "yes\nb.sql\n", psql=psql)
+
+    result = restore(dump)
+    assert result.returncode != 0
+    assert "restored successfully" not in result.stdout
+    assert not received.exists()
+
+    assert restore(dump + DUMP_END.encode()).returncode == 0
+    assert received.read_bytes() == b"SET lock_timeout = 0;\n" + rows + DUMP_END.encode()
+
+
+@pytest.mark.parametrize(
+    ("tasks", "secrets", "warned"),
+    [
+        ("celery", "REDIS_URL", True),
+        ("celery", "REDIS_URL CELERY_BROKER_URL", False),
+        ("none", "REDIS_URL", False),
+    ],
+)
+def test_flyio_deploy_script_warns_about_a_missing_broker(
+    generate, tmp_path, tasks, secrets, warned
+):
+    """With REDIS_URL already set, nothing sets CELERY_BROKER_URL and Celery uses localhost."""
+    project = generate(deployment_targets=["flyio"], cache="redis", background_tasks=tasks)
+    fake = {"FAKE_SECRETS": f"DATABASE_URL DJANGO_SECRET_KEY {secrets}"}
+    result = _run_fly_script(project, tmp_path, ["deploy/flyio/deploy.sh"], fake=fake)
+    assert result.returncode == 0
+    assert ("CELERY_BROKER_URL is not set" in result.stdout) is warned
 
 
 def test_flyio_export_is_valid_json_with_several_machines(generate, tmp_path):
@@ -422,7 +475,7 @@ def test_flyio_apply_leaves_out_empty_values(generate, tmp_path):
     script = "deploy/flyio/setup_env.sh"
     _run_fly_script(project, tmp_path, [script, "template"])
     env_file = project / ".env.fly"
-    env_file.write_text(env_file.read_text().replace('SENTRY_DSN=""', 'SENTRY_DSN="https://it\'s"'))
+    env_file.write_text(env_file.read_text().replace("SENTRY_DSN=''", 'SENTRY_DSN="https://it\'s"'))
     assert _run_fly_script(project, tmp_path, [script, "apply"]).returncode == 0
     (applied,) = [
         c for c in (tmp_path / "fly.log").read_text().splitlines() if c.startswith("secrets set")
@@ -431,6 +484,60 @@ def test_flyio_apply_leaves_out_empty_values(generate, tmp_path):
         "secrets set DJANGO_SETTINGS_MODULE=config.settings.prod DEBUG=False "
         "SENTRY_DSN=https://it's --app test-project"
     )
+
+
+def test_flyio_setup_keeps_typed_values_as_they_are(generate, tmp_path):
+    """apply runs .env.fly as shell code, so an unquoted `$` changed the value or ran a command."""
+    project = generate(**FLY, use_sentry=True, media_storage="local-whitenoise")
+    script = "deploy/flyio/setup_env.sh"
+    key = r"""k3$-a$$b$#c $(touch pwned) `touch pwned` "it's" b\\s\n! & {a,b} *"""
+    # defaults for app, environment and region, own key, no domain, Sentry DSN
+    typed = f"\n\n\nn{key}\n\n~/dsn:~/x\n"
+    result = _run_fly_script(project, tmp_path, [script, "setup"], typed)
+    assert result.returncode == 0, result.stderr
+    assert _run_fly_script(project, tmp_path, [script, "apply"]).returncode == 0
+    applied = (tmp_path / "fly.log").read_text()
+    assert f" DJANGO_SECRET_KEY={key} DJANGO_ALLOWED_HOSTS=" in applied
+    assert " SENTRY_DSN=~/dsn:~/x --app" in applied
+    assert not (project / "pwned").exists()
+
+
+@pytest.mark.parametrize(
+    ("listed", "status", "deleted"),
+    [
+        ("", "", []),
+        ("coffee-test-project-pr-5 test-project-pr-55-db", "", []),
+        ("test-project-pr-5-db", "", ["apps destroy test-project-pr-5-db --yes"]),
+        (
+            "test-project-pr-5 test-project-pr-5-db test-project-pr-5-redis",
+            "",
+            [
+                "apps destroy test-project-pr-5 --yes",
+                "apps destroy test-project-pr-5-db --yes",
+                "redis destroy test-project-pr-5-redis --yes",
+            ],
+        ),
+        ("test-project-pr-5", "error", []),
+    ],
+)
+def test_flyio_cleanup_deletes_what_is_left_of_a_preview(
+    generate, tmp_path, listed, status, deleted
+):
+    """Deleting something that doesn't exist fails, so a preview that is already gone turned the
+    job red on every run. A list that fails says nothing about what is left, so it stays red."""
+    project = generate(**FLY)
+    steps = _workflow(project)["jobs"]["cleanup-preview"]["steps"]
+    run = next(s for s in steps if s.get("name") == "Delete preview app")["run"]
+    run = run.replace("${{ github.event.number }}", "5")
+    destroy = (
+        """  *" destroy") case " $FAKE_DATABASES " in *" $3 "*) ;; *) exit 1 ;; esac ;;\nesac\n"""
+    )
+    flyctl = FAKE_FLY.removesuffix("esac\n") + destroy
+    fake = {"FAKE_DATABASES": listed, "FAKE_LIST": status}
+    result = _run_fly_script(project, tmp_path, ["-e", "-c", run], fake=fake, flyctl=flyctl)
+    assert (result.returncode != 0) is bool(status)
+    calls = (tmp_path / "fly.log").read_text().splitlines()
+    assert [c for c in calls if "destroy" in c] == deleted
 
 
 @pytest.mark.parametrize("use_sentry", [True, False])
