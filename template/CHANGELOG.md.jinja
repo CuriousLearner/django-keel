@@ -104,6 +104,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 {% endif -%}
 - Docker Compose development environment
 - MkDocs documentation
+{%- if git_repository_url.startswith('http') %}
 
-[Unreleased]: https://github.com/{{ author_name }}/{{ project_slug }}/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/{{ author_name }}/{{ project_slug }}/releases/tag/v0.1.0
+[Unreleased]: {{ git_repository_url.removesuffix('.git') }}/compare/v0.1.0...HEAD
+[0.1.0]: {{ git_repository_url.removesuffix('.git') }}/releases/tag/v0.1.0
+{%- endif %}

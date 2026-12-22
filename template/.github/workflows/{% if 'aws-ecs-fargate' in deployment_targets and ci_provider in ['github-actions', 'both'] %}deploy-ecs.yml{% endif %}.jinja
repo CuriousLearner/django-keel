@@ -1,4 +1,5 @@
 name: Deploy to AWS ECS Fargate
+{%- set backup_prefix = (project_slug_dns[:27] | trim('-')) ~ '-production-backup-' %}
 
 on:
   push:
@@ -37,6 +38,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -85,6 +88,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -140,6 +145,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -288,6 +295,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -300,9 +309,9 @@ jobs:
         run: |
           # Terraform creates an Aurora cluster or an RDS instance (use_aurora_serverless).
           # The snapshot is named after the run attempt, so a re-run of the same commit takes
-          # a new one. A commit SHA would use up most of the 63 characters a cluster snapshot
-          # identifier allows.
-          SNAPSHOT="$NAME_PREFIX-backup-{% raw %}${{ github.run_id }}-${{ github.run_attempt }}{% endraw %}"
+          # a new one. A cluster snapshot identifier allows 63 characters, so the slug is cut
+          # to leave room for run ids of up to 13 digits.
+          SNAPSHOT="{{ backup_prefix }}{% raw %}${{ github.run_id }}-${{ github.run_attempt }}{% endraw %}"
           AURORA=$(aws rds describe-db-clusters \
             --filters "Name=db-cluster-id,Values=$NAME_PREFIX-aurora" \
             --query 'DBClusters[].DBClusterIdentifier' \
@@ -545,26 +554,44 @@ jobs:
           done
 
       - name: Clean up old DB snapshots
+        env:
+          NAME_PREFIX: {{ project_slug_dns }}-production
         run: |
           # Delete snapshots older than 30 days
           cutoff_date=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%S)
 
-          aws rds describe-db-snapshots \
-            --snapshot-type manual \
-            --query "DBSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBSnapshotIdentifier" \
-            --output json | jq -r '.[]' | while read -r snapshot; do
-            # Only the backups the production job creates, never other manual snapshots
-            if [[ "$snapshot" == "{{ project_slug_dns }}-production-backup-"* ]]; then
-              aws rds delete-db-snapshot --db-snapshot-identifier "$snapshot"
-            fi
-          done
+          # Snapshots are listed per database, since another project's backups can share the
+          # name prefix, and a listing must name a database that exists
+          POSTGRES=$(aws rds describe-db-instances \
+            --filters "Name=db-instance-id,Values=$NAME_PREFIX-postgres" \
+            --query 'DBInstances[].DBInstanceIdentifier' \
+            --output text)
+          if [ -n "$POSTGRES" ]; then
+            aws rds describe-db-snapshots \
+              --db-instance-identifier "$NAME_PREFIX-postgres" \
+              --snapshot-type manual \
+              --query "DBSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBSnapshotIdentifier" \
+              --output json | jq -r '.[]' | while read -r snapshot; do
+              # Only the backups the production job creates, never other manual snapshots
+              if [[ "$snapshot" == "{{ backup_prefix }}"* ]]; then
+                aws rds delete-db-snapshot --db-snapshot-identifier "$snapshot"
+              fi
+            done
+          fi
 
           # Aurora backups are cluster snapshots
-          aws rds describe-db-cluster-snapshots \
-            --snapshot-type manual \
-            --query "DBClusterSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBClusterSnapshotIdentifier" \
-            --output json | jq -r '.[]' | while read -r snapshot; do
-            if [[ "$snapshot" == "{{ project_slug_dns }}-production-backup-"* ]]; then
-              aws rds delete-db-cluster-snapshot --db-cluster-snapshot-identifier "$snapshot"
-            fi
-          done
+          AURORA=$(aws rds describe-db-clusters \
+            --filters "Name=db-cluster-id,Values=$NAME_PREFIX-aurora" \
+            --query 'DBClusters[].DBClusterIdentifier' \
+            --output text)
+          if [ -n "$AURORA" ]; then
+            aws rds describe-db-cluster-snapshots \
+              --db-cluster-identifier "$NAME_PREFIX-aurora" \
+              --snapshot-type manual \
+              --query "DBClusterSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBClusterSnapshotIdentifier" \
+              --output json | jq -r '.[]' | while read -r snapshot; do
+              if [[ "$snapshot" == "{{ backup_prefix }}"* ]]; then
+                aws rds delete-db-cluster-snapshot --db-cluster-snapshot-identifier "$snapshot"
+              fi
+            done
+          fi

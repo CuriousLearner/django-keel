@@ -30,6 +30,19 @@ CSRF_COOKIE_SECURE = True
 CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = "Lax"
 
+{% if auth_backend in ['allauth', 'both'] or api_style != 'none' -%}
+# Client address for rate limits: the number of proxies that append to X-Forwarded-For.
+# Raise it when another proxy or CDN sits in front of the load balancer.
+TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=1)  # noqa: F405
+{% endif -%}
+{% if auth_backend in ['allauth', 'both'] -%}
+ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
+ALLAUTH_TRUSTED_CLIENT_IP_HEADER = env("TRUSTED_CLIENT_IP_HEADER", default=None)  # noqa: F405
+{% endif -%}
+{% if api_style in ['drf', 'both'] or (auth_backend in ['jwt', 'both'] and api_style != 'none') -%}
+REST_FRAMEWORK["NUM_PROXIES"] = TRUSTED_PROXY_COUNT  # noqa: F405
+{% endif %}
+
 {% if security_profile == 'strict' -%}
 # Content Security Policy (django-csp 4.x)
 CONTENT_SECURITY_POLICY = {
