@@ -271,8 +271,7 @@ kubectl apply -k deploy/k8s/kustomize/overlays/prod
 
 **Fly.io** (easiest):
 ```bash
-fly regions add ams gru syd  # Amsterdam, São Paulo, Sydney
-fly scale count 2
+fly scale count 2 --region ams,gru,syd  # Amsterdam, São Paulo, Sydney
 ```
 
 **Kubernetes** (most control):
@@ -452,7 +451,7 @@ Before deploying to production, ensure:
 2. **Create Postgres:**
    ```bash
    fly postgres create
-   fly postgres attach
+   fly postgres attach <postgres-app-name>
    ```
 
 3. **Migrate data:**

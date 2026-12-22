@@ -119,7 +119,7 @@ The interactive `deploy/flyio/setup_env.sh` script can walk you through this. Ma
 
 ```bash
 # Required
-fly secrets set DJANGO_SECRET_KEY=$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+fly secrets set DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 
 fly secrets set DEBUG=False
 fly secrets set DJANGO_ALLOWED_HOSTS=your-app.fly.dev
@@ -170,33 +170,31 @@ This sets the `DATABASE_URL` secret automatically.
 ### Create Redis
 
 ```bash
-fly redis create
+fly redis create --name your-app-redis --region iad --no-replicas
 ```
 
-Options:
-- Plan: Free (256MB)
-- Region: Same as your app
+Pick the same region as your app. New databases use the pay-as-you-go plan unless you pass
+`--plan` (see `fly redis plans`).
 
-### Attach Redis
+### Set the Redis URL
+
+Redis databases belong to the organization, not the app, so nothing sets the secret for
+you. Read the Private URL from `fly redis status` and set it, as `deploy/flyio/deploy.sh` does:
 
 ```bash
-fly redis attach your-redis
+fly redis status your-app-redis
+fly secrets set REDIS_URL="<private-url>" CELERY_BROKER_URL="<private-url>"
 ```
 
-This sets the `REDIS_URL` secret automatically.
+`CELERY_BROKER_URL` is only needed with Celery.
 
 ## Multi-Region Deployment
 
 Deploy to multiple regions for low latency worldwide:
 
 ```bash
-# Add regions
-fly regions add ams  # Amsterdam
-fly regions add gru  # São Paulo
-fly regions add syd  # Sydney
-
-# Scale to 2 machines per region
-fly scale count 2
+# Run 2 machines in each region: Amsterdam, São Paulo, Sydney
+fly scale count 2 --region ams,gru,syd
 ```
 
 Fly.io automatically routes users to the nearest region.
@@ -270,8 +268,8 @@ Fly.io automatically provisions SSL certificates.
 # Real-time logs
 fly logs
 
-# Last 100 lines
-fly logs --lines 100
+# Recent lines, without streaming
+fly logs --no-tail
 ```
 
 ### Metrics
@@ -282,7 +280,7 @@ fly dashboard
 
 # CLI metrics
 fly status
-fly vm status
+fly machine list
 ```
 
 ### Monitoring Dashboard
@@ -302,15 +300,16 @@ Access at: `https://fly.io/apps/your-app/monitoring`
 # List available VM sizes
 fly platform vm-sizes
 
-# Scale to shared-cpu-2x (2 CPU, 4GB RAM)
+# fly.toml's [[vm]] section sets the size on every deploy; change it there to keep it
+# Scale to shared-cpu-2x (2 CPU, 512MB RAM); add --process-group app if you run Celery
 fly scale vm shared-cpu-2x
 ```
 
 VM Sizes:
 - **shared-cpu-1x**: 1 CPU, 256MB RAM (free tier)
-- **shared-cpu-2x**: 2 CPU, 4GB RAM
-- **dedicated-cpu-1x**: 1 vCPU, 2GB RAM
-- **dedicated-cpu-2x**: 2 vCPU, 4GB RAM
+- **shared-cpu-2x**: 2 CPU, 512MB RAM
+- **performance-1x**: 1 vCPU, 2GB RAM
+- **performance-2x**: 2 vCPU, 4GB RAM
 
 ### Horizontal Scaling
 
@@ -385,19 +384,18 @@ uv pip compile pyproject.toml -o requirements.txt
 fly secrets list | grep DATABASE
 
 # Test connection
-fly ssh console
-python manage.py dbshell
+fly ssh console -C "python manage.py showmigrations --plan"
 ```
 
 ### Memory Issues
 
 **Error: "OOMKilled"**
 ```bash
-# Check memory usage
-fly vm status
+# Check each machine's size and memory
+fly machine list
 
 # Scale up
-fly scale vm shared-cpu-2x  # 4GB RAM
+fly scale vm shared-cpu-2x  # 512MB RAM
 ```
 
 ### SSL Certificate Issues

@@ -59,13 +59,10 @@ chmod +x deploy/flyio/*.sh
 
 The script will:
 1. Check dependencies and authentication
-2. Create the Fly.io app if needed
-3. Set up PostgreSQL database
-4. Configure Redis (if enabled)
-5. Set all required secrets
-6. Deploy the application
-7. Configure autoscaling (production only)
-8. Set up custom domain (if provided)
+2. On the first run only, create the Fly.io app, set up PostgreSQL, configure Redis
+   (if enabled) and set the required secrets; later runs keep the existing secrets
+3. Deploy the application
+4. Set up custom domain (if provided)
 
 ### Option 2: Interactive Setup
 
@@ -112,7 +109,7 @@ The `fly launch` command will:
 
 ```bash
 # Required secrets
-fly secrets set DJANGO_SECRET_KEY="$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')"
+fly secrets set DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 fly secrets set DEBUG=False
 fly secrets set DJANGO_ALLOWED_HOSTS="{{ project_slug_dns }}.fly.dev"
 
@@ -241,11 +238,12 @@ fly deploy --build-arg VERSION=1.0.0
 # List available sizes
 fly platform vm-sizes
 
+# fly.toml's [[vm]] section sets the size on every deploy; change it there to keep it
 # Scale to larger machine
-fly scale vm shared-cpu-2x --memory 512
+fly scale vm shared-cpu-2x --vm-memory 512{% if background_tasks in ['celery', 'both'] %} --process-group app{% endif %}
 
 # Scale to dedicated CPU
-fly scale vm dedicated-cpu-1x --memory 2048
+fly scale vm performance-1x --vm-memory 2048{% if background_tasks in ['celery', 'both'] %} --process-group app{% endif %}
 ```
 
 ### Horizontal Scaling (More Machines)
@@ -256,10 +254,11 @@ fly scale count 3
 
 # Scale with regions
 fly scale count 3 --region iad,lhr,syd
-
-# Auto-scale (experimental)
-fly autoscale set min=2 max=10
 ```
+
+`fly.toml` sets `auto_stop_machines` and `auto_start_machines`, so Fly stops idle web
+Machines and starts them again on traffic, keeping at least `min_machines_running`. The
+count above is the ceiling.
 
 ## Monitoring
 
@@ -270,10 +269,10 @@ fly autoscale set min=2 max=10
 fly logs
 
 # View specific machine
-fly logs -i <machine-id>
+fly logs --machine <machine-id>
 
 # Filter logs
-fly logs --grep ERROR
+fly logs --no-tail | grep ERROR
 ```
 
 ### Metrics
@@ -378,12 +377,18 @@ Use the database management script for maintenance tasks:
 ```
 
 Features:
-- Automated backups (local and Fly.io snapshots)
+- Backups with `pg_dump` to `./backups` (needs the PostgreSQL client tools)
 - Database restore with safety checks
 - Migration management
 - Django superuser creation
 - Data export/import (fixtures)
 - Database reset with backup
+
+Fly.io also snapshots the database volume daily and keeps the snapshots for 5 days. List
+them with `fly volumes snapshots list <volume id> -a {{ project_slug_dns }}-db` (find the
+volume with `fly volumes list -a {{ project_slug_dns }}-db`), and restore one into a new cluster with
+`fly postgres create --snapshot-id <snapshot id>`. `fly postgres backup` is not used
+because it needs `fly postgres backup enable` and a primary with at least 512MB of memory.
 
 ## CI/CD with GitHub Actions
 
@@ -394,28 +399,37 @@ The GitHub Actions workflow is automatically included in your project at `.githu
 1. Get your Fly.io API token:
 
 ```bash
-fly auth token
+fly tokens create org
 ```
 
 2. Add the token to GitHub Secrets:
    - Go to Settings → Secrets → Actions
    - Add `FLY_API_TOKEN` with your token
+{%- if use_sentry %}
+   - Optionally add `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` to record each production deploy as
+     a Sentry release; without the token the job skips that step
+{%- endif %}
 
 The workflow gives `FLY_API_TOKEN` only to the deploy jobs and the preview steps that run
 `flyctl`; the test job, which runs the pull request's code, never sees it. Preview deploys
-create apps and Postgres clusters, so the token needs access to your organization.
+create apps and Postgres clusters{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis databases{% endif %}, so the token needs access to your organization.
 
 ### Features
 
 The GitHub Actions workflow provides:
 
 - **Automated Testing**: Runs tests on pull requests
-- **Staging Deployment**: Auto-deploy to staging on merge to main
+- **Staging Deployment**: Auto-deploy to staging on merge to main. Create the app first with
+  `./deploy/flyio/deploy.sh --app {{ project_slug_dns }}-staging --env staging`.
 - **Production Deployment**: Deploy to production on merge to production branch
-- **Preview Environments**: Creates preview apps for each pull request
+- **Preview Environments**: Creates a preview app for each pull request from this
+  repository (forks and Dependabot have no access to the token), with its own
+  Postgres{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis. Each open pull request's Redis is a separate
+  pay-as-you-go Upstash database, billed for its requests{% if background_tasks in ['celery', 'both'] %}, and the Celery worker
+  polls it continuously{% endif %}{% endif %}
 - **Automatic Cleanup**: Removes preview apps when PRs are closed
-- **Database Backups**: Creates backups before production deployments
-- **Rollback on Failure**: Automatic rollback if deployment fails
+- **Rollback on Failure**: Redeploys the previous release's image if the production deploy
+  or its HTTP health check fails. Migrations that already ran are not reverted.
 - **Deployment Notifications**: Status updates on commits
 
 ### Deployment Workflow
@@ -427,9 +441,7 @@ graph LR
 
     Main[Merge to Main] --> Staging[Deploy Staging]
 
-    Prod[Merge to Production] --> Backup[Backup DB]
-    Backup --> Deploy[Deploy Production]
-    Deploy --> Scale[Auto-scale]
+    Prod[Merge to Production] --> Deploy[Deploy Production]
 ```
 
 ## Health Monitoring
@@ -517,7 +529,7 @@ jobs:
 Get your API token:
 
 ```bash
-fly auth token
+fly tokens create org
 ```
 
 Add it to GitHub Secrets as `FLY_API_TOKEN`.
@@ -528,7 +540,7 @@ Deploy to multiple regions for low latency:
 
 ```bash
 # Add regions
-fly regions add lhr syd sin
+fly scale count 1 --region lhr,syd,sin
 
 # Deploy
 fly deploy
@@ -544,11 +556,11 @@ Fly.io automatically routes users to nearest region.
 ### Development
 
 ```bash
-# Deploy to staging
-fly deploy --config fly.staging.toml
+# Create the staging app, its database and its secrets
+./deploy/flyio/deploy.sh --app {{ project_slug_dns }}-staging --env staging
 
-# Create staging app
-fly apps create {{ project_slug_dns }}-staging
+# Deploy to staging
+fly deploy --app {{ project_slug_dns }}-staging
 ```
 
 ### Production
@@ -599,31 +611,30 @@ fly config display
 fly secrets list
 
 # Test connection
-fly ssh console
-python manage.py dbshell
+fly ssh console -C "python manage.py showmigrations --plan"
 ```
 
 ### Deployment Fails
 
 ```bash
 # View deployment status
-fly status --all
+fly status
 
-# Force deploy
-fly deploy --force-new
+# List recent releases
+fly releases
 
-# Check build logs
-fly logs --source build
+# Rebuild the image from scratch; the build log is printed here
+fly deploy --no-cache
 ```
 
 ### High Latency
 
 ```bash
 # Add more regions
-fly regions add <region-code>
+fly scale count 1 --region <region-code>
 
 # Increase machine size
-fly scale vm shared-cpu-2x
+fly scale vm shared-cpu-2x{% if background_tasks in ['celery', 'both'] %} --process-group app{% endif %}
 ```
 
 ## Cleanup
@@ -635,7 +646,7 @@ To delete your app:
 fly apps destroy {{ project_slug_dns }}
 
 # Delete database
-fly postgres destroy <postgres-app-name>
+fly apps destroy <postgres-app-name>
 ```
 
 ## Resources
