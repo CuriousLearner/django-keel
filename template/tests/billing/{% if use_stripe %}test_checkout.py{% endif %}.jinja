@@ -192,10 +192,10 @@ def subscribe(team, status):
     return subscription
 
 
-def complete_checkout(subscription_id, team):
-    """Handle the event that Stripe sends in test mode when the team's checkout is paid."""
+def complete_checkout(subscription_id, team, livemode=False):
+    """Handle the event that Stripe sends when the team's checkout is paid."""
     session = {"id": "cs_test", "subscription": subscription_id, "metadata": {"team_id": str(team.pk)}}
-    event = SimpleNamespace(data={"object": session}, livemode=False)
+    event = SimpleNamespace(data={"object": session}, livemode=livemode)
     handle_checkout_session_completed(sender=None, event=event)
 
 
@@ -275,6 +275,18 @@ class TestTeamCheckout:
 
         team.refresh_from_db()
         assert team.stripe_subscription_id == "sub_live"
+
+    @pytest.mark.parametrize("live_mode", [True, False])
+    def test_live_checkout_links_the_team(self, team, settings, live_mode):
+        """The customer has paid, also when the site has lost STRIPE_LIVE_MODE."""
+        subscribe(team, "active")
+        team.stripe_subscription_id = "sub_old"
+        team.save()
+        settings.STRIPE_LIVE_MODE = live_mode
+        complete_checkout("sub_test", team, livemode=True)
+
+        team.refresh_from_db()
+        assert team.stripe_subscription_id == "sub_test"
 
     def test_linking_the_team_syncs_members_who_joined_during_checkout(
         self, team, team_member, django_capture_on_commit_callbacks

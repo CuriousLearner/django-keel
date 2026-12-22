@@ -241,7 +241,9 @@ def handle_checkout_session_completed(sender, event, **kwargs):
     # Link subscription to user/team
 {% if use_teams %}
     # A site that went live can still receive test checkouts, which must not replace its live link.
-    if session.get("metadata", {}).get("team_id") and event.livemode == settings.STRIPE_LIVE_MODE:
+    # A live checkout is real money, so it counts even if STRIPE_LIVE_MODE is wrong.
+    counts = event.livemode or not settings.STRIPE_LIVE_MODE
+    if session.get("metadata", {}).get("team_id") and counts:
         try:
             team = Team.objects.get(id=session["metadata"]["team_id"])
             subscription = Subscription.objects.get(id=session["subscription"])
