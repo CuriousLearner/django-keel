@@ -62,34 +62,34 @@ export ENVIRONMENT="production"
 export FLY_REGION="iad"
 
 # Django Settings
-export DJANGO_SECRET_KEY=""
+export DJANGO_SECRET_KEY=''
 export DEBUG="False"
-export DJANGO_ALLOWED_HOSTS=""
+export DJANGO_ALLOWED_HOSTS=''
 
 {% if use_sentry -%}
 # Sentry Configuration
-export SENTRY_DSN=""
+export SENTRY_DSN=''
 {% endif %}
 
 {% if media_storage == 'aws-s3' -%}
 # AWS S3 Configuration
-export AWS_ACCESS_KEY_ID=""
-export AWS_SECRET_ACCESS_KEY=""
+export AWS_ACCESS_KEY_ID=''
+export AWS_SECRET_ACCESS_KEY=''
 export AWS_STORAGE_BUCKET_NAME="{{ project_slug_dns }}-media"
 export AWS_S3_REGION_NAME="us-east-1"
 {% endif %}
 
 {% if use_stripe -%}
 # Stripe Configuration
-export STRIPE_LIVE_PUBLIC_KEY=""
-export STRIPE_LIVE_SECRET_KEY=""
+export STRIPE_LIVE_PUBLIC_KEY=''
+export STRIPE_LIVE_SECRET_KEY=''
 {% if stripe_mode == 'basic' -%}
-export STRIPE_WEBHOOK_SECRET=""
+export STRIPE_WEBHOOK_SECRET=''
 {% endif -%}
 {% endif %}
 
 # Custom Domain (optional)
-export CUSTOM_DOMAIN=""
+export CUSTOM_DOMAIN=''
 EOF
 
     print_status "$ENV_FILE created. Please edit it with your values."
@@ -120,7 +120,7 @@ interactive_setup() {
     read -n 1 -r
     echo
     if [[ ! $REPLY =~ ^[Nn]$ ]]; then
-        DJANGO_SECRET_KEY=$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+        DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
         print_status "Generated new Django secret key"
     else
         print_prompt "Enter Django secret key:"
@@ -191,6 +191,13 @@ interactive_setup() {
     save_env_file
 }
 
+# Quote a value for the env file, which is sourced as shell code.
+# Not printf %q: in bash 3.2 (macOS) it leaves ~ to be expanded
+quote() {
+    local escaped="'\\''"
+    printf "'%s'" "${1//\'/$escaped}"
+}
+
 # Save environment to file
 save_env_file() {
     print_status "Saving environment to $ENV_FILE..."
@@ -200,39 +207,39 @@ save_env_file() {
 # Generated on $(date)
 
 # App Configuration
-export APP_NAME="$APP_NAME"
-export ENVIRONMENT="$ENVIRONMENT"
-export FLY_REGION="$FLY_REGION"
+export APP_NAME=$(quote "$APP_NAME")
+export ENVIRONMENT=$(quote "$ENVIRONMENT")
+export FLY_REGION=$(quote "$FLY_REGION")
 
 # Django Settings
-export DJANGO_SECRET_KEY="$DJANGO_SECRET_KEY"
+export DJANGO_SECRET_KEY=$(quote "$DJANGO_SECRET_KEY")
 export DEBUG="False"
-export DJANGO_ALLOWED_HOSTS="$DJANGO_ALLOWED_HOSTS"
+export DJANGO_ALLOWED_HOSTS=$(quote "$DJANGO_ALLOWED_HOSTS")
 
 {% if use_sentry -%}
 # Sentry Configuration
-export SENTRY_DSN="${SENTRY_DSN:-}"
+export SENTRY_DSN=$(quote "${SENTRY_DSN:-}")
 {% endif %}
 
 {% if media_storage == 'aws-s3' -%}
 # AWS S3 Configuration
-export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-}"
-export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}"
-export AWS_STORAGE_BUCKET_NAME="${AWS_STORAGE_BUCKET_NAME:-}"
-export AWS_S3_REGION_NAME="${AWS_S3_REGION_NAME:-}"
+export AWS_ACCESS_KEY_ID=$(quote "${AWS_ACCESS_KEY_ID:-}")
+export AWS_SECRET_ACCESS_KEY=$(quote "${AWS_SECRET_ACCESS_KEY:-}")
+export AWS_STORAGE_BUCKET_NAME=$(quote "${AWS_STORAGE_BUCKET_NAME:-}")
+export AWS_S3_REGION_NAME=$(quote "${AWS_S3_REGION_NAME:-}")
 {% endif %}
 
 {% if use_stripe -%}
 # Stripe Configuration
-export STRIPE_LIVE_PUBLIC_KEY="${STRIPE_LIVE_PUBLIC_KEY:-}"
-export STRIPE_LIVE_SECRET_KEY="${STRIPE_LIVE_SECRET_KEY:-}"
+export STRIPE_LIVE_PUBLIC_KEY=$(quote "${STRIPE_LIVE_PUBLIC_KEY:-}")
+export STRIPE_LIVE_SECRET_KEY=$(quote "${STRIPE_LIVE_SECRET_KEY:-}")
 {% if stripe_mode == 'basic' -%}
-export STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET:-}"
+export STRIPE_WEBHOOK_SECRET=$(quote "${STRIPE_WEBHOOK_SECRET:-}")
 {% endif -%}
 {% endif %}
 
 # Custom Domain
-export CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
+export CUSTOM_DOMAIN=$(quote "${CUSTOM_DOMAIN:-}")
 EOF
 
     chmod 600 "$ENV_FILE"
@@ -256,49 +263,32 @@ apply_to_fly() {
     source "$ENV_FILE"
 
     # Check if app exists
-    if ! fly apps list | grep -q "^$APP_NAME"; then
+    if ! fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_error "App $APP_NAME does not exist. Run deploy.sh first."
     fi
 
-    # Build secrets command
-    local secrets_cmd="fly secrets set"
-    secrets_cmd="$secrets_cmd DJANGO_SECRET_KEY='$DJANGO_SECRET_KEY'"
-    secrets_cmd="$secrets_cmd DJANGO_SETTINGS_MODULE='config.settings.prod'"
-    secrets_cmd="$secrets_cmd DEBUG='False'"
-    secrets_cmd="$secrets_cmd DJANGO_ALLOWED_HOSTS='$DJANGO_ALLOWED_HOSTS'"
-
-    {% if use_sentry -%}
-    if [ -n "${SENTRY_DSN:-}" ]; then
-        secrets_cmd="$secrets_cmd SENTRY_DSN='$SENTRY_DSN'"
-    fi
-    {% endif %}
-
+    # An empty value in the file means "leave this secret alone"
+    local names=(DJANGO_SECRET_KEY DJANGO_ALLOWED_HOSTS{% if use_sentry %} SENTRY_DSN{% endif %})
     {% if media_storage == 'aws-s3' -%}
     if [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
-        secrets_cmd="$secrets_cmd AWS_ACCESS_KEY_ID='$AWS_ACCESS_KEY_ID'"
-        secrets_cmd="$secrets_cmd AWS_SECRET_ACCESS_KEY='$AWS_SECRET_ACCESS_KEY'"
-        secrets_cmd="$secrets_cmd AWS_STORAGE_BUCKET_NAME='$AWS_STORAGE_BUCKET_NAME'"
-        secrets_cmd="$secrets_cmd AWS_S3_REGION_NAME='$AWS_S3_REGION_NAME'"
+        names+=(AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_STORAGE_BUCKET_NAME AWS_S3_REGION_NAME)
     fi
     {% endif %}
-
+    local secrets=(DJANGO_SETTINGS_MODULE=config.settings.prod DEBUG=False)
     {% if use_stripe -%}
     if [ -n "${STRIPE_LIVE_SECRET_KEY:-}" ]; then
-        secrets_cmd="$secrets_cmd STRIPE_LIVE_PUBLIC_KEY='$STRIPE_LIVE_PUBLIC_KEY'"
-        secrets_cmd="$secrets_cmd STRIPE_LIVE_SECRET_KEY='$STRIPE_LIVE_SECRET_KEY'"
-        secrets_cmd="$secrets_cmd STRIPE_LIVE_MODE='True'"
-        {%- if stripe_mode == 'basic' %}
-        if [ -n "${STRIPE_WEBHOOK_SECRET:-}" ]; then
-            secrets_cmd="$secrets_cmd STRIPE_WEBHOOK_SECRET='$STRIPE_WEBHOOK_SECRET'"
-        fi
-        {%- endif %}
+        names+=(STRIPE_LIVE_PUBLIC_KEY STRIPE_LIVE_SECRET_KEY{% if stripe_mode == 'basic' %} STRIPE_WEBHOOK_SECRET{% endif %})
+        secrets+=(STRIPE_LIVE_MODE=True)
     fi
     {% endif %}
+    local name
+    for name in "${names[@]}"; do
+        if [ -n "${!name:-}" ]; then
+            secrets+=("$name=${!name}")
+        fi
+    done
 
-    secrets_cmd="$secrets_cmd --app $APP_NAME"
-
-    # Apply secrets
-    eval "$secrets_cmd"
+    fly secrets set "${secrets[@]}" --app "$APP_NAME"
 
     print_status "Secrets applied successfully"
 }
@@ -318,7 +308,7 @@ show_config() {
     echo ""
 
     # Check if app exists
-    if fly apps list | grep -q "^$APP_NAME"; then
+    if fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_status "Remote secrets (Fly.io):"
         fly secrets list --app "$APP_NAME"
     else

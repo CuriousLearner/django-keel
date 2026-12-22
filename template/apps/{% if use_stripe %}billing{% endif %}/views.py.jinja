@@ -74,6 +74,10 @@ class PricingView(TemplateView):
 class CheckoutView(LoginRequiredMixin, View):
     """Create a checkout session and redirect to Stripe."""
 
+    def get(self, request, *args, **kwargs):
+        """Signing in to subscribe leads back here, without the plan the visitor had picked."""
+        return redirect("billing:pricing")
+
     def post(self, request, *args, **kwargs):
         price_id = request.POST.get("price_id")
 

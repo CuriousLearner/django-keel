@@ -183,6 +183,76 @@ def test_answers_reject_characters_that_break_generated_files(generate, question
         generate(**{question: value})
 
 
+def _copy(template_dir, dest, answers, **options):
+    """Run copier without the `generate` fixture's fixed slug, and return the saved answers."""
+    from copier import run_copy
+
+    run_copy(
+        str(template_dir),
+        str(dest),
+        data=answers,
+        defaults=True,
+        unsafe=True,
+        vcs_ref="HEAD",
+        skip_tasks=True,
+        **options,
+    )
+    return yaml.safe_load((dest / ".copier-answers.yml").read_text())
+
+
+@pytest.mark.parametrize(
+    "slug", ["café_shop", "проект", "my__shop", "_3d_shop", "_", "_internal", "shop_"]
+)
+def test_new_projects_reject_slugs_that_give_invalid_infrastructure_names(generate, slug):
+    """All are Python identifiers. Image names and hostnames must be ASCII, and RDS identifiers
+    must start with a letter and hold no two hyphens in a row. uv refuses a project name that
+    starts or ends with an underscore."""
+    with pytest.raises(ValueError, match="Use ASCII letters, digits and single underscores"):
+        generate(project_slug=slug)
+
+
+def test_default_slug_has_single_underscores(template_dir, temp_dir, copier_answers):
+    """The default must pass the validator, since copier stops on one that does not."""
+    answers = {**copier_answers, "project_name": "Acme - Tasks"}
+    del answers["project_slug"]
+    assert _copy(template_dir, temp_dir / "out", answers)["project_slug"] == "acme_tasks"
+
+
+@pytest.mark.parametrize("name", ["Café Shop", "3D Shop"])
+def test_slug_has_no_default_when_the_project_name_gives_no_valid_one(
+    template_dir, temp_dir, copier_answers, name
+):
+    """Copier stops on a default the validator refuses, before anyone can type a slug."""
+    answers = {**copier_answers, "project_name": name}
+    del answers["project_slug"]
+    with pytest.raises(ValueError, match='Question "project_slug" is required'):
+        _copy(template_dir, temp_dir / "out", answers)
+
+
+@pytest.mark.parametrize(
+    ("slug", "deployment"),
+    [
+        ("boutique_é", "boutique-é-web"),
+        ("acme___tasks", "acme---tasks-web"),
+        ("_My_Shop_", "my-shop-web"),
+    ],
+)
+def test_existing_projects_keep_a_slug_new_projects_cannot_have(
+    template_dir, temp_dir, copier_answers, slug, deployment
+):
+    """Copier swaps a stored answer the validator refuses for the default, which would rename the
+    project and its deployed resources. Updates run with overwrite on, and a recopy does not."""
+    from copier import run_recopy
+
+    out = temp_dir / "out"
+    answers = {**copier_answers, "project_slug": slug}
+    assert _copy(template_dir, out, answers, overwrite=True)["project_slug"] == slug
+    run_recopy(str(out), defaults=True, unsafe=True, skip_tasks=True, vcs_ref="HEAD")
+    assert yaml.safe_load((out / ".copier-answers.yml").read_text())["project_slug"] == slug
+    manifest = temp_dir / "out/deploy/k8s/kustomize/base/deployment.yaml"
+    assert yaml.safe_load(manifest.read_text())["metadata"]["name"] == deployment
+
+
 # Dependency Manager Tests
 
 

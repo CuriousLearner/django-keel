@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -140,6 +141,13 @@ def test_ecs_sentry_release_is_optional_and_sees_the_full_history(generate):
     assert job["env"]["SENTRY_RELEASES"] == "${{ secrets.SENTRY_AUTH_TOKEN != '' }}"
     assert release["if"] == "env.SENTRY_RELEASES == 'true'"
     assert release["with"]["ignore_missing"] is True
+    # errors belong to that release only if the SDK in the image reads the same name
+    build = _step(_workflow(project)["jobs"]["build-and-push"], "Build and push Docker image")
+    assert build["with"]["build-args"] == f"SENTRY_RELEASE={release['with']['release']}"
+    assert (
+        "ARG SENTRY_RELEASE\nENV SENTRY_RELEASE=$SENTRY_RELEASE\n"
+        in (project / "Dockerfile").read_text()
+    )
     assert job["steps"][0]["with"] == {"persist-credentials": False, "fetch-depth": 0}
     # the action finds the project by this slug, and nothing else tells the user to match it
     slug = release["env"]["SENTRY_PROJECT"]
@@ -172,8 +180,8 @@ def test_ecs_deploys_to_one_environment_do_not_overlap(generate):
 
 
 def test_ecs_image_build_passes_no_unused_build_args(generate):
-    """The Dockerfile declares no ARG, so it reads no build argument."""
-    project = generate(**ECS)
+    """Without Sentry the Dockerfile declares no ARG, so it reads no build argument."""
+    project = generate(use_sentry=False, **ECS)
     build = _step(_workflow(project)["jobs"]["build-and-push"], "Build and push Docker image")
 
     assert "ARG " not in (project / "Dockerfile").read_text()
@@ -234,6 +242,17 @@ def test_ecs_deploy_script_keeps_state_and_variables_per_environment(generate, t
         assert "terraform default init" in calls
         assert f"terraform {environment} plan -var-file={environment}.tfvars -out=tfplan" in calls
         assert f"terraform {environment} apply tfplan" in calls
+
+
+def test_ecs_deploy_script_makes_a_secret_key_without_django(generate, tmp_path):
+    """The machine that deploys has python3, but not always the project's dependencies."""
+    project = generate(**ECS)
+    stubs = {"python3": f'exec "{sys.executable}" -S "$@"'}  # -S leaves out site-packages
+
+    _run_deploy_script(project, tmp_path, ["-e", "staging", "-y"], "", stubs)
+
+    tfvars = (project / "deploy/ecs/terraform/staging.tfvars").read_text()
+    assert re.search(r'^django_secret_key = "[\w-]{50,}"$', tfvars, re.MULTILINE)
 
 
 def test_ecs_deploy_script_runs_every_aws_call_in_the_chosen_region(generate, tmp_path):

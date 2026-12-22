@@ -14,7 +14,8 @@ container_cpu    = 512   # 256, 512, 1024, 2048, 4096
 container_memory = 1024  # Must be compatible with CPU
 
 # Django Configuration
-django_secret_key = "<generate-with-python-manage.py>"
+# Make one with: python3 -c 'import secrets; print(secrets.token_urlsafe(50))'
+django_secret_key = "<secret-key>"
 django_debug      = false
 allowed_hosts     = "{{ project_slug_dns }}.example.com"
 
