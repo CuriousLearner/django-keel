@@ -7,7 +7,7 @@ Django Keel provides production-ready deployment configurations for 6 platforms.
 | Platform | Best For | Complexity | Monthly Cost* | Auto-Scale | Documentation |
 |----------|----------|------------|---------------|------------|---------------|
 | **Render** | MVPs, hobby projects | ⭐ Easy | Web service and database each on a paid plan ([pricing](https://render.com/pricing)) | ✅ Yes | [Guide](render.md) |
-| **Fly.io** | Global apps, startups | ⭐⭐ Medium | $10-100 | ✅ Yes | [Guide](flyio.md) |
+| **Fly.io** | Global apps, startups | ⭐⭐ Medium | Billed by usage ([pricing](https://docs.fly.io/about/pricing)) | ✅ Yes | [Guide](flyio.md) |
 | **Docker** | Any platform | ⭐⭐ Medium | Varies | Platform-dependent | [Guide](docker.md) |
 | **AWS EC2** | Full control, on-premise style | ⭐⭐⭐ Advanced | $50-200 | Manual setup | [Guide](aws-ec2.md) |
 | **AWS ECS** | Serverless containers | ⭐⭐⭐⭐ Complex | $97-500+ | ✅ Yes | [Guide](ecs.md) |
@@ -37,19 +37,19 @@ All platforms below have comprehensive documentation and tested deployment confi
 ✅ You want **small paid plans**: the web service and the database are each billed on their own plan ([pricing](https://render.com/pricing))
 ✅ You prefer **PaaS simplicity**
 
-**Free tier:** 750 hours/month web service, 30-day free database
-**Scaling:** Automatic horizontal + vertical scaling
+**Free tier:** Web services that spin down when idle and a database that expires after 30 days ([limits](https://render.com/docs/free))
+**Scaling:** More instances by hand, or automatically in a [Pro workspace](https://render.com/docs/scaling)
 **Database:** Managed PostgreSQL + Redis included
 
 ### Choose Fly.io if:
-✅ You need **global edge deployment** (30+ regions)
+✅ You need **global edge deployment** ([many regions](https://docs.fly.io/reference/regions))
 ✅ You want **low latency worldwide**
 ✅ You're a **startup with growth plans**
 ✅ You need **multi-region** by default
-✅ You want **generous free tier**
+✅ You want to **pay by usage** ([pricing](https://docs.fly.io/about/pricing))
 
-**Free tier:** 3 VMs (256MB each), 3GB PostgreSQL, 160GB bandwidth
-**Scaling:** Auto-scale across 30+ regions
+**Free tier:** A small monthly usage allowance, without Redis ([limits](https://docs.fly.io/about/free-plan))
+**Scaling:** Starts and stops the machines you create, in the regions you choose
 **Special:** Anycast routing, WebSocket support
 
 ### Choose Docker if:
@@ -102,8 +102,8 @@ All platforms below have comprehensive documentation and tested deployment confi
 | Feature | Render | Fly.io | Docker | EC2 | ECS | K8s |
 |---------|--------|--------|--------|-----|-----|-----|
 | **Setup Time** | 10 min | 15 min | 20 min | 1 hour | 2 hours | 4+ hours |
-| **Free Tier** | ✅ Yes | ✅ Yes | N/A | ⚠️ Limited | ❌ No | ❌ No |
-| **Managed DB** | ✅ Yes | ✅ Yes | ❌ DIY | ❌ DIY | ✅ RDS | ⚠️ Operator |
+| **Free Tier** | ⚠️ Limited | ⚠️ Limited | N/A | ⚠️ Limited | ❌ No | ❌ No |
+| **Managed DB** | ✅ Yes | ⚠️ [Optional](flyio.md#database) | ❌ DIY | ❌ DIY | ✅ RDS | ⚠️ Operator |
 | **Auto SSL** | ✅ Free | ✅ Free | ⚠️ Manual | ⚠️ ACM | ✅ ACM | ⚠️ Cert Manager |
 | **Auto Scaling** | ✅ Yes | ✅ Yes | ❌ No | ⚠️ Manual | ✅ Yes | ✅ Yes |
 | **Multi-Region** | ❌ No | ✅ Yes | Manual | Manual | Manual | ✅ Yes |
@@ -271,7 +271,8 @@ kubectl apply -k deploy/k8s/kustomize/overlays/prod
 
 **Fly.io** (easiest):
 ```bash
-fly scale count 2 --region ams,gru,syd  # Amsterdam, São Paulo, Sydney
+# Run 2 machines in each region: Amsterdam, São Paulo, Sydney
+fly scale count 2 --region ams,gru,syd
 ```
 
 **Kubernetes** (most control):
@@ -303,12 +304,12 @@ You can mix platforms:
 ### Platform-Specific
 
 **Render:**
-- Use starter plan for staging ($7/month)
+- Use starter plan for staging ([pricing](https://render.com/pricing))
 - Suspend staging when not in use
 - Combine services where possible
 
 **Fly.io:**
-- Stay in free tier (3 VMs) for small apps
+- Try small apps without Redis on the [Free plan](https://docs.fly.io/about/free-plan)
 - Use shared-cpu-1x for dev/staging
 - Scale to 0 for inactive apps
 
@@ -368,6 +369,7 @@ Before deploying to production, ensure:
 - [ ] Zero-downtime deployment tested
 - [ ] Database migration strategy defined
 - [ ] Health check endpoints working (`/health/alive/`, `/health/health/`)
+- [ ] `EMAIL_*` variables set; without an SMTP server, sign-up and team invitations fail (see "Deployment" in the generated `README.md`)
 
 ### Documentation
 - [ ] Deployment runbook created
@@ -444,21 +446,15 @@ Before deploying to production, ensure:
 
 ### From Any Platform → Fly.io
 
-1. **Launch app:**
+1. **Launch app:** the script generated for Fly.io creates the app and its database, sets the required secrets and deploys:
    ```bash
-   fly launch
+   bash deploy/flyio/deploy.sh
    ```
 
-2. **Create Postgres:**
+2. **Migrate data:** stop the old app first, because rows saved after the export are not copied. Use a `pg_dump` at least as new as the old server. The restore asks for the path to `backup.sql`, then replaces the tables in the app's database:
    ```bash
-   fly postgres create
-   fly postgres attach <postgres-app-name>
-   ```
-
-3. **Migrate data:**
-   ```bash
-   fly postgres connect -a old-db
-   pg_dump | fly postgres connect -a new-db
+   pg_dump --dbname="<old-database-url>" -n public --no-owner --no-privileges --clean --if-exists > backup.sql
+   bash deploy/flyio/manage_db.sh restore
    ```
 
 ## Support & Resources

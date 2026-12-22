@@ -1,16 +1,16 @@
 # Fly.io Deployment
 
-Deploy {{ project_name }} to Fly.io for fast, global deployment with automatic scaling.
+Deploy {{ project_name }} to Fly.io for fast, global deployment.
 
 ## Overview
 
 Fly.io provides:
 
 - **Global Edge Deployment**: Deploy close to your users
-- **Auto Scaling**: Automatic horizontal scaling
-- **PostgreSQL Included**: Managed Postgres clusters
+- **Auto Stop and Start**: Idle web Machines stop, and start again on traffic
+- **PostgreSQL Included**: An unmanaged cluster that [you maintain](#database)
 - **Simple Deployment**: Deploy with `fly deploy`
-- **Free Tier**: Generous free tier for small apps
+- **Usage-Based Billing**: The [Free plan](#free-plan) covers a small amount of usage each month{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} but has no Redis, which this project needs{% endif %}
 - **Fast**: Sub-100ms latency worldwide
 
 ## Prerequisites
@@ -23,8 +23,10 @@ Fly.io provides:
 
   # Linux
   curl -L https://fly.io/install.sh | sh
+  ```
 
-  # Windows
+  On Windows, in PowerShell:
+  ```powershell
   iwr https://fly.io/install.ps1 -useb | iex
   ```
 
@@ -42,20 +44,26 @@ This directory contains complete deployment automation for Fly.io:
 
 ## Quick Start
 
+App names are unique across Fly.io. If `{{ project_slug_dns }}` is taken, replace it in `fly.toml`, in
+the scripts in this directory and, if you use it, in the GitHub Actions workflow.
+
+To run outside `iad`, change `primary_region` in `fly.toml` before the first deploy, because Machines
+that already run don't move. The scripts put the database{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis{% endif %} there too.
+
+{% if auth_backend in ['allauth', 'both'] or use_teams -%}
+After the first deploy, set the `EMAIL_*` secrets listed under "Deployment" in the project's `README.md`.
+Until you do, every {{ 'sign-up' if auth_backend in ['allauth', 'both'] else 'team invitation' }} fails with a 500 error.
+
+{% endif -%}
 ### Option 1: Automated Deployment (Recommended)
 
 Use the deployment script for a fully automated setup:
 
 ```bash
-# Make scripts executable
-chmod +x deploy/flyio/*.sh
-
-# Run deployment
 ./deploy/flyio/deploy.sh
-
-# Or with custom options
-./deploy/flyio/deploy.sh --app my-app --region lhr --env production
 ```
+
+Or with custom options: `./deploy/flyio/deploy.sh --app my-app --env production`
 
 The script will:
 1. Check dependencies and authentication
@@ -66,44 +74,50 @@ The script will:
 
 ### Option 2: Interactive Setup
 
-Use the environment setup script for guided configuration:
+The setup script asks for the app name, secrets and custom domain, and saves your answers in
+`.env.fly`:
 
 ```bash
-# Run interactive setup
-./deploy/flyio/setup_env.sh
-
-# This will guide you through:
-# - App configuration
-# - Secret generation
-# - Service credentials
-# - Custom domain setup
+./deploy/flyio/setup_env.sh setup
 ```
+
+Then deploy a new app with them. The parentheses keep the secrets out of the rest of your terminal
+session:
+
+```bash
+(source .env.fly && ./deploy/flyio/deploy.sh --app "$APP_NAME")
+```
+
+`deploy.sh` keeps the secrets of an app that already has them. To send new answers to such an app, run
+`./deploy/flyio/setup_env.sh apply`, which keeps its `DJANGO_SECRET_KEY`.
 
 ### Option 3: Manual Setup
 
-#### 1. Login to Fly.io
+Don't start with `fly launch`: it deploys right away, and the app needs its database and secrets
+to start.
+
+#### 1. Create the App
 
 ```bash
 fly auth login
+fly apps create {{ project_slug_dns }}
 ```
 
-#### 2. Launch Application
+#### 2. Create the Database{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis{% endif %}
+
+If you changed `primary_region` in `fly.toml`, use it here instead of `iad`:
 
 ```bash
-# From your project directory
-fly launch
+fly postgres create --name {{ project_slug_dns }}-db --region iad --initial-cluster-size 1 --volume-size 1 --vm-size shared-cpu-1x
 
-# Follow prompts:
-# - Choose region (closest to you)
-# - Create PostgreSQL database (yes)
-# - Deploy now (yes)
+# Set the DATABASE_URL secret
+fly postgres attach {{ project_slug_dns }}-db
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+
+# Copy the connection string this prints, for the next step
+fly redis create --name {{ project_slug_dns }}-redis --region iad --no-replicas
+{%- endif %}
 ```
-
-The `fly launch` command will:
-- Create `fly.toml` configuration file
-- Set up PostgreSQL database
-- Create app on Fly.io
-- Deploy your application
 
 #### 3. Set Secrets
 
@@ -112,24 +126,43 @@ The `fly launch` command will:
 fly secrets set DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 fly secrets set DEBUG=False
 fly secrets set DJANGO_ALLOWED_HOSTS="{{ project_slug_dns }}.fly.dev"
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
 
-{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 # Redis{% if background_tasks in ['celery', 'both'] %}, also the Celery broker{% endif %}
-fly redis create
 fly secrets set REDIS_URL="<redis-connection-string>"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="<redis-connection-string>"{% endif %}
-{% endif -%}
+{%- endif %}
+```
+{%- if use_sentry or media_storage == 'aws-s3' or use_stripe %}
 
-{% if use_sentry -%}
-# Optional: Sentry
+Optional, with your own values:
+
+```bash
+{%- if use_sentry %}
+# Sentry
 fly secrets set SENTRY_DSN="<your-sentry-dsn>"
-{% endif -%}
-
-{% if media_storage == 'aws-s3' -%}
-# Optional: AWS S3 (for media files)
+{%- endif %}
+{%- if media_storage == 'aws-s3' %}
+# AWS S3 for media files
 fly secrets set AWS_ACCESS_KEY_ID="<your-key>"
 fly secrets set AWS_SECRET_ACCESS_KEY="<your-secret>"
 fly secrets set AWS_STORAGE_BUCKET_NAME="{{ project_slug_dns }}-media"
-{% endif -%}
+{%- endif %}
+{%- if use_stripe %}
+# Stripe
+fly secrets set STRIPE_LIVE_PUBLIC_KEY="<your-publishable-key>"
+fly secrets set STRIPE_LIVE_SECRET_KEY="<your-secret-key>"
+fly secrets set STRIPE_LIVE_MODE=True
+{%- if stripe_mode == 'basic' %}
+fly secrets set STRIPE_WEBHOOK_SECRET="<your-webhook-secret>"
+{%- endif %}
+{%- endif %}
+```
+{%- endif %}
+
+#### 4. Deploy
+
+```bash
+fly deploy
 ```
 
 ## Configuration
@@ -158,21 +191,25 @@ primary_region = "iad"  # Change to your preferred region
 
 ### Database
 
-Fly.io PostgreSQL is automatically configured during `fly launch`.
+`deploy.sh` creates a [Fly Postgres](https://docs.fly.io/unmanaged-postgres) cluster with one machine
+and sets the app's `DATABASE_URL`. Fly Postgres is unmanaged and Fly.io no longer maintains it, so
+upgrades, backups and recovery are your job. [Database Management](#database-management) has the
+commands.
 
-**Connection String**: Automatically set as `DATABASE_URL`
+Fly.io now offers [Managed Postgres](https://docs.fly.io/postgres) instead. To use it, create the app
+with `fly apps create` and a cluster with `fly mpg create`, then connect them with `fly mpg attach`
+before you run `deploy.sh`, which keeps a `DATABASE_URL` that is already set. Back up, restore and
+open such a cluster with `fly mpg`, because `manage_db.sh` does that for Fly Postgres only.
 
-To access your database:
+To access the Fly Postgres database:
 
 ```bash
-# Connect via proxy
-fly proxy 5432 -a <postgres-app-name>
+# Open the Postgres console
+fly postgres connect -a {{ project_slug_dns }}-db
 
-# Then connect with psql
-psql postgres://postgres:<password>@localhost:5432/{{ project_slug }}
-
-# Or use Fly's console
-fly postgres connect -a <postgres-app-name>
+# Or open a proxy, and connect with psql from another terminal
+fly proxy 5432 -a {{ project_slug_dns }}-db
+psql "postgres://postgres:<password>@localhost:5432/{{ project_slug }}"
 ```
 
 ### Static Files
@@ -198,10 +235,12 @@ Already configured if you selected `aws-s3` storage.
 #### Option 2: Fly Volumes
 
 ```bash
-# Create volume
 fly volumes create media --size 10
+```
 
-# Update fly.toml
+Add it to `fly.toml`:
+
+```toml
 [mounts]
   source = "media"
   destination = "/app/media"
@@ -213,9 +252,7 @@ fly volumes create media --size 10
 
 ### Initial Deploy
 
-```bash
-fly deploy
-```
+Follow the [Quick Start](#quick-start), which creates the database and the secrets first.
 
 ### Subsequent Deploys
 
@@ -241,7 +278,7 @@ fly deploy --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)"
 # List available sizes
 fly platform vm-sizes
 
-# fly.toml's [[vm]] section sets the size on every deploy; change it there to keep it
+# Every deploy sets the size from the vm section of fly.toml, so change it there to keep it
 # Scale to larger machine
 fly scale vm shared-cpu-2x --vm-memory 512{% if background_tasks in ['celery', 'both'] %} --process-group app{% endif %}
 
@@ -366,18 +403,15 @@ fly scale count temporal_worker=1
 
 Use the database management script for maintenance tasks:
 
-```bash
-# Interactive menu
-./deploy/flyio/manage_db.sh
-
-# Direct commands
-./deploy/flyio/manage_db.sh backup          # Create backup
-./deploy/flyio/manage_db.sh restore         # Restore from backup
-./deploy/flyio/manage_db.sh migrate         # Run migrations
-./deploy/flyio/manage_db.sh status          # Check status
-./deploy/flyio/manage_db.sh shell           # Django shell
-./deploy/flyio/manage_db.sh dbshell         # Database shell
-```
+| Command | What it does |
+|---------|--------------|
+| `./deploy/flyio/manage_db.sh` | Interactive menu |
+| `./deploy/flyio/manage_db.sh backup` | Create backup |
+| `./deploy/flyio/manage_db.sh restore` | Restore from backup |
+| `./deploy/flyio/manage_db.sh migrate` | Run migrations |
+| `./deploy/flyio/manage_db.sh status` | Check status |
+| `./deploy/flyio/manage_db.sh shell` | Django shell |
+| `./deploy/flyio/manage_db.sh dbshell` | Database shell |
 
 Features:
 - Backups with `pg_dump` to `./backups` (needs the PostgreSQL client tools)
@@ -469,31 +503,23 @@ The `setup_env.sh` script provides:
 - Direct application to Fly.io
 - Configuration validation
 
-```bash
-# Interactive setup
-./deploy/flyio/setup_env.sh
-
-# Direct commands
-./deploy/flyio/setup_env.sh setup    # Interactive setup
-./deploy/flyio/setup_env.sh apply    # Apply to Fly.io
-./deploy/flyio/setup_env.sh show     # Show configuration
-./deploy/flyio/setup_env.sh template # Create template
-```
+| Command | What it does |
+|---------|--------------|
+| `./deploy/flyio/setup_env.sh` | Interactive menu |
+| `./deploy/flyio/setup_env.sh setup` | Interactive setup |
+| `./deploy/flyio/setup_env.sh apply` | Send the saved answers to Fly.io; an app that has a `DJANGO_SECRET_KEY` keeps it |
+| `./deploy/flyio/setup_env.sh show` | Show configuration |
+| `./deploy/flyio/setup_env.sh template` | Create template |
 
 ### Multi-Environment Setup
 
-Deploy to multiple environments:
+Deploy each environment as its own app:
 
-```bash
-# Staging
-./deploy/flyio/deploy.sh --app myapp-staging --env staging
-
-# Production
-./deploy/flyio/deploy.sh --app myapp --env production
-
-# Preview
-./deploy/flyio/deploy.sh --app myapp-pr-123 --env preview
-```
+| Environment | Command |
+|-------------|---------|
+| Staging | `./deploy/flyio/deploy.sh --app myapp-staging --env staging` |
+| Production | `./deploy/flyio/deploy.sh --app myapp --env production` |
+| Preview | `./deploy/flyio/deploy.sh --app myapp-pr-123 --env preview` |
 
 ### Custom Domains
 
@@ -584,17 +610,30 @@ fly deploy --strategy rolling
 
 Tips for reducing costs:
 
-1. **Auto-stop**: Machines auto-stop when idle (free tier)
+1. **Auto-stop**: Machines auto-stop when idle
 2. **Right-size**: Start with `shared-cpu-1x` (256MB)
 3. **Regions**: Deploy only to needed regions
 4. **Volumes**: Use S3 instead of Fly Volumes
-5. **Database**: Use Postgres free tier (3GB)
+5. **Database**: Start with one small Machine and a 1GB volume, as `deploy.sh` does
 
-### Free Tier Limits
+### Free Plan
 
-- Up to 3 shared-cpu-1x VMs (256MB RAM)
-- 3GB persistent volume storage
-- 160GB outbound data transfer
+New accounts start on the Free plan. With a payment card on file, it covers a small amount of
+usage each month. If you use more, your organization moves to the pay-as-you-go Developer plan
+and pays for the whole month. The Free plan also limits how many Machines you can run and how
+large they are, and the Postgres cluster counts as one or more of them.
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+
+It doesn't include Upstash Redis, which this project needs. Upgrade to the Developer plan on the
+dashboard's **Billing** page before the first deploy.
+{%- else %}
+
+After the first deploy, Postgres and the app's two Machines use up that limit. Every later deploy runs
+the migrations in one more Machine, so Fly.io refuses it until you run `fly scale count 1` or upgrade
+to the Developer plan on the dashboard's **Billing** page.
+{%- endif %}
+
+See the [Free plan limits](https://docs.fly.io/about/free-plan).
 
 ## Troubleshooting
 
@@ -630,7 +669,7 @@ fly status
 # List recent releases
 fly releases
 
-# Rebuild the image from scratch; the build log is printed here
+# Rebuild the image from scratch and print the build log here
 fly deploy --no-cache
 ```
 
@@ -649,11 +688,16 @@ fly scale vm shared-cpu-2x{% if background_tasks in ['celery', 'both'] %} --proc
 To delete your app:
 
 ```bash
-# Destroy app and resources
+# Destroy the app
 fly apps destroy {{ project_slug_dns }}
 
-# Delete database
-fly apps destroy <postgres-app-name>
+# Destroy the database with its data
+fly apps destroy {{ project_slug_dns }}-db
+{%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+
+# Destroy Redis
+fly redis destroy {{ project_slug_dns }}-redis
+{%- endif %}
 ```
 
 ## Resources

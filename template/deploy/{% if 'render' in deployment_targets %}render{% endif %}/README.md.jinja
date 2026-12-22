@@ -234,22 +234,19 @@ branch: develop
 ### Vertical Scaling (Instance Size)
 
 ```yaml
-# In render.yaml
-plan: starter   # $7/month - 512 MB RAM
-# plan: standard  # $25/month - 2 GB RAM
-# plan: pro       # $85/month - 4 GB RAM
+# In render.yaml; prices are at https://render.com/pricing
+plan: starter   # 512 MB RAM
+# plan: standard  # 2 GB RAM
+# plan: pro       # 4 GB RAM
 ```
 
-Or update in Dashboard: Settings → Instance Type
+Or change it on the service's **Compute** page in the Dashboard.
 
 ### Horizontal Scaling (Multiple Instances)
 
-Available on Standard plans and above:
-
-```bash
-# Dashboard: Settings → Scaling
-# Set: Min Instances = 2, Max Instances = 5
-```
+A service on a paid compute plan can run several instances. Set the number on its **Compute** page
+in the Dashboard. [Autoscaling](https://render.com/docs/scaling) between a minimum and a maximum
+needs a Pro workspace or higher.
 
 ## Monitoring
 
@@ -412,7 +409,7 @@ Tips for reducing costs:
    - 750 free instance hours per workspace each month
    - Free PostgreSQL (1 GB) expires after 30 days, so keep it for throwaway projects
 
-2. **Starter Plan** ($7/month):
+2. **Starter Plan** ([pricing](https://render.com/pricing)):
    - Always-on service
    - Better performance
    - No spin-down
@@ -427,6 +424,8 @@ Tips for reducing costs:
 
 - Services spin down after 15 minutes of inactivity
 - About a minute to spin back up
+- No pre-deploy command on web services, which `render.yaml` uses to run the migrations
+- No outgoing mail from web services on ports 25, 465 and 587
 - PostgreSQL limited to 1 GB, with no backups
 - Free PostgreSQL expires 30 days after creation and is deleted, with its data,
   14 days later unless upgraded
@@ -474,7 +473,7 @@ Check:
 
 Free tier services spin down after 15 minutes:
 - First request takes about a minute
-- Upgrade to Starter plan ($7/month) for always-on
+- Upgrade to the Starter plan for always-on
 
 ## Cleanup
 

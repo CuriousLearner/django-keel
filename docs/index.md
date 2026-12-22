@@ -194,12 +194,12 @@ Visit:
     [ECS Guide →](deployment/ecs.md)
 
 === "Fly.io"
-    Global edge deployment, automatic HTTPS, PostgreSQL + Redis included, free tier available
+    Global edge deployment, automatic HTTPS, PostgreSQL + Redis, [billed by usage](https://docs.fly.io/about/pricing)
 
     [Fly.io Guide →](deployment/flyio.md)
 
 === "Render"
-    One-click PaaS deployment from GitHub, auto-deploy on push, free tier available
+    One-click PaaS deployment from GitHub, auto-deploy on push, [small paid plans](https://render.com/pricing)
 
     [Render Guide →](deployment/render.md)
 

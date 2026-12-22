@@ -287,10 +287,13 @@ def test_flyio_deploy_script_can_be_run_again(generate, tmp_path):
 def test_flyio_scripts_make_the_secret_key_without_django(generate):
     """The python on PATH in a uv project usually can't import Django."""
     files = _fly_files(generate(**FLY))
-    files["docs"] = (Path(__file__).parent.parent / "docs/deployment/flyio.md").read_text()
-    for name in ("deploy.sh", "setup_env.sh", "README.md", "docs"):
+    for name in ("deploy.sh", "setup_env.sh", "README.md"):
         assert "django.core" not in files[name], name
         assert "import secrets; print(secrets.token_urlsafe(50))" in files[name], name
+    # the docs page leaves the key to deploy.sh; `fly launch` would deploy before it exists
+    docs = (Path(__file__).parent.parent / "docs/deployment/flyio.md").read_text()
+    assert "bash deploy/flyio/deploy.sh" in docs
+    assert "django.core" not in docs and "fly launch" not in docs
 
 
 def test_flyio_preview_setup_can_be_retried(generate):
