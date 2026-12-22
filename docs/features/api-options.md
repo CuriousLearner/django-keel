@@ -148,6 +148,7 @@ Choose this for traditional Django views-only projects.
 - Stateless authentication
 - Perfect for mobile apps
 - Token refresh mechanism
+- For the DRF endpoints only: `/api/graphql/` uses the Django session ([details](authentication.md#jwt-on-its-own))
 
 ### Both Allauth + JWT
 

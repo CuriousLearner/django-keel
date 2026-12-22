@@ -131,7 +131,6 @@ deployment_targets: render
 ```yaml
 project_type: api
 api_style: graphql-strawberry  # Override to use GraphQL
-auth_backend: jwt
 background_tasks: celery
 deployment_targets: flyio
 ```
