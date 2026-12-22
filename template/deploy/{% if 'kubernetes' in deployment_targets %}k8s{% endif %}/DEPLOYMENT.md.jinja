@@ -48,17 +48,17 @@ minikube start --cpus=4 --memory=8192 --disk-size=20g
 # Verify minikube is running
 minikube status
 
-# Enable metrics (optional)
+# Optional: enable metrics
 minikube addons enable metrics-server
 ```
 
 ### Step 2: Build Docker Image
 
 ```bash
-# Use minikube's Docker daemon to build directly in minikube
+# Use the minikube Docker daemon to build directly in minikube
 eval $(minikube docker-env)
 
-# Build the image (from your project root)
+# Build the image from your project root
 docker build -t {{ project_slug_dns }}:latest .
 
 # Verify the image
@@ -97,7 +97,7 @@ kubectl apply -k deploy/k8s/kustomize/base
 # Watch resources come up
 kubectl get pods -w
 
-# Wait for all pods to be ready (this may take 2-3 minutes)
+# Wait for all pods to be ready, which may take 2-3 minutes
 kubectl wait --for=condition=Ready pod -l app={{ project_slug_dns }} --timeout=300s
 ```
 
@@ -161,7 +161,7 @@ Alternative access methods:
 # Get minikube IP
 minikube ip
 
-# Use minikube service command (creates automatic port-forward)
+# Use minikube service command, which creates an automatic port-forward
 minikube service {{ project_slug_dns }}-web --url
 
 # Access minikube dashboard
@@ -177,7 +177,7 @@ kubectl delete -k deploy/k8s/kustomize/base
 # Stop minikube
 minikube stop
 
-# Delete minikube cluster (removes all data)
+# Delete minikube cluster and all its data
 minikube delete
 ```
 
@@ -509,7 +509,7 @@ kubectl get pods -l cnpg.io/cluster={{ project_slug_dns }}-pg
 # View PostgreSQL logs
 kubectl logs {{ project_slug_dns }}-pg-1
 
-# Test connectivity from web pod (no output means it connected)
+# Test connectivity from web pod. No output means it connected
 kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
   python -c "import socket; socket.create_connection(('{{ project_slug_dns }}-pg-rw', 5432), 5)"
 ```
@@ -523,7 +523,7 @@ kubectl logs -f deployment/{{ project_slug_dns }}-celery-worker
 # Check celery beat logs
 kubectl logs -f deployment/{{ project_slug_dns }}-celery-beat
 
-# Verify Redis connectivity (no output means it connected)
+# Verify Redis connectivity. No output means it connected
 kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
   python -c "import socket; socket.create_connection(('{{ project_slug_dns }}-redis-master', 6379), 5)"
 ```
@@ -608,7 +608,7 @@ kubectl rollout undo deployment/{{ project_slug_dns }}-web
 # Rollback to specific revision
 kubectl rollout undo deployment/{{ project_slug_dns }}-web --to-revision=2
 
-# Pause rollout (for issues)
+# Pause rollout if there are issues
 kubectl rollout pause deployment/{{ project_slug_dns }}-web
 
 # Resume rollout
