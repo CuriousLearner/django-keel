@@ -129,7 +129,7 @@ environment      = "production"
 aws_region       = "us-east-1"
 # ECR repository is automatically created by Terraform
 # container_image is only needed if using external image
-django_secret_key = "$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')"
+django_secret_key = "$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 django_debug      = false
 allowed_hosts    = "{{ project_slug_dns }}.example.com"
 EOF
@@ -543,7 +543,7 @@ SENTRY_ORG               # Optional
 ```
 {%- if use_sentry %}
 
-Production deploys create a Sentry release when `SENTRY_AUTH_TOKEN` is set. This also needs `SENTRY_ORG` and a Sentry project whose slug is `{{ project_slug | lower }}`. If your project has another slug, change `SENTRY_PROJECT` in the workflow's "Create Sentry release" step.
+Production deploys create a Sentry release when `SENTRY_AUTH_TOKEN` is set, named after the commit. The image carries the same name, so Sentry shows which release an error comes from. Creating it also needs `SENTRY_ORG` and a Sentry project whose slug is `{{ project_slug | lower }}`. If your project has another slug, change `SENTRY_PROJECT` in the workflow's "Create Sentry release" step.
 {%- endif %}
 
 **Trigger:**

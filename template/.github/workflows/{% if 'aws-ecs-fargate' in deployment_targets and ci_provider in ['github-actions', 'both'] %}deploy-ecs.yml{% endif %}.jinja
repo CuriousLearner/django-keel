@@ -132,6 +132,9 @@ jobs:
             {% raw %}${{ steps.image.outputs.image }}{% endraw %}
             {% raw %}${{ steps.image.outputs.registry }}{% endraw %}/{% raw %}${{ env.ECR_REPOSITORY }}{% endraw %}:latest
             {% raw %}${{ steps.image.outputs.registry }}{% endraw %}/{% raw %}${{ env.ECR_REPOSITORY }}{% endraw %}:{% raw %}${{ github.ref_name }}{% endraw %}
+          {%- if use_sentry %}
+          build-args: SENTRY_RELEASE={% raw %}${{ github.sha }}{% endraw %}
+          {%- endif %}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

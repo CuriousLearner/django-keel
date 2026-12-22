@@ -107,3 +107,9 @@ USER appuser
 
 # Production image, the default build target
 FROM base AS production
+{%- if use_sentry %}
+
+# The Sentry SDK tags errors with this release, such as a commit passed with --build-arg
+ARG SENTRY_RELEASE
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
+{%- endif %}
