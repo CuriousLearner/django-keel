@@ -65,13 +65,15 @@ project_slug:
   # Copier stops on a default the validator refuses, so a name like "Café" gets none and it asks (from copier 9.11 on).
   default: >-
     {%- set slug = project_name.lower().replace('-', ' ').replace('_', ' ').split() | join('_') -%}
-    {{ slug if slug.isascii() and slug.isidentifier() else UNSET or slug }}
-  # The stricter rules are for new projects only (see is_new_project)
+    {{ slug if slug.isascii() and slug.isidentifier() and slug | length <= 47 else UNSET or slug }}
+  # The stricter rules are for new projects only (see is_new_project). CloudNativePG allows 50
+  # characters in a cluster name, and ours is the slug and "-pg".
   validator: >-
     {% if not project_slug.isidentifier() or (
     is_new_project and not (
     project_slug.isascii() and '__' not in project_slug and project_slug == project_slug.strip('_')
-    )) %}Use ASCII letters, digits and single underscores between them, starting with a letter, for example cafe_shop{% endif %}
+    and project_slug | length <= 47
+    )) %}Use up to 47 ASCII letters, digits and single underscores between them, starting with a letter, for example cafe_shop{% endif %}
 
 # The slug for names that must be lowercase and hyphenated: Kubernetes, AWS and Fly.io
 # resources, hostnames and image names. Not a prompt (when: false).
