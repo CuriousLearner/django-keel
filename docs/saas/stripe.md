@@ -346,7 +346,7 @@ With Teams enabled, a subscription is billed to a team. The pricing page lists t
 #### Get User's Subscription
 
 ```python
-from apps.billing.utils import get_active_subscription
+from apps.billing.utils import get_active_subscription, get_subscription_metadata
 
 
 def dashboard_view(request):
@@ -354,13 +354,13 @@ def dashboard_view(request):
 
     if subscription:
         # User has active subscription
-        plan_config = PlanConfiguration.objects.get(stripe_product=subscription.plan.product)
+        metadata = get_subscription_metadata(subscription)
 
         context = {
             "subscription": subscription,
-            "plan": plan_config,
-            "features": plan_config.features,
-            "limits": plan_config.limits,
+            "plan": metadata.plan_config,
+            "features": metadata.get_features(),
+            "limits": metadata.get_limits(),
         }
     else:
         # No subscription
@@ -419,8 +419,13 @@ def handle_payment_succeeded(sender, event, **kwargs):
     """Handle successful payment."""
     invoice = event.data["object"]
 
+    # A one-off invoice has no subscription
+    details = (invoice["parent"] or {}).get("subscription_details")
+    if not details:
+        return
+
     # Reset usage counters for the billing period
-    subscription = Subscription.objects.get(id=invoice["subscription"])
+    subscription = Subscription.objects.get(id=details["subscription"])
     if hasattr(subscription, "subscription_metadata"):
         subscription.subscription_metadata.current_usage = {}
         subscription.subscription_metadata.save()
@@ -551,15 +556,15 @@ Pass `PlanConfiguration` objects to the template as `plans`:
 
 ### Subscription Status
 
-Pass the subscription from your view (e.g. via `get_active_subscription(request.user)`):
+Pass `subscription` from your view (e.g. via `get_active_subscription(request.user)`) and, if there is one, `plan` from `get_subscription_metadata(subscription).plan_config` and `period_end` from `get_period_end(subscription)`:
 
 ```django
 {% if subscription %}
 <div class="subscription-status">
   <h3>Your Subscription</h3>
-  <p>Plan: {{ subscription.plan.product.name }}</p>
+  <p>Plan: {{ plan.name }}</p>
   <p>Status: {{ subscription.status }}</p>
-  <p>Renews: {{ subscription.current_period_end|date:"F j, Y" }}</p>
+  <p>Renews: {{ period_end|date:"F j, Y" }}</p>
 
   <a href="{% url 'billing:customer_portal' %}" class="btn">
     Manage Subscription
@@ -867,27 +872,7 @@ def api_call(request):
 
 ### Per-Seat Pricing
 
-```python
-# Update subscription quantity when team size changes
-import stripe
-
-
-def add_team_member(request):
-    team = request.user.team
-    team.members.add(new_member)
-
-    # Update Stripe subscription quantity
-    subscription = team.stripe_subscription
-    stripe.Subscription.modify(
-        subscription.id,
-        items=[
-            {
-                "id": subscription["items"]["data"][0].id,
-                "quantity": team.members.count(),
-            }
-        ],
-    )
-```
+In advanced mode with Teams enabled, the app keeps the quantity right by itself: each membership change runs `update_team_seats(team)` from `apps/billing/utils.py`, which sends the number of active members to Stripe.
 
 ### Proration
 

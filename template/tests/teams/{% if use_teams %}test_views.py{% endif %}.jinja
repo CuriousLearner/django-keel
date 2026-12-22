@@ -4,7 +4,7 @@ import html
 import re
 {% endif -%}
 {% if use_stripe and stripe_mode == 'advanced' -%}
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 {% endif -%}
 import pytest
@@ -575,6 +575,17 @@ class TestTeamDeleteView:
         assert team.is_active is False
 {% if use_stripe and stripe_mode == 'advanced' %}
 
+def subscribe(team, status="active"):
+    from djstripe.models import Customer, Subscription
+
+    customer = Customer.objects.create(id="cus_test", subscriber=team.owner, livemode=False)
+    Subscription.objects.create(
+        id="sub_test", customer=customer, livemode=False, stripe_data={"status": status}
+    )
+    team.stripe_subscription_id = "sub_test"
+    team.save()
+
+
 @pytest.mark.django_db
 @patch("apps.billing.utils.update_subscription_quantity")
 class TestSeatCountSync:
@@ -584,8 +595,7 @@ class TestSeatCountSync:
     def member(self, team, user):
         """A member of a team with a Stripe subscription."""
         member = TeamMember.objects.create(team=team, user=user, role="member")
-        team.stripe_subscription_id = "sub_test"
-        team.save()
+        subscribe(team)
         return member
 
     def test_accept_adds_seat(
@@ -639,28 +649,61 @@ class TestSeatCountSync:
 
         update.assert_called_once_with("sub_test", 1)
 
+    def test_deleted_team_drops_every_seat(
+        self, update, team, member, django_capture_on_commit_callbacks
+    ):
+        """The Django admin deletes the row, so there is no team left to load again."""
+        with django_capture_on_commit_callbacks(execute=True):
+            team.delete()
+
+        update.assert_called_with("sub_test", 0)
+
+    @pytest.mark.parametrize(("joins", "sent"), [(True, [2, 3]), (False, [3, 2])])
+    def test_change_during_the_update_is_sent_too(
+        self, update, team, member, joins, sent, django_capture_on_commit_callbacks
+    ):
+        late = User.objects.create_user(email="late@example.com", password="testpass123")
+        other = TeamMember.objects.create(team=team, user=late, is_active=not joins)
+        # Like a change in another request, a queryset update sends no signal here.
+        update.side_effect = lambda *args: TeamMember.objects.filter(pk=other.pk).update(is_active=joins)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            member.save()
+
+        assert update.call_args_list == [call("sub_test", seats) for seats in sent]
+
+    def test_member_who_joins_while_checkout_links_the_team_gets_a_seat(
+        self, update, team, user, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            TeamMember.objects.create(team=team, user=user)
+            # The webhook links the team in another request, so `team` here doesn't know.
+            subscribe(Team.objects.get(pk=team.pk))
+
+        update.assert_called_once_with("sub_test", 2)
+
+    def test_test_subscription_gets_no_update_in_live_mode(
+        self, update, member, settings, django_capture_on_commit_callbacks
+    ):
+        """Live keys can't change it, so Stripe would refuse every update."""
+        settings.STRIPE_LIVE_MODE = True
+        with django_capture_on_commit_callbacks(execute=True):
+            member.save()
+
+        update.assert_not_called()
+
 
 @pytest.mark.django_db
 @patch("stripe.Subscription.cancel")
 class TestTeamDeleteCancelsSubscription:
     """Deleting a team cancels its subscription in Stripe first, so it stops billing."""
 
-    def subscribe(self, team, status="active"):
-        from djstripe.models import Customer, Subscription
-
-        customer = Customer.objects.create(id="cus_test", subscriber=team.owner, livemode=False)
-        Subscription.objects.create(
-            id="sub_test", customer=customer, livemode=False, stripe_data={"status": status}
-        )
-        team.stripe_subscription_id = "sub_test"
-        team.save()
-
     def delete(self, client, team):
         client.force_login(team.owner)
         return client.post(reverse("teams:delete", kwargs={"team_slug": team.slug}))
 
     def test_live_subscription_is_canceled_and_team_deleted(self, cancel, client, team):
-        self.subscribe(team)
+        subscribe(team)
         response = self.delete(client, team)
 
         assert cancel.call_args.args == ("sub_test",)
@@ -673,7 +716,7 @@ class TestTeamDeleteCancelsSubscription:
         self, cancel, client, team, status
     ):
         if status:
-            self.subscribe(team, status)
+            subscribe(team, status)
         response = self.delete(client, team)
 
         cancel.assert_not_called()
@@ -685,7 +728,7 @@ class TestTeamDeleteCancelsSubscription:
         import stripe
 
         cancel.side_effect = stripe.APIConnectionError("Stripe is unreachable")
-        self.subscribe(team)
+        subscribe(team)
         response = self.delete(client, team)
 
         assert response["Location"] == reverse("teams:detail", kwargs={"team_slug": team.slug})

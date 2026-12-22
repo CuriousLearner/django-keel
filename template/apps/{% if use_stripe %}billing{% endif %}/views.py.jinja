@@ -23,6 +23,7 @@ from .utils import (
     get_subscription_metadata,
     get_customer_portal_url,
     get_active_subscription,
+    get_period_end,
     {% if use_teams -%}
     get_billable_teams,
     get_team_subscription,
@@ -195,6 +196,15 @@ class CustomerPortalView(LoginRequiredMixin, View):
         return redirect(portal_url)
 
 
+{% if stripe_mode == 'basic' -%}
+def get_shown_subscription(user):
+    """Get the subscription the page shows, which is the one its button cancels."""
+    return Subscription.objects.filter(
+        customer__user=user, status__in=["active", "trialing", "past_due"]
+    ).first()
+
+
+{% endif -%}
 class SubscriptionView(LoginRequiredMixin, TemplateView):
     """View user's subscription details."""
 
@@ -204,20 +214,14 @@ class SubscriptionView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
 
         {% if stripe_mode == 'basic' -%}
-        try:
-            stripe_customer = StripeCustomer.objects.get(user=self.request.user)
-            subscriptions = stripe_customer.subscriptions.filter(
-                status__in=["active", "trialing", "past_due"]
-            )
-            context["subscription"] = subscriptions.first()
-        except StripeCustomer.DoesNotExist:
-            context["subscription"] = None
+        context["subscription"] = get_shown_subscription(self.request.user)
         {% else -%}
         subscription = get_active_subscription(self.request.user)
         context["subscription"] = subscription
 
         # Get plan details
         if subscription:
+            context["period_end"] = get_period_end(subscription)
             metadata = get_subscription_metadata(subscription)
             context["plan_config"] = metadata.plan_config
             context["features"] = metadata.get_features()
@@ -233,29 +237,16 @@ class CancelSubscriptionView(LoginRequiredMixin, View):
     """Cancel user's subscription."""
 
     def post(self, request, *args, **kwargs):
-        try:
-            stripe_customer = StripeCustomer.objects.get(user=request.user)
-            subscription = stripe_customer.subscriptions.filter(
-                status__in=["active", "trialing"]
-            ).first()
-
-            if not subscription:
-                messages.error(request, _("No active subscription found."))
-                return redirect("billing:subscription")
-
-            # Cancel subscription
-            result = cancel_subscription(subscription.stripe_subscription_id)
-
-            if result:
-                messages.success(
-                    request,
-                    _("Your subscription has been canceled and will end at the current billing period.")
-                )
-            else:
-                messages.error(request, _("Unable to cancel subscription."))
-
-        except StripeCustomer.DoesNotExist:
-            messages.error(request, _("No customer account found."))
+        subscription = get_shown_subscription(request.user)
+        if not subscription:
+            messages.error(request, _("No active subscription found."))
+        elif cancel_subscription(subscription.stripe_subscription_id):
+            messages.success(
+                request,
+                _("Your subscription has been canceled and will end at the current billing period.")
+            )
+        else:
+            messages.error(request, _("Unable to cancel subscription."))
 
         return redirect("billing:subscription")
 {% endif -%}

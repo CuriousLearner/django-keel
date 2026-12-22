@@ -1,4 +1,5 @@
 """Billing app configuration."""
+import stripe
 from django.apps import AppConfig
 
 
@@ -7,9 +8,14 @@ class BillingConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.billing"
-    {%- if stripe_mode == 'advanced' %}
 
     def ready(self):
-        """Connect the dj-stripe webhook handlers."""
+        """Limit how long Stripe calls take{% if stripe_mode == 'advanced' %} and connect the dj-stripe webhook handlers{% endif %}."""
+        # Gunicorn kills a worker after 30 seconds, but by default the SDK waits 80, three times.
+        # Two tries, each with 3 seconds to connect to each of Stripe's two addresses and 8 to answer.
+        stripe.default_http_client = stripe.new_default_http_client(timeout=(3, 8))
+        stripe.max_network_retries = 1
+        {%- if stripe_mode == 'advanced' %}
+
         from . import webhooks  # noqa: F401
-    {%- endif %}
+        {%- endif %}

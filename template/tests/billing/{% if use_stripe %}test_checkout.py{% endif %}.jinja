@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 {% if stripe_mode == 'advanced' -%}
 import stripe
 {% endif -%}
@@ -64,6 +65,24 @@ def test_stripe_error_returns_to_pricing(client, user, monkeypatch{% if use_team
         )
 
     assert response.url == reverse("billing:pricing")
+
+
+@pytest.mark.django_db
+def test_hanging_stripe_fails_before_gunicorn_kills_the_worker(client, user{% if use_teams and stripe_mode == 'advanced' %}, team{% endif %}):
+    client.force_login(user)
+    with (
+        patch("requests.Session.request", side_effect=requests.exceptions.Timeout) as request,
+        patch("time.sleep"),
+    ):
+        response = client.post(
+            reverse("billing:checkout"),
+            {"price_id": "price_test"{% if use_teams and stripe_mode == 'advanced' %}, "team_id": team.pk{% endif %}},
+        )
+
+    assert response.url == reverse("billing:pricing")
+    # Stripe's host has two addresses, and each gets the whole connect timeout.
+    connect, read = request.call_args.kwargs["timeout"]
+    assert request.call_count * (2 * connect + read) < 30
 
 
 @pytest.mark.django_db
@@ -169,14 +188,20 @@ def test_test_subscription_does_not_count_in_live_mode(client, user, settings, {
 
 
 @pytest.mark.django_db
-def test_payment_intent_charges_the_exact_cents(user, stripe_customer):
+@pytest.mark.parametrize(
+    ("amount", "currency", "expected"),
+    [(19.99, "usd", 1999), (500, "JPY", 500), (1.125, "kwd", 1120)],
+)
+def test_payment_intent_charges_the_exact_amount(user, stripe_customer, amount, currency, expected):
     from apps.billing.utils import create_payment_intent
 
     intent = MagicMock(id="pi_test", status="requires_payment_method")
     with patch("stripe.PaymentIntent.create", return_value=intent) as create:
-        create_payment_intent(user, 19.99)
+        payment = create_payment_intent(user, amount, currency)
 
-    assert create.call_args.kwargs["amount"] == 1999
+    sent = create.call_args.kwargs
+    assert (sent["amount"], sent["currency"]) == (expected, currency.lower())
+    assert payment.amount == round(amount, 2)
 
 
 {% endif -%}

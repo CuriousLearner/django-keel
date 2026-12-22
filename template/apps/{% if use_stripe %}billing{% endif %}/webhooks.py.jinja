@@ -261,13 +261,9 @@ def handle_checkout_session_completed(sender, event, **kwargs):
             team.save()
 
             # The seat signal skips an unlinked team, so catch members who joined during checkout.
-            from .utils import update_subscription_quantity
+            from .utils import update_team_seats
 
-            transaction.on_commit(
-                lambda: update_subscription_quantity(
-                    team.stripe_subscription_id, team.get_member_count()
-                )
-            )
+            transaction.on_commit(lambda: update_team_seats(team))
 
             logger.info(f"Linked subscription to team: {team.name}")
         # A Subscription dj-stripe hasn't synced yet raises instead: the webhook
