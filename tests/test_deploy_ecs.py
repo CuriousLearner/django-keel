@@ -68,6 +68,17 @@ def test_ecs_production_backup_matches_the_database_terraform_creates(generate):
     )
     assert "aws rds delete-db-cluster-snapshot" in cleanup
     assert "aws rds delete-db-snapshot" in cleanup
+    # Another project's backups can share the name prefix, so cleanup lists by database
+    cleanup_env = _step(jobs["cleanup"], "Clean up old DB snapshots")["env"]
+    assert cleanup_env["NAME_PREFIX"] == jobs["deploy-production"]["env"]["NAME_PREFIX"]
+    assert (
+        'aws rds describe-db-snapshots \\\n    --db-instance-identifier "$NAME_PREFIX-postgres"'
+        in cleanup
+    )
+    assert (
+        "aws rds describe-db-cluster-snapshots \\\n"
+        '    --db-cluster-identifier "$NAME_PREFIX-aurora"' in cleanup
+    )
 
 
 def test_ecs_production_backup_can_be_taken_again_for_the_same_commit(generate):
