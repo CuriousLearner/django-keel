@@ -1235,6 +1235,24 @@ def test_ci_image_scan_reads_a_loaded_image(generate):
     assert build["permissions"]["security-events"] == "write"
 
 
+def test_workflows_restrict_the_token(generate, template_dir):
+    """This repo's and every generated workflow set their token permissions, and no checkout
+    leaves the token in .git/config."""
+    all_options = yaml.safe_load((template_dir / ".github/all-options.yml").read_text())
+    project = generate(all_options)
+    generated = sorted((project / ".github/workflows").glob("*.yml"))
+    sources = list((template_dir / "template/.github/workflows").glob("*.jinja"))
+
+    assert len(generated) == len(sources)
+    for path in [*generated, *(template_dir / ".github/workflows").glob("*.yml")]:
+        workflow = yaml.safe_load(path.read_text())
+        assert "permissions" in workflow, path.name
+        for job in workflow["jobs"].values():
+            for step in job.get("steps", []):
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    assert step.get("with", {}).get("persist-credentials") is False, path.name
+
+
 def test_ecs_deploy_workflow_docs_match_its_aws_credentials(generate, template_dir):
     """The workflow signs in with stored access keys, so it needs no OIDC token and the docs
     must not promise keyless sign-in."""

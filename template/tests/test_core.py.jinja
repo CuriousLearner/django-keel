@@ -1,5 +1,6 @@
 """Tests for core application functionality."""
 import importlib
+import json
 import os
 import signal
 import subprocess
@@ -250,14 +251,21 @@ def test_prod_settings_require_secret_key_and_database(monkeypatch, name):
         importlib.import_module("config.settings.prod")
 
 
-def test_prod_settings_start_with_env_example_values(settings):
-    """A project that copies .env.example to .env still starts on production settings."""
+@pytest.fixture(scope="module")
+def prod_settings():
+    """Start production settings with the .env.example values and return the ones tests check."""
+    from django.conf import settings
+
+    names = ["ALLAUTH_TRUSTED_PROXY_COUNT", "ALLAUTH_TRUSTED_CLIENT_IP_HEADER", "REST_FRAMEWORK"]
     # A subprocess keeps production's Sentry and tracing setup out of this test run
     result = subprocess.run(
         [
             sys.executable,
             "-c",
-            "import django, environ; environ.Env.read_env('.env.example'); django.setup()",
+            "import json, sys, django, environ; environ.Env.read_env('.env.example');"
+            " django.setup(); from django.conf import settings as s;"
+            " print(json.dumps({n: getattr(s, n) for n in sys.argv[1:] if hasattr(s, n)}))",
+            *names,
         ],
         cwd=settings.BASE_DIR,
         env={"PATH": os.environ["PATH"], "DJANGO_SETTINGS_MODULE": "config.settings.prod"},
@@ -266,6 +274,67 @@ def test_prod_settings_start_with_env_example_values(settings):
     )
 
     assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def test_prod_settings_start_with_env_example_values(prod_settings):
+    """A project that copies .env.example to .env still starts on production settings."""
+{% if auth_backend in ['allauth', 'both'] %}
+
+
+@pytest.mark.django_db
+def test_failed_logins_from_one_client_do_not_lock_out_others(
+    client, settings, prod_settings, verified_user
+):
+    """Behind the proxy, allauth counts failed logins per forwarded client, not per proxy."""
+    for name in ("ALLAUTH_TRUSTED_PROXY_COUNT", "ALLAUTH_TRUSTED_CLIENT_IP_HEADER"):
+        if name in prod_settings:
+            setattr(settings, name, prod_settings[name])
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+    def log_in(email, password, **headers):
+        return client.post(
+            reverse("account_login"), {"login": email, "password": password}, headers=headers
+        )
+
+    # The proxy appends the attacker's real address after whatever the attacker sent
+    for i in range(11):
+        response = log_in(
+            f"nobody{i}@example.com", "wrong", x_forwarded_for=f"10.0.0.{i}, 198.51.100.7"
+        )
+    assert "Too many failed login attempts" in response.content.decode()
+
+    # Another client, and a request with no X-Forwarded-For at all, still log in
+    response = log_in(verified_user.email, "testpass123", x_forwarded_for="203.0.113.9")
+    assert response.status_code == 302
+    client.logout()
+    assert log_in(verified_user.email, "testpass123").status_code == 302
+{% endif %}
+{% if api_style in ['drf', 'both'] or (auth_backend in ['jwt', 'both'] and api_style != 'none') %}
+
+
+@pytest.mark.django_db
+def test_anonymous_api_throttle_counts_forwarded_client(client, settings, prod_settings):
+    """A client cannot dodge the anonymous throttle by varying its own X-Forwarded-For value."""
+    settings.REST_FRAMEWORK = prod_settings.get("REST_FRAMEWORK", {})
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+    statuses = [
+{% if auth_backend in ['jwt', 'both'] -%}
+        client.post(
+            "/api/auth/token/",
+            {},
+            content_type="application/json",
+            headers={"x-forwarded-for": f"10.0.0.{i}, 198.51.100.7"},
+        ).status_code
+{% else -%}
+        client.get("/api/", headers={"x-forwarded-for": f"10.0.0.{i}, 198.51.100.7"}).status_code
+{% endif -%}
+        for i in range(101)
+    ]
+    # The anonymous rate is 100 an hour
+    assert statuses[-1] == 429
+{% endif %}
 
 
 # Middleware Tests

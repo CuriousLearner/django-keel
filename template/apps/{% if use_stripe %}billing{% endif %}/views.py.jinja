@@ -77,9 +77,35 @@ class CheckoutView(LoginRequiredMixin, View):
     def post(self, request, *args, **kwargs):
         price_id = request.POST.get("price_id")
 
-        if not price_id:
+        # Only a price the pricing page offers, never a retired or unlisted one.
+        {% if stripe_mode == 'advanced' -%}
+        listed = PlanConfiguration.objects.filter(is_active=True, stripe_price__id=price_id).exists()
+        {%- else -%}
+        listed = any(
+            plan.get("price_id") == price_id
+            for plan in getattr(settings, "STRIPE_PRICING_PLANS", [])
+        )
+        {%- endif %}
+        if not price_id or not listed:
             messages.error(request, _("Invalid price selected."))
             return redirect("billing:pricing")
+        {%- if not (use_teams and stripe_mode == 'advanced') %}
+
+        # A second subscription would bill twice, and this app only shows or cancels the first,
+        # so until it has ended the customer manages it, or fixes its payment, in the portal.
+        {% if stripe_mode == 'advanced' -%}
+        subscriptions = Subscription.objects.filter(customer__subscriber=request.user).exclude(
+            stripe_data__status__in=["canceled", "incomplete_expired"]
+        )
+        {%- else -%}
+        subscriptions = Subscription.objects.filter(customer__user=request.user).exclude(
+            status__in=["canceled", "incomplete_expired"]
+        )
+        {%- endif %}
+        if subscriptions.exists():
+            messages.info(request, _("You already have a subscription."))
+            return redirect("billing:customer_portal")
+        {%- endif %}
 
         # Build URLs
         success_url = request.build_absolute_uri(
@@ -113,6 +139,10 @@ class CheckoutView(LoginRequiredMixin, View):
             success_url=success_url,
             cancel_url=cancel_url,
             metadata=metadata,
+            {% if use_teams and stripe_mode == 'advanced' -%}
+            # One seat per active member; the teams signal keeps it in step as members change.
+            quantity=team.get_member_count(),
+            {% endif -%}
         )
 
         if not session:

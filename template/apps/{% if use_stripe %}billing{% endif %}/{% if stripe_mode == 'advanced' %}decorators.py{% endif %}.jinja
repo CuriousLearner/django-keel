@@ -3,6 +3,7 @@ from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth.mixins import AccessMixin
+from django.contrib.auth.views import redirect_to_login
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
@@ -44,7 +45,7 @@ def subscription_required(
                         {"error": "Authentication required"},
                         status=401
                     )
-                return redirect("account_login")
+                return redirect_to_login(request.get_full_path())
 
             if has_active_subscription(request.user):
                 return view_func(request, *args, **kwargs)
@@ -90,7 +91,7 @@ def feature_required(
                         {"error": "Authentication required"},
                         status=401
                     )
-                return redirect("account_login")
+                return redirect_to_login(request.get_full_path())
 
             if check_feature_access(request.user, feature_key):
                 return view_func(request, *args, **kwargs)
@@ -145,7 +146,7 @@ def plan_required(
                         {"error": "Authentication required"},
                         status=401
                     )
-                return redirect("account_login")
+                return redirect_to_login(request.get_full_path())
 
             subscription = get_active_subscription(request.user)
             plan_config = PlanConfiguration.for_subscription(subscription) if subscription else None
@@ -203,7 +204,7 @@ def usage_limit_check(
                         {"error": "Authentication required"},
                         status=401
                     )
-                return redirect("account_login")
+                return redirect_to_login(request.get_full_path())
 
             if check_usage_limit(request.user, metric):
                 # Over limit
