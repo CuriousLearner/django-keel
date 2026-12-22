@@ -274,7 +274,7 @@ Deploy staging separately from production.
 ### Build Fails
 
 **Error: "ModuleNotFoundError"**
-- Check `pyproject.toml` includes all dependencies and `uv.lock` is committed
+- Check `pyproject.toml` includes all dependencies and `uv.lock` (or `poetry.lock`) is committed
 - Verify Python version matches (default: 3.14)
 
 **Error: "collectstatic failed"**
