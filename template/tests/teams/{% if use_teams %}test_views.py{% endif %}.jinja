@@ -649,6 +649,15 @@ class TestSeatCountSync:
 
         update.assert_called_once_with("sub_test", 1)
 
+    def test_deleted_team_drops_every_seat(
+        self, update, team, member, django_capture_on_commit_callbacks
+    ):
+        """The Django admin deletes the row, so there is no team left to load again."""
+        with django_capture_on_commit_callbacks(execute=True):
+            team.delete()
+
+        update.assert_called_with("sub_test", 0)
+
     @pytest.mark.parametrize(("joins", "sent"), [(True, [2, 3]), (False, [3, 2])])
     def test_change_during_the_update_is_sent_too(
         self, update, team, member, joins, sent, django_capture_on_commit_callbacks

@@ -190,16 +190,18 @@ def test_test_subscription_does_not_count_in_live_mode(client, user, settings, {
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     ("amount", "currency", "expected"),
-    [(19.99, "usd", 1999), (500, "JPY", 500), (5.124, "kwd", 5120)],
+    [(19.99, "usd", 1999), (500, "JPY", 500), (1.125, "kwd", 1120)],
 )
 def test_payment_intent_charges_the_exact_amount(user, stripe_customer, amount, currency, expected):
     from apps.billing.utils import create_payment_intent
 
     intent = MagicMock(id="pi_test", status="requires_payment_method")
     with patch("stripe.PaymentIntent.create", return_value=intent) as create:
-        create_payment_intent(user, amount, currency)
+        payment = create_payment_intent(user, amount, currency)
 
-    assert create.call_args.kwargs["amount"] == expected
+    sent = create.call_args.kwargs
+    assert (sent["amount"], sent["currency"]) == (expected, currency.lower())
+    assert payment.amount == round(amount, 2)
 
 
 {% endif -%}

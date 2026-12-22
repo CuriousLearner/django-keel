@@ -197,6 +197,8 @@ def create_payment_intent(user, amount, currency="usd", description="", metadata
     from django.conf import settings
     from .models import PaymentIntent
 
+    # Charge exactly what PaymentIntent.amount stores. Stripe wants the currency in lowercase.
+    amount, currency = round(amount, 2), currency.lower()
     try:
         customer = get_or_create_customer(user)
         intent = stripe.PaymentIntent.create(
