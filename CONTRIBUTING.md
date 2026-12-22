@@ -73,7 +73,7 @@ All tests must pass before merging. Use `pytest --collect-only -q` to see the cu
    pytest
 
    # Generate a test project manually
-   copier copy --vcs-ref=HEAD . /tmp/test-project
+   copier copy --trust --vcs-ref=HEAD . /tmp/test-project
    cd /tmp/test-project
    cat .env.example > .env
    docker compose up -d
@@ -165,10 +165,10 @@ To test generated projects manually:
 
 ```bash
 # Basic project
-copier copy --vcs-ref=HEAD . /tmp/test-basic
+copier copy --trust --vcs-ref=HEAD . /tmp/test-basic
 
 # With specific features
-copier copy --vcs-ref=HEAD . /tmp/test-full \
+copier copy --trust --vcs-ref=HEAD . /tmp/test-full \
   --data api_style=both \
   --data background_tasks=celery \
   --data deployment_targets='["kubernetes"]'

@@ -223,7 +223,7 @@ deployment_targets:
 ```
 
 ```bash
-copier copy --data-file answers.yml gh:CuriousLearner/django-keel myproject
+copier copy --trust --data-file answers.yml gh:CuriousLearner/django-keel myproject
 ```
 
 Available options:

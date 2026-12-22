@@ -204,7 +204,7 @@ deploy/k8s/
 Select your deployment targets when prompted:
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-project
+copier copy --trust gh:CuriousLearner/django-keel my-project
 ```
 
 ```

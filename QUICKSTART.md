@@ -16,13 +16,10 @@ pip install copier
 
 ### 1. Generate a Test Project
 
-From the django-keel directory:
+From the django-keel directory. Some questions have no default, so these commands answer them with `--data`, as CI does in `.github/workflows/ci.yml`. `--vcs-ref=HEAD` renders your working copy; without it, Copier uses the latest release tag.
 
 ```bash
 # Generate a project with default options
-# (some questions have no default, so pass them via --data; this is the same
-# form the template's CI uses in .github/workflows/ci.yml)
-# --vcs-ref=HEAD renders your working copy; without it copier uses the latest release tag
 copier copy --vcs-ref=HEAD . ../test-project \
   --data project_name="Test Project" \
   --data project_description="A test project" \
@@ -123,14 +120,14 @@ docker run -p 8000:8000 \
 ### 5. Test Template Update
 
 ```bash
-# From the test project directory
-cd ../test-project
+# Generate a project from the latest release
+cd ../django-keel
+copier copy --trust "$PWD" ../update-test
+cd ../update-test
+git init && git add -A && git commit -m "Initial commit"
 
-# Preview what would change
-copier update --pretend
-
-# Apply updates
-copier update
+# Update it to your working copy
+copier update --trust --vcs-ref=HEAD
 ```
 
 ## Test Different Configurations
@@ -138,7 +135,7 @@ copier update
 ### API-Only Project
 
 ```bash
-copier copy --vcs-ref=HEAD ../django-keel ../api-only \
+copier copy --trust --vcs-ref=HEAD ../django-keel ../api-only \
   --data api_style=drf \
   --data frontend=none \
   --data background_tasks=none
@@ -151,7 +148,7 @@ just test
 ### Full-Stack with HTMX
 
 ```bash
-copier copy --vcs-ref=HEAD ../django-keel ../fullstack-htmx \
+copier copy --trust --vcs-ref=HEAD ../django-keel ../fullstack-htmx \
   --data api_style=both \
   --data frontend=htmx-tailwind \
   --data background_tasks=celery \
@@ -168,7 +165,7 @@ just dev
 ### SaaS with All Features
 
 ```bash
-copier copy --vcs-ref=HEAD ../django-keel ../saas-project \
+copier copy --trust --vcs-ref=HEAD ../django-keel ../saas-project \
   --data api_style=both \
   --data frontend=nextjs \
   --data background_tasks=celery \
@@ -315,7 +312,7 @@ time copier copy --vcs-ref=HEAD . ../benchmark-test \
 ```bash
 # Remove test projects
 cd ..
-rm -rf test-project api-only fullstack-htmx saas-project benchmark-test
+rm -rf test-project my-api-project update-test api-only fullstack-htmx saas-project benchmark-test
 ```
 
 ## Next Steps
@@ -336,7 +333,7 @@ git push origin main
 
 3. **Use from GitHub**:
 ```bash
-copier copy gh:CuriousLearner/django-keel my-new-project
+copier copy --trust gh:CuriousLearner/django-keel my-new-project
 ```
 
 4. **Share with Community**:

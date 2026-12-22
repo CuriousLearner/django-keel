@@ -254,27 +254,19 @@ _src_path: gh:CuriousLearner/django-keel
 
 ### Updating Your Project
 
+Commit your work first, because Copier refuses to update a project with uncommitted changes.
+
 ```bash
 cd your-project
 
-# Create a backup branch before updating
-git switch -c pre-update
-
-# Run update
-copier update
-
-# If issues arise, you can rollback
-git reset --hard
+# Update on a separate branch
+git switch -c template-update
+copier update --trust
 ```
 
-`copier update` moves your project to the latest release tag; pass `--vcs-ref=vX.Y.Z` to pick a specific release.
+`copier update` moves your project to the latest release tag; pass `--vcs-ref=vX.Y.Z` to pick a specific release. It asks the questions again with your current answers filled in, then merges the template's changes into your files. Where both changed the same lines, it leaves Git conflict markers for you to resolve.
 
-Copier will:
-
-1. Show you a diff of changes
-2. Let you selectively accept/reject changes
-3. Preserve your customizations
-4. Handle merge conflicts intelligently
+The [installation guide](https://django-keel.readthedocs.io/en/latest/getting-started/installation/#update-an-existing-project) explains what to do before you commit an update, how to undo one, and how to update a project generated before 0.2.0, which needs a small repair first.
 
 ### Breaking Changes
 
@@ -490,10 +482,12 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
 
 ```bash
 # Using copier
-copier copy gh:CuriousLearner/django-keel your-project-name
+copier copy --trust gh:CuriousLearner/django-keel your-project-name
 
 # Follow the interactive prompts
 ```
+
+Copier needs `--trust` because the template runs a few commands after it writes the project. See [what they are and how to run them yourself](https://django-keel.readthedocs.io/en/latest/getting-started/installation/#generate-a-project).
 
 ### What Gets Generated
 
@@ -744,7 +738,7 @@ When the template is updated, you can pull in changes:
 
 ```bash
 cd your-project
-copier update
+copier update --trust
 ```
 
 Copier will intelligently merge changes, respecting your modifications.

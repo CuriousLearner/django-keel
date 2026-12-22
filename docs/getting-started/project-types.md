@@ -4,7 +4,7 @@ Django Keel adapts to your needs with **smart defaults** based on your project t
 
 ## Overview
 
-When you run `copier copy gh:CuriousLearner/django-keel`, the first question is:
+When you run `copier copy --trust gh:CuriousLearner/django-keel your-project-name`, Copier asks for the project type after your project's name and author details:
 
 ```
 What type of project are you building?

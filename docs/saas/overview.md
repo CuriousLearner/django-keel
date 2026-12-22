@@ -68,7 +68,7 @@ A/B testing and gradual feature rollouts with django-waffle.
 ### 1. Generate SaaS Project
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-saas
+copier copy --trust gh:CuriousLearner/django-keel my-saas
 ```
 
 Select `saas` as project type:

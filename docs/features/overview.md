@@ -23,7 +23,7 @@ pipx install copier
 ### 2. Generate Your Project
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-awesome-project
+copier copy --trust gh:CuriousLearner/django-keel my-awesome-project
 ```
 
 You'll be asked a series of questions. Here's an example session:
@@ -289,21 +289,17 @@ See the [AWS EC2 guide](../deployment/aws-ec2.md) for details.
 When the django-keel template is updated, you can merge changes:
 
 ```bash
-# Check for updates
-copier update --pretend
+# Check for a newer release (Copier 9.13 or later)
+copier check-update
 
 # Apply updates
-copier update
+copier update --trust
 
 # Update to specific version
-copier update --vcs-ref=v1.2.0
+copier update --trust --vcs-ref=v1.2.0
 ```
 
-Copier will:
-1. Show you what will change
-2. Ask for confirmation
-3. Intelligently merge changes
-4. Respect your custom modifications
+Commit your work first, because Copier refuses to update a project with uncommitted changes. It asks the questions again with your current answers filled in, then merges the template's changes into your files. See [Update an existing project](../getting-started/installation.md#update-an-existing-project) for what to do before you commit an update, how to undo one, and how to update a project generated before 0.2.0.
 
 ### Handling Conflicts
 
