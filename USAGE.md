@@ -242,7 +242,7 @@ docker push your-registry/my-project:v1.0.0
 ```bash
 cd deploy/k8s/helm/my_project
 
-# Install
+# Install, after creating the Secret and ConfigMap as shown in deploy/k8s/README.md
 helm install my-project . -f values.yaml
 
 # Upgrade
