@@ -164,9 +164,15 @@ def test_punctuation_in_answers_keeps_files_valid(generate):
 @pytest.mark.parametrize(
     ("question", "value"),
     [
-        *[("project_name", f"Acme {c} Tasks") for c in ['"', "\\", "{", "}", "$", "`"]],
-        *[("project_description", f"Acme {c} tracking") for c in ['"', "\\", "{", "}"]],
-        *[("author_name", f"Conan {c} O'Brien") for c in ['"', "\\", "{", "}"]],
+        *[
+            ("project_name", f"Acme {c} Tasks")
+            for c in ['"', "\\", "{", "}", "$", "`", "<", ">", "\n", "\r"]
+        ],
+        *[
+            ("project_description", f"Acme {c} tracking")
+            for c in ['"', "\\", "{", "}", "$", "`", "\n", "\r"]
+        ],
+        *[("author_name", f"Conan {c} O'Brien") for c in ['"', "\\", "{", "}", "\n", "\r"]],
     ],
 )
 def test_answers_reject_characters_that_break_generated_files(generate, question, value):
@@ -757,12 +763,15 @@ def test_git_repository_url_is_rendered(generate):
     assert f"[0.1.0]: {url}/releases/tag/v0.1.0" in (project / "CHANGELOG.md").read_text()
 
 
-def test_repository_links_omitted_without_git_repository_url(generate):
-    """Without a repository URL there is nothing to link to; author_name is not an account."""
-    project = generate(git_repository_url="")
+@pytest.mark.parametrize("url", ["", "git@github.com:acme/widget.git"])
+def test_repository_links_omitted_without_web_url(generate, url):
+    """Links need an http(s) repository URL; author_name is not an account."""
+    project = generate(git_repository_url=url)
 
-    for doc in ("CONTRIBUTING.md", "CHANGELOG.md"):
-        assert "github.com/Test Author" not in (project / doc).read_text()
+    contributing = (project / "CONTRIBUTING.md").read_text()
+    assert "/issues)" not in contributing
+    assert "github.com/Test Author" not in contributing
+    assert "[0.1.0]:" not in (project / "CHANGELOG.md").read_text()
 
 
 @pytest.mark.parametrize(

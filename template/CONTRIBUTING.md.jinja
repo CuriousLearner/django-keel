@@ -261,7 +261,7 @@ Include:
 ## Questions?
 
 - Check the [documentation](docs/)
-{%- if git_repository_url %}
+{%- if git_repository_url.startswith('http') %}
 - Search existing [issues]({{ git_repository_url.removesuffix('.git') }}/issues)
 - Ask in [discussions]({{ git_repository_url.removesuffix('.git') }}/discussions)
 {%- endif %}
