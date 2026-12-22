@@ -36,8 +36,8 @@ check_dependencies() {
         print_error "Fly CLI not found. Please install: https://fly.io/docs/hands-on/install-flyctl/"
     fi
 
-    if ! command -v python &> /dev/null; then
-        print_error "Python not found. Please install Python {{ python_version }}"
+    if ! command -v python3 &> /dev/null; then
+        print_error "python3 not found. Please install Python {{ python_version }}"
     fi
 
     print_status "All dependencies found"
@@ -68,7 +68,7 @@ check_app_exists() {
 create_app() {
     print_status "Creating Fly.io app..."
 
-    fly apps create "$APP_NAME" --org personal || true
+    fly apps create "$APP_NAME" --org personal
 
     print_status "App created successfully"
 }
@@ -76,8 +76,9 @@ create_app() {
 setup_postgres() {
     print_status "Setting up PostgreSQL database..."
 
-    # Check if database already exists
-    if fly postgres list | grep -q "$APP_NAME-db"; then
+    local databases
+    databases=$(fly postgres list)
+    if grep -qw "$APP_NAME-db" <<<"$databases"; then
         print_status "Database already exists"
     else
         print_status "Creating new PostgreSQL database..."
@@ -87,8 +88,11 @@ setup_postgres() {
             --initial-cluster-size 1 \
             --volume-size 1 \
             --vm-size shared-cpu-1x
+    fi
 
-        # Attach database to app
+    if grep -qw DATABASE_URL <<<"$SECRETS"; then
+        print_status "Database already attached"
+    else
         print_status "Attaching database to app..."
         fly postgres attach "$APP_NAME-db" --app "$APP_NAME"
     fi
@@ -100,8 +104,9 @@ setup_postgres() {
 setup_redis() {
     print_status "Setting up Redis..."
 
-    # Check if Redis already exists
-    if fly redis list | grep -q "$APP_NAME-redis"; then
+    local databases
+    databases=$(fly redis list)
+    if grep -qw "$APP_NAME-redis" <<<"$databases"; then
         print_status "Redis already exists"
     else
         print_status "Creating new Redis instance..."
@@ -109,7 +114,11 @@ setup_redis() {
             --name "$APP_NAME-redis" \
             --region "$REGION" \
             --no-replicas
+    fi
 
+    if grep -qw REDIS_URL <<<"$SECRETS"; then
+        print_status "REDIS_URL already set"
+    else
         # Get the Redis URL (the "Private URL" row of the status table) and set it as a secret
         REDIS_URL=$(fly redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')
         [ -n "$REDIS_URL" ] || print_error "Could not read the Redis URL from 'fly redis status $APP_NAME-redis'"
@@ -125,7 +134,7 @@ set_secrets() {
 
     # Generate Django secret key if not provided
     if [ -z "${DJANGO_SECRET_KEY:-}" ]; then
-        DJANGO_SECRET_KEY=$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+        DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
     fi
 
     # Set required secrets
@@ -247,12 +256,18 @@ main() {
     check_dependencies
     check_auth
 
+    # Every step checks what already exists, so a run that failed partway can be repeated
     if ! check_app_exists; then
         create_app
-        setup_postgres
-        {% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
-        setup_redis
-        {% endif %}
+    fi
+    SECRETS=$(fly secrets list --app "$APP_NAME")
+    setup_postgres
+    {% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
+    setup_redis
+    {% endif %}
+    if grep -qw DJANGO_SECRET_KEY <<<"$SECRETS"; then
+        print_status "Secrets already set; change them with fly secrets set or setup_env.sh apply"
+    else
         set_secrets
     fi
 

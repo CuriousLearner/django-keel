@@ -377,12 +377,18 @@ Use the database management script for maintenance tasks:
 ```
 
 Features:
-- Automated backups (local and Fly.io snapshots)
+- Backups with `pg_dump` to `./backups` (needs the PostgreSQL client tools)
 - Database restore with safety checks
 - Migration management
 - Django superuser creation
 - Data export/import (fixtures)
 - Database reset with backup
+
+Fly.io also snapshots the database volume daily and keeps the snapshots for 5 days. List
+them with `fly volumes snapshots list <volume id> -a {{ project_slug_dns }}-db` (find the
+volume with `fly volumes list`), and restore one into a new cluster with
+`fly postgres create --snapshot-id <snapshot id>`. `fly postgres backup` is not used
+because it needs `fly postgres backup enable` and a primary with at least 512MB of memory.
 
 ## CI/CD with GitHub Actions
 
@@ -412,7 +418,9 @@ The GitHub Actions workflow provides:
 - **Staging Deployment**: Auto-deploy to staging on merge to main
 - **Production Deployment**: Deploy to production on merge to production branch
 - **Preview Environments**: Creates a preview app for each pull request, with its own
-  Postgres{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis{% endif %}
+  Postgres{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis. Each open pull request's Redis is a separate
+  pay-as-you-go Upstash database, billed for its requests{% if background_tasks in ['celery', 'both'] %}, and the Celery worker
+  polls it continuously{% endif %}{% endif %}
 - **Automatic Cleanup**: Removes preview apps when PRs are closed
 - **Rollback on Failure**: Redeploys the previous release's image if the production deploy
   or its checks fail. Migrations that already ran are not reverted.

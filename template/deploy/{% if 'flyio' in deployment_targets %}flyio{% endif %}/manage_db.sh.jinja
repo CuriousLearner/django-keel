@@ -89,62 +89,62 @@ create_backup() {
     print_status "Creating database backup..."
     print_status "Backup file: $backup_file"
 
-    # Method 1: Using Fly.io's built-in backup
-    print_status "Creating Fly.io snapshot..."
-    fly postgres backup create -a "$DB_APP_NAME"
-
-    # Method 2: Using pg_dump through proxy
-    if command -v pg_dump &> /dev/null; then
-        print_status "Creating local SQL backup..."
-
-        # Start proxy in background
-        fly proxy 15432:5432 -a "$DB_APP_NAME" &
-        local proxy_pid=$!
-        sleep 3
-
-        # Get credentials
-        local db_url=$(fly ssh console -a "$APP_NAME" -C "printenv DATABASE_URL" 2>/dev/null)
-
-        if [ -n "$db_url" ]; then
-            # Parse DATABASE_URL
-            local db_user=$(echo "$db_url" | sed -n 's/.*:\/\/\([^:]*\):.*/\1/p')
-            local db_pass=$(echo "$db_url" | sed -n 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/p')
-            local db_name=$(echo "$db_url" | sed -n 's/.*\/\([^?]*\).*/\1/p')
-
-            # Create backup
-            PGPASSWORD="$db_pass" pg_dump \
-                -h localhost \
-                -p 15432 \
-                -U "$db_user" \
-                -d "$db_name" \
-                --verbose \
-                --no-owner \
-                --no-privileges \
-                --if-exists \
-                --clean \
-                > "$backup_file"
-
-            # Compress backup
-            gzip "$backup_file"
-            backup_file="${backup_file}.gz"
-
-            print_status "Backup created: $backup_file"
-            print_status "Size: $(du -h "$backup_file" | cut -f1)"
-        else
-            print_warning "Could not create local backup - unable to get database URL"
-        fi
-
-        # Kill proxy
-        kill $proxy_pid 2>/dev/null || true
+    # fly postgres backup needs `fly postgres backup enable` and a 512MB primary, so dump with pg_dump
+    if ! command -v pg_dump &> /dev/null; then
+        print_error "pg_dump not found. Please install the PostgreSQL client tools"
     fi
 
+    print_status "Creating local SQL backup..."
+
+    # Start proxy in background
+    fly proxy 15432:5432 -a "$DB_APP_NAME" &
+    local proxy_pid=$!
+    sleep 3
+
+    # Get credentials
+    local db_url db_user db_pass db_name
+    db_url=$(fly ssh console -a "$APP_NAME" -C "printenv DATABASE_URL" 2>/dev/null) || true
+
+    if [ -n "$db_url" ]; then
+        # Parse DATABASE_URL
+        db_user=$(echo "$db_url" | sed -n 's/.*:\/\/\([^:]*\):.*/\1/p')
+        db_pass=$(echo "$db_url" | sed -n 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/p')
+        db_name=$(echo "$db_url" | sed -n 's/.*\/\([^?]*\).*/\1/p')
+
+        # Create backup
+        PGPASSWORD="$db_pass" pg_dump \
+            -h localhost \
+            -p 15432 \
+            -U "$db_user" \
+            -d "$db_name" \
+            --verbose \
+            --no-owner \
+            --no-privileges \
+            --if-exists \
+            --clean \
+            > "$backup_file"
+
+        # Compress backup
+        gzip "$backup_file"
+        backup_file="${backup_file}.gz"
+
+        print_status "Backup created: $backup_file"
+        print_status "Size: $(du -h "$backup_file" | cut -f1)"
+    fi
+
+    # Kill proxy
+    kill $proxy_pid 2>/dev/null || true
+
+    # reset_database flushes after this, so a missing backup must stop the script
+    [ -n "$db_url" ] || print_error "Could not create a backup: unable to get the database URL"
     print_status "Backup completed successfully"
 }
 
 # List backups
 list_backups() {
-    print_status "Fly.io snapshots:"
-    fly postgres backup list -a "$DB_APP_NAME"
+    print_status "Fly.io also snapshots the database volume daily; see them with:"
+    echo "  fly volumes list -a $DB_APP_NAME"
+    echo "  fly volumes snapshots list <volume id> -a $DB_APP_NAME"
 
     echo ""
     print_status "Local backups:"
@@ -171,16 +171,10 @@ restore_backup() {
     # List available backups
     list_backups
 
-    print_prompt "Enter backup ID for Fly.io snapshot or path for local backup:"
+    print_prompt "Enter the path of a local backup:"
     read -r backup_source
 
-    if [ -f "$backup_source" ] || [ -f "${backup_source}.gz" ]; then
-        # Local backup restore
-        restore_local_backup "$backup_source"
-    else
-        # Fly.io snapshot restore
-        restore_fly_backup "$backup_source"
-    fi
+    restore_local_backup "$backup_source"
 }
 
 # Restore from local backup
@@ -233,15 +227,6 @@ restore_local_backup() {
 
     # Kill proxy
     kill $proxy_pid 2>/dev/null || true
-}
-
-# Restore from Fly.io snapshot
-restore_fly_backup() {
-    local backup_id="$1"
-
-    print_status "Restoring from Fly.io snapshot: $backup_id"
-    fly postgres backup restore "$backup_id" -a "$DB_APP_NAME"
-    print_status "Database restored successfully"
 }
 
 # Run migrations

@@ -170,20 +170,23 @@ This sets the `DATABASE_URL` secret automatically.
 ### Create Redis
 
 ```bash
-fly redis create
+fly redis create --name your-app-redis --region iad --no-replicas
 ```
 
-Options:
-- Plan: Free (256MB)
-- Region: Same as your app
+Pick the same region as your app. New databases use the pay-as-you-go plan unless you pass
+`--plan` (see `fly redis plans`).
 
-### Attach Redis
+### Set the Redis URL
+
+Redis databases belong to the organization, not the app, so nothing sets the secret for
+you. Read the Private URL from `fly redis status` and set it, as `deploy/flyio/deploy.sh` does:
 
 ```bash
-fly redis attach your-redis
+fly redis status your-app-redis
+fly secrets set REDIS_URL="<private-url>" CELERY_BROKER_URL="<private-url>"
 ```
 
-This sets the `REDIS_URL` secret automatically.
+`CELERY_BROKER_URL` is only needed with Celery.
 
 ## Multi-Region Deployment
 

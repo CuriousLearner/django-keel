@@ -120,7 +120,7 @@ interactive_setup() {
     read -n 1 -r
     echo
     if [[ ! $REPLY =~ ^[Nn]$ ]]; then
-        DJANGO_SECRET_KEY=$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+        DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
         print_status "Generated new Django secret key"
     else
         print_prompt "Enter Django secret key:"

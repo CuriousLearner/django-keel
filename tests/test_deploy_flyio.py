@@ -1,6 +1,9 @@
 """Fly.io deploy config: fly.toml, deploy/flyio/deploy.sh and the GitHub Actions deploy workflow."""
 
+import os
+import subprocess
 import tomllib
+from pathlib import Path
 
 import pytest
 import yaml
@@ -150,3 +153,120 @@ def test_flyio_rate_limits_see_the_client_address(generate, answers, expected):
     """Fly-Client-IP is the client; the last X-Forwarded-For entry is an IP assigned to the app."""
     env = tomllib.loads((generate(**FLY, **answers) / "fly.toml").read_text())["env"]
     assert {k: v for k, v in env.items() if k.startswith("TRUSTED_")} == expected
+
+
+# A stand-in for flyctl: the app, its databases and its secrets come from the environment.
+FAKE_FLY = """#!/bin/sh
+echo "$*" >> "$FLY_LOG"
+case "$1 $2" in
+  "status --app") [ "$FAKE_STATUS" = ok ] || [ -f "$FLY_LOG.created" ] ;;
+  "apps create") [ "$FAKE_STATUS" = missing ] && touch "$FLY_LOG.created" ;;
+  "secrets list") echo "NAME DIGEST"; for s in $FAKE_SECRETS; do echo "$s abc"; done ;;
+  "postgres list"|"redis list") echo "NAME"; for d in $FAKE_DATABASES; do echo "$d"; done ;;
+  "redis status") echo "Private URL | redis://default:pw@fly-test-project-redis.upstash.io:6379" ;;
+esac
+"""
+
+
+def _run_fly_deploy(project, tmp_path, status, secrets="", databases=""):
+    """Run deploy.sh against FAKE_FLY and return the fly commands it ran, and its exit code."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "fly").write_text(FAKE_FLY)
+    (bin_dir / "fly").chmod(0o755)
+    log = tmp_path / "fly.log"
+    log.write_text("")
+    Path(f"{log}.created").unlink(missing_ok=True)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "FLY_LOG": str(log),
+        "FAKE_STATUS": status,
+        "FAKE_SECRETS": secrets,
+        "FAKE_DATABASES": databases,
+    }
+    result = subprocess.run(
+        ["bash", "deploy/flyio/deploy.sh", "--env", "staging"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return log.read_text().splitlines(), result.returncode
+
+
+SET_UP = (
+    "DATABASE_URL REDIS_URL CELERY_BROKER_URL DJANGO_SECRET_KEY",
+    "test-project-db test-project-redis",
+)
+
+
+def test_flyio_deploy_script_can_be_run_again(generate, tmp_path):
+    """A run that dies after `apps create` is repaired by the next one, a finished app keeps
+    its secrets, and a failing `fly status` stops the run instead of rotating the secret key."""
+    project = generate(**FLY)
+
+    calls, code = _run_fly_deploy(project, tmp_path, "missing")
+    assert code == 0
+    assert any(c.startswith("apps create test-project") for c in calls)
+    assert any(c.startswith("secrets set DJANGO_SECRET_KEY=") for c in calls)
+
+    # the app exists, nothing else does: fly status succeeds for an app with no Machines
+    calls, code = _run_fly_deploy(project, tmp_path, "ok")
+    assert code == 0
+    assert not any(c.startswith("apps create") for c in calls)
+    for step in ("postgres create", "postgres attach", "redis create", "secrets set REDIS_URL="):
+        assert any(c.startswith(step) for c in calls), step
+    assert any(c.startswith("secrets set DJANGO_SECRET_KEY=") for c in calls)
+
+    calls, code = _run_fly_deploy(project, tmp_path, "ok", *SET_UP)
+    assert code == 0
+    created = ("apps create", "postgres create", "postgres attach", "redis create")
+    assert not [c for c in calls if c.startswith(created)]
+    assert not [c for c in calls if c.startswith("secrets set")]
+    assert any(c.startswith("deploy --app test-project") for c in calls)
+
+    # fly status fails on a network error, and apps create then fails on the taken name
+    calls, code = _run_fly_deploy(project, tmp_path, "error", *SET_UP)
+    assert code != 0
+    assert not [c for c in calls if c.startswith(("secrets set", "deploy"))]
+
+
+def test_flyio_scripts_make_the_secret_key_without_django(generate):
+    """The python on PATH in a uv project usually can't import Django."""
+    files = _fly_files(generate(**FLY))
+    for name in ("deploy.sh", "setup_env.sh"):
+        assert "django.core" not in files[name], name
+        assert "import secrets; print(secrets.token_urlsafe(50))" in files[name], name
+
+
+def test_flyio_preview_setup_can_be_retried(generate):
+    """Each part of a preview is created only if missing, and the secret key is set once."""
+    steps = _workflow(generate(**FLY))["jobs"]["preview"]["steps"]
+    run = next(s for s in steps if s.get("name") == "Create or update preview app")["run"]
+    assert "else" not in run  # no single exists/missing branch that skips the rest
+    assert 'SECRETS=$(flyctl secrets list --app "$APP_NAME")' in run
+    for secret in ("DATABASE_URL", "REDIS_URL", "DJANGO_SECRET_KEY"):
+        assert f'if ! grep -qw {secret} <<<"$SECRETS"; then' in run, secret
+
+
+def test_flyio_backups_use_commands_that_work_on_the_cluster(generate):
+    """`fly postgres backup` needs `backup enable` and a 512MB primary; `fly redis attach`
+    doesn't exist."""
+    manage_db = (generate(**FLY) / "deploy/flyio/manage_db.sh").read_text()
+    commands = [line for line in manage_db.splitlines() if not line.lstrip().startswith("#")]
+    assert not [line for line in commands if "postgres backup" in line]
+    assert "pg_dump" in manage_db
+    docs = (Path(__file__).parent.parent / "docs/deployment/flyio.md").read_text()
+    assert "redis attach" not in docs
+    assert "Plan: Free" not in docs
+
+
+def test_flyio_rollback_skips_a_failed_scale_and_says_when_it_cannot_run(generate):
+    """A failed scale step follows a verified deploy, so rolling back would undo a good release."""
+    steps = _workflow(generate(**FLY))["jobs"]["deploy-production"]["steps"]
+    scale = next(s for s in steps if s.get("name") == "Scale production")
+    rollback = next(s for s in steps if s.get("name") == "Rollback on failure")
+    previous = next(s for s in steps if s.get("id") == "previous")
+    assert f"steps.{scale['id']}.outcome != 'failure'" in rollback["if"]
+    assert "::warning::" in previous["run"]
