@@ -1,5 +1,6 @@
 """Fly.io deploy config: fly.toml, deploy/flyio/deploy.sh and the GitHub Actions deploy workflow."""
 
+import json
 import os
 import re
 import shlex
@@ -44,7 +45,10 @@ def test_flyio_closing_a_pull_request_cleans_up_its_preview(generate):
     for name in ("test", "preview"):
         assert "github.event.action != 'closed'" in jobs[name]["if"]
     cleanup = "\n".join(step.get("run", "") for step in jobs["cleanup-preview"]["steps"])
-    assert "flyctl apps destroy $APP_NAME-db" in cleanup
+    assert 'flyctl apps destroy "$APP_NAME-db"' in cleanup
+    assert "|| true" not in cleanup  # a failed delete must not be reported as removed
+    for name in ("preview", "cleanup-preview"):  # forks can't read FLY_API_TOKEN
+        assert "head.repo.full_name == github.repository" in jobs[name]["if"]
 
 
 def test_flyio_preview_secrets_match_settings(generate):
@@ -166,11 +170,17 @@ case "$1 $2" in
   "secrets list") echo "NAME DIGEST"; for s in $FAKE_SECRETS; do echo "$s abc"; done ;;
   "postgres list"|"redis list") echo " NAME"; for d in $FAKE_DATABASES; do echo " $d  org"; done ;;
   "redis status") echo "Private URL | redis://default:pw@fly-test-project-redis.upstash.io:6379" ;;
+  "certs show") [ -n "$FAKE_CERT" ] || [ -f "$FLY_LOG.cert" ] ;;
+  "certs add") [ -z "$FAKE_CERT" ] && touch "$FLY_LOG.cert" ;;
+  "ssh console") case "$*" in
+    *printenv*) echo "postgres://user:pw@db.internal:5432/app" ;;
+    *dumpdata*) echo "No machine specified, using 1234 in region iad"; echo '[{"pk": 1}]' ;;
+  esac ;;
 esac
 """
 
 
-def _run_fly_deploy(project, tmp_path, status, secrets="", databases="", **extra_env):
+def _run_fly_deploy(project, tmp_path, status, secrets="", databases="", args=(), **extra_env):
     """Run deploy.sh against FAKE_FLY and return the fly commands it ran, and its exit code."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -189,7 +199,7 @@ def _run_fly_deploy(project, tmp_path, status, secrets="", databases="", **extra
         **extra_env,
     }
     result = subprocess.run(
-        ["bash", "deploy/flyio/deploy.sh", "--env", "staging"],
+        ["bash", "deploy/flyio/deploy.sh", *(args or ("--env", "staging"))],
         cwd=project,
         capture_output=True,
         text=True,
@@ -259,7 +269,8 @@ def test_flyio_deploy_script_can_be_run_again(generate, tmp_path):
 def test_flyio_scripts_make_the_secret_key_without_django(generate):
     """The python on PATH in a uv project usually can't import Django."""
     files = _fly_files(generate(**FLY))
-    for name in ("deploy.sh", "setup_env.sh"):
+    files["docs"] = (Path(__file__).parent.parent / "docs/deployment/flyio.md").read_text()
+    for name in ("deploy.sh", "setup_env.sh", "README.md", "docs"):
         assert "django.core" not in files[name], name
         assert "import secrets; print(secrets.token_urlsafe(50))" in files[name], name
 
@@ -295,14 +306,21 @@ def test_flyio_backups_use_commands_that_work_on_the_cluster(generate):
     assert not [line for line in commands if "postgres status" in line or "--command" in line]
 
 
-def test_flyio_rollback_skips_a_failed_scale_and_says_when_it_cannot_run(generate):
-    """A failed scale step follows a verified deploy, so rolling back would undo a good release."""
+def test_flyio_only_a_failed_deploy_or_health_check_rolls_back(generate):
+    """The SSH checks run after the rollback step, so a dropped connection can't undo a healthy
+    release, and the rollback replaces Machines one by one with health checks."""
     steps = _workflow(generate(**FLY))["jobs"]["deploy-production"]["steps"]
-    scale = next(s for s in steps if s.get("name") == "Scale production")
-    rollback = next(s for s in steps if s.get("name") == "Rollback on failure")
-    previous = next(s for s in steps if s.get("id") == "previous")
-    assert f"steps.{scale['id']}.outcome != 'failure'" in rollback["if"]
-    assert "::warning::" in previous["run"]
+    names = [s.get("name") for s in steps]
+    rollback = steps[names.index("Rollback on failure")]
+    before = "\n".join(s.get("run", "") for s in steps[: steps.index(rollback)])
+    assert "curl -f" in before
+    assert "ssh console" not in before
+    assert "--strategy immediate" not in rollback["run"]
+    ssh = steps[names.index("Check the release over SSH")]
+    assert steps.index(ssh) > steps.index(rollback)
+    assert "if" not in ssh  # skipped after a failure, so it never checks a rolled-back release
+    assert '-C "python manage.py migrate --check"' in ssh["run"]
+    assert "::warning::" in next(s for s in steps if s.get("id") == "previous")["run"]
 
 
 def test_flyio_ssh_commands_need_no_shell(generate):
@@ -326,11 +344,93 @@ def test_flyio_ssh_commands_need_no_shell(generate):
             assert not re.search(r"[|<>;]|&&|\$\(", payload), f"{name}: {payload}"
 
 
-def test_flyio_production_verifies_migrations(generate):
-    """`migrate --check` exits non-zero only when a migration is unapplied."""
-    steps = _workflow(generate(**FLY))["jobs"]["deploy-production"]["steps"]
-    verify = next(s for s in steps if s.get("name") == "Verify deployment")["run"]
-    assert '-C "python manage.py migrate --check"' in verify
+def test_flyio_deploys_keep_the_machine_count(generate, tmp_path):
+    """`scale count 2` sets an exact number, so it shrank an app scaled to five on each deploy."""
+    project = generate(**FLY)
+    assert "scale count" not in (project / ".github/workflows/deploy-flyio.yml").read_text()
+    calls, code = _run_fly_deploy(project, tmp_path, "ok", *SET_UP, args=("--env", "production"))
+    assert code == 0
+    assert not [c for c in calls if c.startswith("scale")]
+
+
+def test_flyio_deploy_script_uses_a_database_hosted_elsewhere(generate, tmp_path):
+    """With DATABASE_URL and REDIS_URL set, no second, billed cluster is created."""
+    calls, code = _run_fly_deploy(generate(**FLY), tmp_path, "ok", SET_UP[0], "")
+    assert code == 0
+    assert not [c for c in calls if c.startswith(("postgres", "redis"))]
+
+
+@pytest.mark.parametrize("cert", ["", "yes"])
+def test_flyio_custom_domain_can_be_deployed_again(generate, tmp_path, cert):
+    """`certs add` fails when the certificate exists, so it runs only when it doesn't."""
+    args = ("--env", "staging", "--custom-domain", "example.com")
+    calls, code = _run_fly_deploy(
+        generate(**FLY), tmp_path, "ok", *SET_UP, args=args, FAKE_CERT=cert
+    )
+    assert code == 0
+    assert ("certs add example.com --app test-project" in calls) is not bool(cert)
+
+
+def _run_fly_script(project, tmp_path, command, stdin="", **stubs):
+    """Run a deploy/flyio script with FAKE_FLY and other stub commands first on PATH."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in {"fly": FAKE_FLY, "sleep": "#!/bin/sh\n", **stubs}.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    log = tmp_path / "fly.log"
+    log.write_text("")
+    path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    env = {**os.environ, "PATH": path, "FLY_LOG": str(log), "FAKE_STATUS": "ok"}
+    return subprocess.run(
+        ["bash", *command], cwd=project, input=stdin, capture_output=True, text=True, env=env
+    )
+
+
+def test_flyio_database_script_reports_failed_restores_and_backups(generate, tmp_path):
+    """psql exits 0 after SQL errors unless ON_ERROR_STOP is set, and a failed pg_dump left an
+    empty file that looked like a backup."""
+    project = generate(**FLY)
+    script = "deploy/flyio/manage_db.sh"
+    (project / "bad.sql").write_text("not sql;")
+    # like psql: SQL errors only change the exit code with ON_ERROR_STOP
+    psql = """#!/bin/sh
+cat > /dev/null
+case "$*" in *"ON_ERROR_STOP=1 --single-transaction"*) exit 3 ;; esac
+"""
+    result = _run_fly_script(project, tmp_path, [script, "restore"], "yes\nbad.sql\n", psql=psql)
+    assert result.returncode != 0
+    assert "restored successfully" not in result.stdout
+
+    pg_dump = "#!/bin/sh\nexit 1\n"
+    result = _run_fly_script(project, tmp_path, [script, "backup"], pg_dump=pg_dump)
+    assert result.returncode != 0
+    assert not list((project / "backups").iterdir())
+
+
+def test_flyio_export_is_valid_json_with_several_machines(generate, tmp_path):
+    """fly writes "No machine specified, using ..." to stdout, ahead of the fixture."""
+    project = generate(**FLY)
+    _run_fly_script(project, tmp_path, ["deploy/flyio/manage_db.sh"], "11\n")
+    (export,) = (project / "backups").glob("*_data_*.json")
+    assert json.loads(export.read_text()) == [{"pk": 1}]
+
+
+def test_flyio_apply_leaves_out_empty_values(generate, tmp_path):
+    """The template file starts with empty values, and applying them blanked the live secrets."""
+    project = generate(**FLY, use_sentry=True, use_stripe=True, stripe_mode="basic")
+    script = "deploy/flyio/setup_env.sh"
+    _run_fly_script(project, tmp_path, [script, "template"])
+    env_file = project / ".env.fly"
+    env_file.write_text(env_file.read_text().replace('SENTRY_DSN=""', 'SENTRY_DSN="https://it\'s"'))
+    assert _run_fly_script(project, tmp_path, [script, "apply"]).returncode == 0
+    (applied,) = [
+        c for c in (tmp_path / "fly.log").read_text().splitlines() if c.startswith("secrets set")
+    ]
+    assert applied == (
+        "secrets set DJANGO_SETTINGS_MODULE=config.settings.prod DEBUG=False "
+        "SENTRY_DSN=https://it's --app test-project"
+    )
 
 
 @pytest.mark.parametrize("use_sentry", [True, False])

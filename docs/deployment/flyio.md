@@ -119,7 +119,7 @@ The interactive `deploy/flyio/setup_env.sh` script can walk you through this. Ma
 
 ```bash
 # Required
-fly secrets set DJANGO_SECRET_KEY=$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+fly secrets set DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 
 fly secrets set DEBUG=False
 fly secrets set DJANGO_ALLOWED_HOSTS=your-app.fly.dev
@@ -300,6 +300,7 @@ Access at: `https://fly.io/apps/your-app/monitoring`
 # List available VM sizes
 fly platform vm-sizes
 
+# fly.toml's [[vm]] section sets the size on every deploy; change it there to keep it
 # Scale to shared-cpu-2x (2 CPU, 512MB RAM); add --process-group app if you run Celery
 fly scale vm shared-cpu-2x
 ```

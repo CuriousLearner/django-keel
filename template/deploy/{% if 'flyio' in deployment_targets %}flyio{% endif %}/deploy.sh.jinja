@@ -76,6 +76,12 @@ create_app() {
 setup_postgres() {
     print_status "Setting up PostgreSQL database..."
 
+    # Before looking for the cluster: the app may use a database hosted elsewhere
+    if grep -qw DATABASE_URL <<<"$SECRETS"; then
+        print_status "DATABASE_URL already set"
+        return
+    fi
+
     local databases
     databases=$(fly postgres list)
     # Exact match on the name column: the list covers every org, and grep -w treats - as a boundary
@@ -91,12 +97,8 @@ setup_postgres() {
             --vm-size shared-cpu-1x
     fi
 
-    if grep -qw DATABASE_URL <<<"$SECRETS"; then
-        print_status "Database already attached"
-    else
-        print_status "Attaching database to app..."
-        fly postgres attach "$APP_NAME-db" --app "$APP_NAME"
-    fi
+    print_status "Attaching database to app..."
+    fly postgres attach "$APP_NAME-db" --app "$APP_NAME"
 
     print_status "PostgreSQL setup complete"
 }
@@ -104,6 +106,11 @@ setup_postgres() {
 {% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 setup_redis() {
     print_status "Setting up Redis..."
+
+    if grep -qw REDIS_URL <<<"$SECRETS"; then
+        print_status "REDIS_URL already set"
+        return
+    fi
 
     local databases
     databases=$(fly redis list)
@@ -117,14 +124,10 @@ setup_redis() {
             --no-replicas
     fi
 
-    if grep -qw REDIS_URL <<<"$SECRETS"; then
-        print_status "REDIS_URL already set"
-    else
-        # Get the Redis URL (the "Private URL" row of the status table) and set it as a secret
-        REDIS_URL=$(fly redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')
-        [ -n "$REDIS_URL" ] || print_error "Could not read the Redis URL from 'fly redis status $APP_NAME-redis'"
-        fly secrets set REDIS_URL="$REDIS_URL"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="$REDIS_URL"{% endif %} --app "$APP_NAME"
-    fi
+    # Get the Redis URL (the "Private URL" row of the status table) and set it as a secret
+    REDIS_URL=$(fly redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')
+    [ -n "$REDIS_URL" ] || print_error "Could not read the Redis URL from 'fly redis status $APP_NAME-redis'"
+    fly secrets set REDIS_URL="$REDIS_URL"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="$REDIS_URL"{% endif %} --app "$APP_NAME"
 
     print_status "Redis setup complete"
 }
@@ -200,21 +203,14 @@ deploy_app() {
     print_status "Deployment complete"
 }
 
-setup_scaling() {
-    print_status "Scaling the web process to 2 Machines..."
-
-    # fly.toml's auto_stop_machines and auto_start_machines scale within this count
-    fly scale count 2 --yes --app "$APP_NAME"
-
-    print_status "Scaling configured"
-}
-
 setup_custom_domain() {
     if [ -n "${CUSTOM_DOMAIN:-}" ]; then
         print_status "Setting up custom domain: $CUSTOM_DOMAIN"
 
-        # Add certificate for custom domain
-        fly certs add "$CUSTOM_DOMAIN" --app "$APP_NAME"
+        # Add certificate for custom domain; adding one that exists fails
+        if ! fly certs show "$CUSTOM_DOMAIN" --app "$APP_NAME" > /dev/null 2>&1; then
+            fly certs add "$CUSTOM_DOMAIN" --app "$APP_NAME"
+        fi
 
         # Update allowed hosts
         fly secrets set DJANGO_ALLOWED_HOSTS="$APP_NAME.fly.dev,$CUSTOM_DOMAIN,www.$CUSTOM_DOMAIN" --app "$APP_NAME"
@@ -266,16 +262,12 @@ main() {
     setup_redis
     {% endif %}
     if grep -qw DJANGO_SECRET_KEY <<<"$SECRETS"; then
-        print_status "Secrets already set; change them with fly secrets set or setup_env.sh apply"
+        print_status "Secrets already set; change one with fly secrets set"
     else
         set_secrets
     fi
 
     deploy_app
-
-    if [ "$ENVIRONMENT" = "production" ]; then
-        setup_scaling
-    fi
 
     setup_custom_domain
 

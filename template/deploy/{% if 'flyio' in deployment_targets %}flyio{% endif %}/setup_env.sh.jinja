@@ -260,45 +260,28 @@ apply_to_fly() {
         print_error "App $APP_NAME does not exist. Run deploy.sh first."
     fi
 
-    # Build secrets command
-    local secrets_cmd="fly secrets set"
-    secrets_cmd="$secrets_cmd DJANGO_SECRET_KEY='$DJANGO_SECRET_KEY'"
-    secrets_cmd="$secrets_cmd DJANGO_SETTINGS_MODULE='config.settings.prod'"
-    secrets_cmd="$secrets_cmd DEBUG='False'"
-    secrets_cmd="$secrets_cmd DJANGO_ALLOWED_HOSTS='$DJANGO_ALLOWED_HOSTS'"
-
-    {% if use_sentry -%}
-    if [ -n "${SENTRY_DSN:-}" ]; then
-        secrets_cmd="$secrets_cmd SENTRY_DSN='$SENTRY_DSN'"
-    fi
-    {% endif %}
-
+    # An empty value in the file means "leave this secret alone"
+    local names=(DJANGO_SECRET_KEY DJANGO_ALLOWED_HOSTS{% if use_sentry %} SENTRY_DSN{% endif %})
     {% if media_storage == 'aws-s3' -%}
     if [ -n "${AWS_ACCESS_KEY_ID:-}" ]; then
-        secrets_cmd="$secrets_cmd AWS_ACCESS_KEY_ID='$AWS_ACCESS_KEY_ID'"
-        secrets_cmd="$secrets_cmd AWS_SECRET_ACCESS_KEY='$AWS_SECRET_ACCESS_KEY'"
-        secrets_cmd="$secrets_cmd AWS_STORAGE_BUCKET_NAME='$AWS_STORAGE_BUCKET_NAME'"
-        secrets_cmd="$secrets_cmd AWS_S3_REGION_NAME='$AWS_S3_REGION_NAME'"
+        names+=(AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_STORAGE_BUCKET_NAME AWS_S3_REGION_NAME)
     fi
     {% endif %}
-
+    local secrets=(DJANGO_SETTINGS_MODULE=config.settings.prod DEBUG=False)
     {% if use_stripe -%}
     if [ -n "${STRIPE_LIVE_SECRET_KEY:-}" ]; then
-        secrets_cmd="$secrets_cmd STRIPE_LIVE_PUBLIC_KEY='$STRIPE_LIVE_PUBLIC_KEY'"
-        secrets_cmd="$secrets_cmd STRIPE_LIVE_SECRET_KEY='$STRIPE_LIVE_SECRET_KEY'"
-        secrets_cmd="$secrets_cmd STRIPE_LIVE_MODE='True'"
-        {%- if stripe_mode == 'basic' %}
-        if [ -n "${STRIPE_WEBHOOK_SECRET:-}" ]; then
-            secrets_cmd="$secrets_cmd STRIPE_WEBHOOK_SECRET='$STRIPE_WEBHOOK_SECRET'"
-        fi
-        {%- endif %}
+        names+=(STRIPE_LIVE_PUBLIC_KEY STRIPE_LIVE_SECRET_KEY{% if stripe_mode == 'basic' %} STRIPE_WEBHOOK_SECRET{% endif %})
+        secrets+=(STRIPE_LIVE_MODE=True)
     fi
     {% endif %}
+    local name
+    for name in "${names[@]}"; do
+        if [ -n "${!name:-}" ]; then
+            secrets+=("$name=${!name}")
+        fi
+    done
 
-    secrets_cmd="$secrets_cmd --app $APP_NAME"
-
-    # Apply secrets
-    eval "$secrets_cmd"
+    fly secrets set "${secrets[@]}" --app "$APP_NAME"
 
     print_status "Secrets applied successfully"
 }

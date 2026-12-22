@@ -17,6 +17,9 @@ DB_APP_NAME="${APP_NAME}-db"
 BACKUP_DIR="./backups"
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 
+# Stop the background fly proxy when a command fails
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+
 # Functions
 print_status() {
     echo -e "${GREEN}[INFO]${NC} $1"
@@ -117,7 +120,7 @@ create_backup() {
             --no-privileges \
             --if-exists \
             --clean \
-            > "$backup_file"
+            > "$backup_file" || { rm -f "$backup_file"; print_error "pg_dump failed; no backup was made"; }
 
         # Compress backup
         gzip "$backup_file"
@@ -199,15 +202,19 @@ restore_local_backup() {
         local db_pass=$(echo "$db_url" | sed -n 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/p')
         local db_name=$(echo "$db_url" | sed -n 's/.*\/\([^?]*\).*/\1/p')
 
-        # Restore backup
+        # psql carries on after errors and exits 0 unless told to stop; one transaction undoes a
+        # failed restore, and gunzip -t keeps a truncated file from being half applied
         if [[ "$backup_file" == *.gz ]]; then
+            gunzip -t "$backup_file"
             gunzip -c "$backup_file" | PGPASSWORD="$db_pass" psql \
+                -v ON_ERROR_STOP=1 --single-transaction \
                 -h localhost \
                 -p 15432 \
                 -U "$db_user" \
                 -d "$db_name"
         else
             PGPASSWORD="$db_pass" psql \
+                -v ON_ERROR_STOP=1 --single-transaction \
                 -h localhost \
                 -p 15432 \
                 -U "$db_user" \
@@ -306,7 +313,10 @@ export_data() {
 
     print_status "Exporting Django data to fixtures..."
 
-    fly ssh console -a "$APP_NAME" -C "python manage.py dumpdata --indent 2" > "$export_file"
+    # With several Machines, fly writes which one it picked to stdout, ahead of the JSON
+    fly ssh console -a "$APP_NAME" -C "python manage.py dumpdata --indent 2" \
+        | sed '1{/^No machine specified/d;}' \
+        > "$export_file" || { rm -f "$export_file"; print_error "Export failed"; }
 
     print_status "Data exported to: $export_file"
 }
