@@ -59,6 +59,8 @@ Environment variables:
 CELERY_BROKER_URL=redis://localhost:6379/1
 ```
 
+Without the Redis cache (`cache=none`), production settings refuse to start until `CELERY_BROKER_URL` is set.
+
 ### Temporal Setup
 
 - **Docker Compose**: Temporal server and UI configured
