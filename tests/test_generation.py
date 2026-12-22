@@ -2,6 +2,7 @@
 
 import json
 import py_compile
+import re
 import shutil
 import subprocess
 import tomllib
@@ -210,6 +211,21 @@ def test_new_projects_reject_slugs_that_give_invalid_infrastructure_names(genera
     longest adds "-production-postgres"."""
     with pytest.raises(ValueError, match="Use up to 43 ASCII letters"):
         generate(project_slug=slug)
+
+
+def test_documented_copier_commands_trust_the_template(template_dir):
+    """Copier stops without --trust, because the template runs tasks. For new users, that is the
+    first command they try."""
+    guides = [*template_dir.glob("*.md"), *(template_dir / "docs").rglob("*.md")]
+    # A command can go on over several lines that end in a backslash.
+    command_re = re.compile(r"^ *copier (?:copy|update|recopy)\b(?:.*\\\n)*.*", re.MULTILINE)
+    commands = [
+        f"{guide.name}: {command}"
+        for guide in guides
+        for command in command_re.findall(guide.read_text())
+    ]
+    assert commands
+    assert [command for command in commands if "--trust" not in command] == []
 
 
 def test_default_slug_has_single_underscores(template_dir, temp_dir, copier_answers):

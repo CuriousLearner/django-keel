@@ -86,7 +86,7 @@ Choose exactly what you need:
 pipx install copier
 
 # Create your project
-copier copy gh:CuriousLearner/django-keel your-project-name
+copier copy --trust gh:CuriousLearner/django-keel your-project-name
 
 # Answer a few questions about your project type
 # Django Keel configures everything automatically!
@@ -344,7 +344,7 @@ Built-in Copier update mechanism allows you to pull in template improvements:
 
 ```bash
 cd your-project
-copier update
+copier update --trust
 ```
 
 Copier intelligently merges changes while preserving your customizations.

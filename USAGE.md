@@ -23,7 +23,7 @@ pipx install copier
 ### 2. Generate Your Project
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-awesome-project
+copier copy --trust gh:CuriousLearner/django-keel my-awesome-project
 ```
 
 You'll be asked a series of questions. Here's an example session:
@@ -126,7 +126,7 @@ Sentry is a separate toggle (`use_sentry`, enabled by default), independent of t
 This is a multiselect. On the CLI, pass multiple targets as a YAML list:
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-project \
+copier copy --trust gh:CuriousLearner/django-keel my-project \
   --data deployment_targets='["kubernetes","aws-ec2-ansible"]'
 ```
 
@@ -285,21 +285,17 @@ ansible-playbook -i inventory playbooks/deploy.yml
 When the django-keel template is updated, you can merge changes:
 
 ```bash
-# Check for updates
-copier update --pretend
+# Check for a newer release (Copier 9.13 or later)
+copier check-update
 
 # Apply updates
-copier update
+copier update --trust
 
 # Update to specific version
-copier update --vcs-ref=v1.2.0
+copier update --trust --vcs-ref=v1.2.0
 ```
 
-Copier will:
-1. Show you what will change
-2. Ask for confirmation
-3. Intelligently merge changes
-4. Respect your custom modifications
+Commit your work first, because Copier refuses to update a project with uncommitted changes. It asks the questions again with your current answers filled in, then merges the template's changes into your files.
 
 ### Handling Conflicts
 

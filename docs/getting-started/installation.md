@@ -17,17 +17,30 @@ Optional, depending on the options you pick:
 ## Generate a project
 
 ```bash
-copier copy gh:CuriousLearner/django-keel your-project-name
+copier copy --trust gh:CuriousLearner/django-keel your-project-name
 ```
 
 Answer the prompts and Copier writes your project. See
 [Creating Your First Project](first-project.md) for a walk-through of the
 prompts and what gets generated.
 
+Copier refuses a template that runs commands unless you pass `--trust`. After
+writing the project, [this one](https://github.com/CuriousLearner/django-keel/blob/main/copier.yml)
+formats it with ruff and writes the lockfiles that the Docker build installs
+from. To run those commands yourself, replace `--trust` with `--skip-tasks`, then
+in your project:
+
+```bash
+uvx ruff check --fix --exit-zero .
+uvx ruff format .
+uv lock  # or: poetry lock
+npm install --package-lock-only --prefix frontend  # only with the Vite frontend
+```
+
 ## Update an existing project
 
 Regenerate against a newer template version from inside your project:
 
 ```bash
-copier update
+copier update --trust
 ```

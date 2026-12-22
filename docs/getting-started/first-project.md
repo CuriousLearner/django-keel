@@ -16,7 +16,7 @@ Before you begin, ensure you have:
 ### 1. Run Copier
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-awesome-project
+copier copy --trust gh:CuriousLearner/django-keel my-awesome-project
 ```
 
 ### 2. Answer the Prompts
