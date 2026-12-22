@@ -957,14 +957,17 @@ def test_helm_web_probes_allow_as_slow_a_start_as_kustomize(generate):
 )
 def test_production_image_precompiles_bytecode(generate, dependency_manager, compile_dependencies):
     """The image can't write bytecode at run time, so without this every start compiles it all."""
-    dockerfile = (generate(dependency_manager=dependency_manager) / "Dockerfile").read_text()
+    project = generate(dependency_manager=dependency_manager, background_tasks="temporal")
+    dockerfile = (project / "Dockerfile").read_text()
 
     assert re.search(r"^RUN python -m compileall -q /usr/local/lib/python3\.\d+$", dockerfile, re.M)
     assert re.search(compile_dependencies, dockerfile, re.M)
-    project_code = dockerfile.index("RUN python -m compileall -q apps config\n")
+    project_code = dockerfile.index("RUN python -m compileall -q apps config temporal_app\n")
     assert dockerfile.index("COPY . .\n") < project_code < dockerfile.index("USER appuser")
     # gunicorn keeps its control socket under $HOME
     assert re.search(r"useradd .*-m\b", dockerfile)
+    # a recursive chown stores /app twice and lets the web process rewrite its own code
+    assert "RUN chown appuser:appuser /app\n" in dockerfile
 
 
 def test_kubernetes_names_use_dns_safe_slug(generate):

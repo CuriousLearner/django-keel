@@ -74,16 +74,18 @@ COPY . .
 COPY --from=frontend-builder /app/static/dist ./static/dist
 {% endif %}
 # Compile the project's own code too
-RUN python -m compileall -q apps config
+RUN python -m compileall -q apps config{{ ' temporal_app' if background_tasks in ['temporal', 'both'] }}
 
 # Collect static files for WhiteNoise; this needs no secrets or database, so
 # placeholders fill the variables production settings require
 RUN {% if cache == 'none' and background_tasks in ['celery', 'both'] %}CELERY_BROKER_URL=memory:// {% endif %}DJANGO_SETTINGS_MODULE=config.settings.prod \
     DJANGO_SECRET_KEY=collectstatic-placeholder DATABASE_URL=sqlite://:memory: \
-    python manage.py collectstatic --noinput
+    python manage.py collectstatic --noinput \
+    && chown -R appuser:appuser staticfiles
 
-# Change ownership
-RUN chown -R appuser:appuser /app
+# appuser can create media/ in /app but not change the code; a recursive chown would also
+# store every file in the image twice
+RUN chown appuser:appuser /app
 
 USER appuser
 
