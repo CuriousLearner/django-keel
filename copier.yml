@@ -39,6 +39,15 @@ _metadata:
   license: "MIT"
   author: "Django Keel Contributors"
 
+# Whether this run creates a project. New restrictions apply only then, because copier swaps a
+# stored answer it refuses for the default without a word. Updates always run with overwrite on,
+# and a recopy finds the answers file. `copier copy --overwrite` and copier 9.6, whose questions
+# can't see _copier_conf, count as existing projects. Not a prompt (when: false).
+is_new_project:
+  type: bool
+  default: "{{ _copier_conf is defined and not _copier_conf.overwrite and not (_copier_conf.dst_path ~ '/.copier-answers.yml') | fileglob }}"
+  when: false
+
 # Project Basics
 project_name:
   type: str
@@ -305,12 +314,9 @@ auth_backend:
   help: Authentication backend
   choices:
     django-allauth: allauth
-    # Refused for new projects only: on `copier update`, a refused stored answer would silently
-    # become allauth. Updates always run with overwrite on. `copier copy --overwrite` and copier
-    # 9.6, whose questions can't see _copier_conf, only get the warning in _message_after_copy.
     JWT:
       value: jwt
-      validator: "{% if _copier_conf is defined and not _copier_conf.overwrite and needs_session_login %}JWT alone has no login page for teams or billing, and GraphQL does not accept JWTs; choose allauth or both{% endif %}"
+      validator: "{% if is_new_project and needs_session_login %}JWT alone has no login page for teams or billing, and GraphQL does not accept JWTs; choose allauth or both{% endif %}"
     Both: both
   default: "allauth"
 

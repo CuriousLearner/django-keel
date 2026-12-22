@@ -541,10 +541,12 @@ def test_jwt_alone_refused_for_new_projects_that_need_a_login(generate, temp_dir
     assert not (temp_dir / "test_project").exists()
 
 
-def test_update_keeps_jwt_alone_and_warns(template_dir, tmp_path, copier_answers, capsys):
-    """Copier swaps a refused stored answer for the default, so refusing it on update too
-    would silently move the project to allauth."""
-    from copier import run_copy, run_update
+def test_existing_projects_keep_jwt_alone_and_are_warned(
+    template_dir, tmp_path, copier_answers, capsys
+):
+    """Copier swaps a refused stored answer for the default, so refusing it for an existing
+    project would silently move it to allauth."""
+    from copier import run_copy, run_recopy, run_update
 
     def commit_all(repo):
         git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
@@ -577,6 +579,13 @@ def test_update_keeps_jwt_alone_and_warns(template_dir, tmp_path, copier_answers
     run_update(
         str(project), vcs_ref="HEAD", defaults=True, unsafe=True, overwrite=True, skip_tasks=True
     )
+
+    saved = yaml.safe_load((project / ".copier-answers.yml").read_text())
+    assert (saved["auth_backend"], saved["use_teams"]) == ("jwt", True)
+    assert "WARNING: this project uses auth_backend=jwt" in capsys.readouterr().err
+
+    # Unlike an update, a recopy runs without overwrite
+    run_recopy(str(project), vcs_ref="HEAD", defaults=True, unsafe=True, skip_tasks=True)
 
     saved = yaml.safe_load((project / ".copier-answers.yml").read_text())
     assert (saved["auth_backend"], saved["use_teams"]) == ("jwt", True)
