@@ -511,6 +511,8 @@ jobs:
         with:
           environment: production
           release: {% raw %}${{ github.sha }}{% endraw %}
+          # A manual run can deploy a branch that lacks the previous release's commit
+          ignore_missing: true
       {% endif %}
 
       - name: Notify deployment

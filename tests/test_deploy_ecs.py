@@ -111,13 +111,15 @@ def test_ecs_production_backup_completes_before_migrations(generate):
 
 def test_ecs_sentry_release_is_optional_and_sees_the_full_history(generate):
     """The action fails without a token, and from the second release on it looks for the previous
-    release's commit in the git history. Either one turned a good deploy red."""
+    release's commit in the git history, which a manual run from another branch may not have.
+    Each of these turned a good deploy red."""
     project = generate(use_sentry=True, **ECS)
     job = _workflow(project)["jobs"]["deploy-production"]
     release = _step(job, "Create Sentry release")
 
     assert job["env"]["SENTRY_RELEASES"] == "${{ secrets.SENTRY_AUTH_TOKEN != '' }}"
     assert release["if"] == "env.SENTRY_RELEASES == 'true'"
+    assert release["with"]["ignore_missing"] is True
     assert job["steps"][0]["with"] == {"persist-credentials": False, "fetch-depth": 0}
     # the action finds the project by this slug, and nothing else tells the user to match it
     slug = release["env"]["SENTRY_PROJECT"]
