@@ -138,7 +138,7 @@ def update_subscription_quantity(subscription_id, quantity):
 
         # Update the first subscription item (assumes single item)
         stripe.SubscriptionItem.modify(
-            subscription.items.data[0].id,
+            subscription["items"]["data"][0]["id"],  # .items is the dict method
             quantity=quantity,
             api_key=settings.STRIPE_SECRET_KEY,
         )
