@@ -89,7 +89,7 @@ output "cloudwatch_log_group" {
 
 output "domain_nameservers" {
   description = "Nameservers for the domain (if Route53 zone created)"
-  value       = var.create_dns_zone ? aws_route53_zone.main[0].name_servers : null
+  value       = one(aws_route53_zone.main[*].name_servers) # null without a zone
 }
 
 output "deployment_instructions" {

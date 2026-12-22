@@ -165,6 +165,18 @@ def test_ecs_workflow_without_sentry_has_no_release_step_or_deep_clone(generate)
     assert "Sentry project" not in (project / "deploy/ecs/README.md").read_text()
 
 
+def test_ecs_service_waits_for_the_listener_that_forwards_to_it(generate):
+    """With a domain, that is the HTTPS listener, which waits for the certificate. Terraform retries
+    the service for 4 minutes and then fails, while the certificate can take over an hour."""
+    terraform = generate(**ECS) / "deploy/ecs/terraform"
+    listeners = (terraform / "alb.tf").read_text().split('resource "aws_lb_listener" ')
+    http = next(block for block in listeners if block.startswith('"http"'))
+    service = (terraform / "ecs.tf").read_text().split('resource "aws_ecs_service" "app"')[1]
+
+    assert "depends_on = [aws_lb_listener.https]" in http
+    assert "aws_lb_listener.http," in service.split("depends_on = [")[1].split("]")[0]
+
+
 def test_ecs_deploys_to_one_environment_do_not_overlap(generate):
     project = generate(**ECS)
     jobs = _workflow(project)["jobs"]
