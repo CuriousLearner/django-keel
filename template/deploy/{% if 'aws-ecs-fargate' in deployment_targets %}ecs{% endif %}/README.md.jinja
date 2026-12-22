@@ -564,6 +564,10 @@ SLACK_WEBHOOK            # Optional
 SENTRY_AUTH_TOKEN        # Optional
 SENTRY_ORG               # Optional
 ```
+{%- if use_sentry %}
+
+Production deploys create a Sentry release when `SENTRY_AUTH_TOKEN` is set. This also needs `SENTRY_ORG` and a Sentry project whose slug is `{{ project_slug | lower }}`. If your project has another slug, change `SENTRY_PROJECT` in the workflow's "Create Sentry release" step.
+{%- endif %}
 
 **Trigger:**
 - `main` branch → Deploy to staging
