@@ -432,8 +432,8 @@ SIMPLE_JWT = {
 {% if cache == 'redis' -%}
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/1")
 {% else -%}
-# No Redis in this project: the broker must be provided explicitly.
-CELERY_BROKER_URL = env("CELERY_BROKER_URL")
+# In-process broker so dev and tests import without env; prod.py requires a real one
+CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="memory://")
 {% endif -%}
 CELERY_RESULT_BACKEND = "django-db"
 CELERY_CACHE_BACKEND = "django-cache"

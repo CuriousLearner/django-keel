@@ -3,9 +3,14 @@ from django.core.exceptions import ImproperlyConfigured
 
 from .base import *  # noqa: F403, F401
 
+{% if cache == 'none' and background_tasks in ['celery', 'both'] -%}
+# base.py falls back to a public dev key, SQLite and an in-memory Celery broker so dev and
+# tests run without env; the explicit default skips those fallbacks, also behind a $VAR reference
+{% else -%}
 # base.py falls back to a public dev key and SQLite so dev and tests run without env;
 # the explicit default skips those fallbacks, also behind a $VAR reference
-for name in ("DJANGO_SECRET_KEY", "DATABASE_URL"):
+{% endif -%}
+for name in ("DJANGO_SECRET_KEY", "DATABASE_URL"{% if cache == 'none' and background_tasks in ['celery', 'both'] %}, "CELERY_BROKER_URL"{% endif %}):
     if not env.str(name, default=""):  # noqa: F405
         raise ImproperlyConfigured(f"Set the {name} environment variable")
 
