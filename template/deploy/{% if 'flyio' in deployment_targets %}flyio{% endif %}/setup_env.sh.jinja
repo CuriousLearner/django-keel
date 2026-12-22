@@ -275,6 +275,9 @@ apply_to_fly() {
     fi
     {% endif %}
     local secrets=(DJANGO_SETTINGS_MODULE=config.settings.prod DEBUG=False)
+    {% if use_sentry -%}
+    [ -z "${SENTRY_DSN:-}" ] || secrets+=(SENTRY_ENVIRONMENT="${ENVIRONMENT:-production}")
+    {% endif %}
     {% if use_stripe -%}
     if [ -n "${STRIPE_LIVE_SECRET_KEY:-}" ]; then
         names+=(STRIPE_LIVE_PUBLIC_KEY STRIPE_LIVE_SECRET_KEY{% if stripe_mode == 'basic' %} STRIPE_WEBHOOK_SECRET{% endif %})

@@ -84,6 +84,7 @@ jobs:
     concurrency:
       group: deploy-flyio-staging
       cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Notify deployment sets a commit status
     permissions:
       contents: read
@@ -150,6 +151,7 @@ jobs:
     concurrency:
       group: deploy-flyio-production
       cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Notify deployment sets a commit status
     permissions:
       contents: read
@@ -261,6 +263,7 @@ jobs:
     concurrency:
       group: flyio-preview-{% raw %}${{ github.event.number }}{% endraw %}
       cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Comment on PR writes to the pull request
     permissions:
       contents: read
@@ -396,6 +399,7 @@ jobs:
     concurrency:
       group: flyio-preview-{% raw %}${{ github.event.number }}{% endraw %}
       cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
     # Comment on PR writes to the pull request
     permissions:
       pull-requests: write

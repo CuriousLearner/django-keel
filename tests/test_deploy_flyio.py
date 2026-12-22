@@ -493,7 +493,7 @@ def test_flyio_apply_leaves_out_empty_values(generate, tmp_path):
     ]
     assert applied == (
         "secrets set DJANGO_SETTINGS_MODULE=config.settings.prod DEBUG=False "
-        "SENTRY_DSN=https://it's --app test-project"
+        "SENTRY_ENVIRONMENT=production SENTRY_DSN=https://it's --app test-project"
     )
 
 
@@ -582,3 +582,12 @@ def test_flyio_staging_errors_are_not_reported_as_production(generate, tmp_path)
     assert code == 0
     (secrets,) = [c for c in calls if c.startswith("secrets set DJANGO_SECRET_KEY")]
     assert "SENTRY_ENVIRONMENT=staging" in secrets
+
+
+def test_flyio_exports_in_one_session_get_their_own_file(generate, tmp_path):
+    """The file name was made once at startup, so a second export replaced the first."""
+    project = generate(**FLY)
+    # the stub clock moves on with every call
+    date = f"#!/bin/sh\necho >> '{tmp_path}/n'\nwc -l < '{tmp_path}/n' | tr -d ' '\n"
+    _run_fly_script(project, tmp_path, ["deploy/flyio/manage_db.sh"], "11\n\n11\n", date=date)
+    assert len(list((project / "backups").glob("*_data_*.json"))) == 2
