@@ -42,10 +42,21 @@ resource "aws_security_group" "alb" {
   }
 }
 
+locals {
+  # ALB names allow 32 characters: a long project name is cut, the environment never is
+  alb_project = substr(var.project_name, 0, 27 - length(var.environment))
+
+  # AWS refuses ALB names that begin with "internal-". The deploy workflow repeats this rule.
+  alb_name = (
+    substr("${local.alb_project}-", 0, 9) == "internal-"
+    ? "alb-${local.alb_project}-${var.environment}"
+    : "${local.alb_project}-${var.environment}-alb"
+  )
+}
+
 # Application Load Balancer
 resource "aws_lb" "main" {
-  # ALB names allow 32 characters: a long project name is cut, the environment never is
-  name               = "${substr(var.project_name, 0, 27 - length(var.environment))}-${var.environment}-alb"
+  name               = local.alb_name
   internal           = false
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]

@@ -1,5 +1,12 @@
 name: Deploy to AWS ECS Fargate
 {%- set backup_prefix = (project_slug_dns[:27] | trim('-')) ~ '-production-backup-' %}
+{#- The load balancer name that alb.tf gives for this project #}
+{%- macro alb_name(environment) %}
+{%- set project = project_slug_dns[:27 - environment | length] %}
+{%- if (project ~ '-').startswith('internal-') %}alb-{{ project }}-{{ environment }}
+{%- else %}{{ project }}-{{ environment }}-alb
+{%- endif %}
+{%- endmacro %}
 
 on:
   push:
@@ -240,7 +247,7 @@ jobs:
         run: |
           # Get ALB URL
           ALB_URL=$(aws elbv2 describe-load-balancers \
-            --names "{{ project_slug_dns[:20] }}-staging-alb" \
+            --names "{{ alb_name('staging') }}" \
             --query 'LoadBalancers[0].DNSName' \
             --output text)
           echo "url=http://$ALB_URL" >> "$GITHUB_OUTPUT"
@@ -430,7 +437,7 @@ jobs:
 
           # Get ALB URL
           ALB_URL=$(aws elbv2 describe-load-balancers \
-            --names "{{ project_slug_dns[:17] }}-production-alb" \
+            --names "{{ alb_name('production') }}" \
             --query 'LoadBalancers[0].DNSName' \
             --output text)
           echo "url=http://$ALB_URL" >> "$GITHUB_OUTPUT"
