@@ -6,7 +6,7 @@
 <h1>Subscription</h1>
 {% if subscription %}
 <p>Status: {{ subscription.status }}</p>
-<p>Current period ends: {{ subscription.current_period_end }}</p>
+<p>Current period ends: {% endraw %}{{ '{{ period_end }}' if stripe_mode == 'advanced' else '{{ subscription.current_period_end }}' }}{% raw %}</p>
 <p><a href="{% url 'billing:customer_portal' %}">Manage billing</a></p>{% endraw %}
 {% if stripe_mode == 'basic' %}
 {% raw %}<form method="post" action="{% url 'billing:cancel_subscription' %}">

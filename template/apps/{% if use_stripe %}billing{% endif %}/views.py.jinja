@@ -23,6 +23,7 @@ from .utils import (
     get_subscription_metadata,
     get_customer_portal_url,
     get_active_subscription,
+    get_period_end,
     {% if use_teams -%}
     get_billable_teams,
     get_team_subscription,
@@ -218,6 +219,7 @@ class SubscriptionView(LoginRequiredMixin, TemplateView):
 
         # Get plan details
         if subscription:
+            context["period_end"] = get_period_end(subscription)
             metadata = get_subscription_metadata(subscription)
             context["plan_config"] = metadata.plan_config
             context["features"] = metadata.get_features()
@@ -236,7 +238,7 @@ class CancelSubscriptionView(LoginRequiredMixin, View):
         try:
             stripe_customer = StripeCustomer.objects.get(user=request.user)
             subscription = stripe_customer.subscriptions.filter(
-                status__in=["active", "trialing"]
+                status__in=["active", "trialing", "past_due"]
             ).first()
 
             if not subscription:

@@ -106,6 +106,14 @@ class TestPlanAccess:
 
         assert client.get(reverse("billing:subscription")).context["plan_config"] == pro_plan
 
+    def test_subscription_page_shows_the_period_end(self, client, user, pro_subscription):
+        [item] = pro_subscription.stripe_data["items"]["data"]
+        item["current_period_end"] = 1798804800  # noon UTC on 1 January 2027
+        pro_subscription.save()
+        client.force_login(user)
+
+        assert "Jan. 1, 2027" in client.get(reverse("billing:subscription")).content.decode()
+
     def test_usage_stats_report_the_plan_limit(self, client, user, pro_subscription):
         record_usage(pro_subscription, "api_calls", 3)
         client.force_login(user)

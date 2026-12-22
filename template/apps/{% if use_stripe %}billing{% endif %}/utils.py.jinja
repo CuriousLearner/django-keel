@@ -160,6 +160,37 @@ def update_subscription_quantity(subscription_id, quantity):
         return False
 
 
+{% if use_teams -%}
+def update_team_seats(team):
+    """Bill the team for its current number of members."""
+    from apps.teams.models import Team
+
+    # A checkout can link the team after the caller loaded it.
+    team = Team.objects.filter(pk=team.pk).first() or team
+    if not get_team_subscription(team):
+        return
+    # A slower request can overwrite this count with an older one. Each request sends again until
+    # the count it sent is still true, so the last one to reach Stripe is right.
+    sent = None
+    while sent != (seats := team.get_member_count()):
+        if not update_subscription_quantity(team.stripe_subscription_id, seats):
+            return
+        sent = seats
+
+
+{% endif -%}
+def to_stripe_amount(amount, currency):
+    """Convert an amount to the integer Stripe expects: https://docs.stripe.com/currencies."""
+    from djstripe.settings import djstripe_settings
+
+    currency = currency.lower()
+    if currency in djstripe_settings.ZERO_DECIMAL_CURRENCIES:
+        return round(amount)
+    hundredths = round(amount * 100)
+    # Stripe counts these in thousandths. PaymentIntent.amount keeps two decimals, so the last is 0.
+    return hundredths * 10 if currency in {"bhd", "jod", "kwd", "omr", "tnd"} else hundredths
+
+
 def create_payment_intent(user, amount, currency="usd", description="", metadata=None):
     """Create a payment intent for one-off payments."""
     import stripe
@@ -170,7 +201,7 @@ def create_payment_intent(user, amount, currency="usd", description="", metadata
         customer = get_or_create_customer(user)
         intent = stripe.PaymentIntent.create(
             api_key=settings.STRIPE_SECRET_KEY,
-            amount=round(amount * 100),  # Convert to cents
+            amount=to_stripe_amount(amount, currency),
             currency=currency,
             customer=customer.id,
             description=description,
@@ -282,6 +313,16 @@ def get_active_subscription(user):
         stripe_data__status__in=["active", "trialing"]
     ).first()
     {% endif %}
+
+
+def get_period_end(subscription):
+    """Get when the subscription's current billing period ends."""
+    from djstripe.utils import convert_tstamp
+
+    # Stripe keeps the period on the subscription's items, where dj-stripe 2.11 doesn't look.
+    items = subscription.stripe_data.get("items", {}).get("data", [])
+    ends = [item["current_period_end"] for item in items if "current_period_end" in item]
+    return convert_tstamp(min(ends)) if ends else subscription.current_period_end
 
 
 def has_active_subscription(user):

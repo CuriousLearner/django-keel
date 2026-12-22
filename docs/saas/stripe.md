@@ -419,8 +419,13 @@ def handle_payment_succeeded(sender, event, **kwargs):
     """Handle successful payment."""
     invoice = event.data["object"]
 
+    # A one-off invoice has no subscription
+    details = (invoice["parent"] or {}).get("subscription_details")
+    if not details:
+        return
+
     # Reset usage counters for the billing period
-    subscription = Subscription.objects.get(id=invoice["subscription"])
+    subscription = Subscription.objects.get(id=details["subscription"])
     if hasattr(subscription, "subscription_metadata"):
         subscription.subscription_metadata.current_usage = {}
         subscription.subscription_metadata.save()
@@ -551,7 +556,7 @@ Pass `PlanConfiguration` objects to the template as `plans`:
 
 ### Subscription Status
 
-Pass the subscription from your view (e.g. via `get_active_subscription(request.user)`):
+Pass `subscription` from your view (e.g. via `get_active_subscription(request.user)`) and, if there is one, `period_end` from `get_period_end(subscription)`:
 
 ```django
 {% if subscription %}
@@ -559,7 +564,7 @@ Pass the subscription from your view (e.g. via `get_active_subscription(request.
   <h3>Your Subscription</h3>
   <p>Plan: {{ subscription.plan.product.name }}</p>
   <p>Status: {{ subscription.status }}</p>
-  <p>Renews: {{ subscription.current_period_end|date:"F j, Y" }}</p>
+  <p>Renews: {{ period_end|date:"F j, Y" }}</p>
 
   <a href="{% url 'billing:customer_portal' %}" class="btn">
     Manage Subscription
