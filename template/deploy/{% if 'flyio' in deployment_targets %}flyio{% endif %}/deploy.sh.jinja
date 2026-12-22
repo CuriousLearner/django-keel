@@ -4,6 +4,9 @@ set -euo pipefail
 # Fly.io Deployment Script for {{ project_name }}
 # This script handles the complete deployment process to Fly.io
 
+# fly.toml and the Dockerfile are in the project directory
+cd "$(dirname "$0")/../.."
+
 # Color output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -12,8 +15,8 @@ NC='\033[0m' # No Color
 
 # Configuration
 APP_NAME="{{ project_slug_dns }}"
-# flyctl writes fly.toml with single quotes
-REGION="${FLY_REGION:-$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)}"
+# Where every `fly deploy` runs the app; flyctl writes fly.toml with single quotes
+REGION=$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)
 ENVIRONMENT="${ENVIRONMENT:-production}"
 
 # Functions
@@ -200,11 +203,11 @@ deploy_app() {
     # Run database migrations as part of release
     print_status "Running migrations..."
 
-    # Deploy the app, with new Machines in the region of its database
+    # Deploy the app
     if [ "$ENVIRONMENT" = "production" ]; then
-        fly deploy --app "$APP_NAME" --primary-region "$REGION" --strategy rolling --wait-timeout 300
+        fly deploy --app "$APP_NAME" --strategy rolling --wait-timeout 300
     else
-        fly deploy --app "$APP_NAME" --primary-region "$REGION" --wait-timeout 300
+        fly deploy --app "$APP_NAME" --wait-timeout 300
     fi
 
     print_status "Deployment complete"
@@ -290,10 +293,6 @@ while [[ $# -gt 0 ]]; do
             APP_NAME="$2"
             shift 2
             ;;
-        --region)
-            REGION="$2"
-            shift 2
-            ;;
         --env|--environment)
             ENVIRONMENT="$2"
             shift 2
@@ -307,10 +306,11 @@ while [[ $# -gt 0 ]]; do
             echo ""
             echo "Options:"
             echo "  --app NAME           App name (default: $APP_NAME)"
-            echo "  --region REGION      Deployment region (default: $REGION)"
             echo "  --env ENVIRONMENT    Environment (production/staging, default: production)"
             echo "  --custom-domain DOMAIN  Custom domain to configure"
             echo "  --help               Show this help message"
+            echo ""
+            echo "Everything is created in primary_region from fly.toml: $REGION"
             exit 0
             ;;
         *)

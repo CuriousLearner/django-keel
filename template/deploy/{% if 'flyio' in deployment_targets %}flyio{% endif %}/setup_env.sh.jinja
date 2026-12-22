@@ -62,7 +62,6 @@ create_env_file() {
 # App Configuration
 export APP_NAME="{{ project_slug_dns }}"
 export ENVIRONMENT="production"
-export FLY_REGION=''  # empty means primary_region in fly.toml
 
 # Django Settings
 export DJANGO_SECRET_KEY=''
@@ -113,10 +112,6 @@ interactive_setup() {
     print_prompt "Enter environment (production/staging) [default: production]:"
     read -r ENVIRONMENT
     ENVIRONMENT="${ENVIRONMENT:-production}"
-
-    # Region
-    print_prompt "Enter deployment region (iad/lhr/syd/sin/etc.) [default: primary_region in fly.toml]:"
-    read -r FLY_REGION
 
     # Generate Django secret key
     print_prompt "Generate new Django secret key? (y/n) [default: y]:"
@@ -207,8 +202,10 @@ save_env_file() {
 
     # The old answers may be the only copy of another app's secrets
     if [ -e "$ENV_FILE" ]; then
-        mv "$ENV_FILE" "$ENV_FILE.bak"
-        print_status "Kept the previous answers in $ENV_FILE.bak"
+        local backup
+        backup="$ENV_FILE.$(date +%Y%m%d_%H%M%S)"
+        mv "$ENV_FILE" "$backup"
+        print_status "Kept the previous answers in $backup"
     fi
 
     cat > "$ENV_FILE" << EOF
@@ -218,7 +215,6 @@ save_env_file() {
 # App Configuration
 export APP_NAME=$(quote "$APP_NAME")
 export ENVIRONMENT=$(quote "$ENVIRONMENT")
-export FLY_REGION=$(quote "$FLY_REGION")
 
 # Django Settings
 export DJANGO_SECRET_KEY=$(quote "$DJANGO_SECRET_KEY")
