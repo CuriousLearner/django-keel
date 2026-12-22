@@ -428,6 +428,16 @@ def test_opensearch_connection_configured(generate):
     assert "OPENSEARCH_HOST" in settings
 
 
+def test_release_keeps_existing_search_documents(generate):
+    """release.sh runs on every deploy, so it creates missing indices and never deletes or
+    recreates existing ones, which would drop their documents."""
+    project = generate(use_search="opensearch")
+
+    release = (project / "release.sh").read_text()
+    assert "if not index.exists():" in release
+    assert not re.search(r"opensearch index (rebuild|delete)|index\.delete\(", release)
+
+
 # Cache Option Tests
 
 

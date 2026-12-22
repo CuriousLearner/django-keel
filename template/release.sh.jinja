@@ -11,9 +11,14 @@ echo "Running database migrations..."
 python manage.py migrate --noinput
 
 {% if use_search == 'opensearch' -%}
-# Initialize search indexes
+# Create missing search indexes; `index rebuild` would empty existing ones on every deploy
 echo "Initializing search indexes..."
-python manage.py opensearch index rebuild --force
+python manage.py shell --no-imports -c "
+from django_opensearch_dsl.registries import registry
+for index in registry.get_indices():
+    if not index.exists():
+        index.create()
+"
 {% endif -%}
 
 {% if use_stripe and stripe_mode == 'advanced' -%}
