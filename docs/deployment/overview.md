@@ -34,7 +34,7 @@ All platforms below have comprehensive documentation and tested deployment confi
 ✅ You want **one-click deployment** from GitHub
 ✅ You're building an **MVP or hobby project**
 ✅ You don't want to **manage infrastructure**
-✅ You need **$7/month pricing** for small apps
+✅ You want **small paid plans**: the web service and the database are each billed on their own plan ([pricing](https://render.com/pricing))
 ✅ You prefer **PaaS simplicity**
 
 **Free tier:** 750 hours/month web service, 30-day free database

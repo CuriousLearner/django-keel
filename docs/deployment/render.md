@@ -332,7 +332,7 @@ Before going live:
 - [ ] Configure `DJANGO_ALLOWED_HOSTS` with your custom domain
 - [ ] Set strong `DJANGO_SECRET_KEY`
 - [ ] Enable Sentry for error tracking
-- [ ] Set up database backups (Standard plan or higher)
+- [ ] Confirm the point-in-time recovery window is enough (3 days on a Hobby workspace, 7 on Pro or higher)
 - [ ] Configure custom domain with SSL
 - [ ] Test Celery workers are processing tasks
 - [ ] Review security headers in `config/settings/prod.py`
