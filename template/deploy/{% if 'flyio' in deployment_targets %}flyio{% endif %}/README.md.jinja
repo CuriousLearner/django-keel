@@ -226,8 +226,11 @@ fly deploy
 # Deploy specific image
 fly deploy --image <image-name>
 
-# Deploy with build args
-fly deploy --build-arg VERSION=1.0.0
+{%- if use_sentry %}
+
+# Tell Sentry which commit is running
+fly deploy --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)"
+{%- endif %}
 ```
 
 ## Scaling
@@ -407,7 +410,8 @@ fly tokens create org
    - Add `FLY_API_TOKEN` with your token
 {%- if use_sentry %}
    - Optionally add `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` to record each production deploy as
-     a Sentry release; without the token the job skips that step
+     a Sentry release; without the token the job skips that step. Errors carry the commit
+     they come from either way
 {%- endif %}
 
 The workflow gives `FLY_API_TOKEN` only to the deploy jobs and the preview steps that run

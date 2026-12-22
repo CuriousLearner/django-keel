@@ -52,6 +52,17 @@ def test_flyio_closing_a_pull_request_cleans_up_its_preview(generate):
         assert "head.repo.full_name == github.repository" in jobs[name]["if"]
         # not github.actor, which is whoever merged the pull request
         assert "pull_request.user.login != 'dependabot[bot]'" in jobs[name]["if"]
+        # one at a time, or a cleanup would miss what a running preview job creates after it
+        assert jobs[name]["concurrency"]["group"] == "flyio-preview-${{ github.event.number }}"
+
+
+def test_flyio_deploys_to_one_app_do_not_overlap(generate):
+    jobs = _workflow(generate(**FLY))["jobs"]
+    for environment in ("staging", "production"):
+        assert jobs[f"deploy-{environment}"]["concurrency"] == {
+            "group": f"deploy-flyio-{environment}",
+            "cancel-in-progress": False,
+        }
 
 
 def test_flyio_preview_secrets_match_settings(generate):
@@ -544,10 +555,30 @@ def test_flyio_cleanup_deletes_what_is_left_of_a_preview(
 def test_flyio_sentry_release_is_optional(generate, use_sentry):
     """Sentry is on by default, so a deploy must not fail because no auth token is configured.
     The release step needs full history once a token is set."""
-    job = _workflow(generate(**FLY, use_sentry=use_sentry))["jobs"]["deploy-production"]
+    project = generate(**FLY, use_sentry=use_sentry)
+    job = _workflow(project)["jobs"]["deploy-production"]
     release = [s for s in job["steps"] if s.get("name") == "Create Sentry release"]
     assert len(release) == use_sentry
     assert ("SENTRY_AUTH_TOKEN" in job["env"]) is use_sentry
     assert (job["steps"][0]["with"].get("fetch-depth") == 0) is use_sentry
     if use_sentry:
         assert release[0]["if"] == "success() && env.SENTRY_AUTH_TOKEN != ''"
+        assert release[0]["with"]["release"] == "${{ github.sha }}"
+
+    # errors belong to that release only if the image carries the same name, and the
+    # Dockerfile reads no other build argument
+    build_args = re.findall(
+        r"--build-arg (.+?) \\\n",
+        (project / ".github/workflows/deploy-flyio.yml").read_text(),
+    )
+    assert build_args == ["SENTRY_RELEASE=${{ github.sha }}"] * (2 * use_sentry)
+
+
+def test_flyio_staging_errors_are_not_reported_as_production(generate, tmp_path):
+    """Production settings call the Sentry environment "production" unless told otherwise."""
+    calls, code = _run_fly_deploy(
+        generate(**FLY, use_sentry=True), tmp_path, "missing", SENTRY_DSN="https://key@o1.test/1"
+    )
+    assert code == 0
+    (secrets,) = [c for c in calls if c.startswith("secrets set DJANGO_SECRET_KEY")]
+    assert "SENTRY_ENVIRONMENT=staging" in secrets
