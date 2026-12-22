@@ -83,6 +83,6 @@ def test_flyio_celery_worker_runs_with_a_broker(generate):
     ],
 )
 def test_flyio_rate_limits_see_the_client_address(generate, answers, expected):
-    """Fly Proxy's own address is the last X-Forwarded-For entry; Fly-Client-IP is the client."""
+    """Fly-Client-IP is the client; the last X-Forwarded-For entry is an IP assigned to the app."""
     env = tomllib.loads((generate(**FLY, **answers) / "fly.toml").read_text())["env"]
     assert {k: v for k, v in env.items() if k.startswith("TRUSTED_")} == expected

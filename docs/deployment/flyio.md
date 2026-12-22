@@ -80,8 +80,9 @@ primary_region = "iad"  # Washington D.C. - change as needed
 [env]
   DJANGO_SETTINGS_MODULE = "config.settings.prod"
   PORT = "8000"
-  # Fly Proxy sets Fly-Client-IP to the client; its own address is the last X-Forwarded-For entry
+  # Fly-Client-IP is the client; the last X-Forwarded-For entry is an IP address assigned to the app
   TRUSTED_CLIENT_IP_HEADER = "Fly-Client-IP"
+  TRUSTED_PROXY_COUNT = "2"
 
 [http_service]
   internal_port = 8000
