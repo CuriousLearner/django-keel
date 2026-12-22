@@ -47,8 +47,8 @@ This directory contains complete deployment automation for Fly.io:
 App names are unique across Fly.io. If `{{ project_slug_dns }}` is taken, replace it in `fly.toml`, in
 the scripts in this directory and, if you use it, in the GitHub Actions workflow.
 
-To run outside `iad`, change `primary_region` in `fly.toml` first. The scripts put the
-database{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis{% endif %} there too.
+To run outside `iad`, change `primary_region` in `fly.toml` before the first deploy, because Machines
+that already run don't move. The scripts put the database{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis{% endif %} there too.
 
 {% if auth_backend in ['allauth', 'both'] or use_teams -%}
 After the first deploy, set the `EMAIL_*` secrets listed under "Deployment" in the project's `README.md`.
@@ -63,7 +63,7 @@ Use the deployment script for a fully automated setup:
 ./deploy/flyio/deploy.sh
 ```
 
-Or with custom options: `./deploy/flyio/deploy.sh --app my-app --region lhr --env production`
+Or with custom options: `./deploy/flyio/deploy.sh --app my-app --env production`
 
 The script will:
 1. Check dependencies and authentication
@@ -74,7 +74,7 @@ The script will:
 
 ### Option 2: Interactive Setup
 
-The setup script asks for the app name, region, secrets and custom domain, and saves your answers in
+The setup script asks for the app name, secrets and custom domain, and saves your answers in
 `.env.fly`:
 
 ```bash
