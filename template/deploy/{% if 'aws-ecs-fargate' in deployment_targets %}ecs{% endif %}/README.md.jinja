@@ -62,7 +62,7 @@ ecs/
    - Session and CSRF cookies stay HTTPS-only, so sign-in needs the custom domain
 
 2. **HTTPS with Custom Domain (Production)**
-   - Set `domain_name = "example.com"` and `create_dns_zone = true` in terraform.tfvars
+   - Set `domain_name = "example.com"`, `allowed_hosts = "example.com,www.example.com"` and `create_dns_zone = true` in terraform.tfvars
    - Terraform creates Route53 hosted zone and ACM certificate
    - HTTP traffic automatically redirects to HTTPS
    - Update your domain's nameservers to point to Route53
@@ -159,16 +159,18 @@ for service in app celery-worker celery-beat; do
   aws ecs update-service \
     --cluster {{ project_slug_dns }}-production-cluster \
     --service "{{ project_slug_dns }}-production-$service" \
+    --task-definition "{{ project_slug_dns }}-production-$service" \
     --force-new-deployment
 done
 {% else -%}
 aws ecs update-service \
   --cluster {{ project_slug_dns }}-production-cluster \
   --service {{ project_slug_dns }}-production-app \
+  --task-definition {{ project_slug_dns }}-production-app \
   --force-new-deployment
 {% endif %}
-# Get ALB URL, in deploy/ecs/terraform
-terraform output alb_url
+# Get ALB URL
+terraform -chdir=deploy/ecs/terraform output alb_url
 ```
 
 ## Deployment Script Features
@@ -226,7 +228,13 @@ Options:
 ./deploy/ecs/deploy.sh --environment production --region eu-west-1
 ```
 
-Each environment has its own Terraform state and variables: the script works in the Terraform workspace named after the environment and reads `<environment>.tfvars`.
+Each environment has its own Terraform state and variables: the script works in the Terraform workspace named after the environment and reads `<environment>.tfvars`. When you run `terraform` by hand, it starts in the default workspace, where it finds none of that environment's resources or outputs. Select the environment's workspace first, and give `plan`, `apply` and `destroy` its variables file:
+
+```bash
+cd deploy/ecs/terraform
+terraform workspace select production
+terraform plan -var-file=production.tfvars
+```
 
 An environment that was applied from the default workspace (by hand, as in Option 2) has to be moved before the script can manage it:
 
@@ -304,7 +312,7 @@ The ECS task definition includes:
 - **Health Check**: `/health/alive/` endpoint
 - **Logging**: CloudWatch Logs
 
-Every deploy registers a new task definition revision with the image it ships, so Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: the GitHub Actions workflow builds on the newest revision, and `deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages.
+Every deploy registers a new task definition revision with the image it ships, so Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: the GitHub Actions workflow builds on the newest revision, and `deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages. After a `terraform apply` by hand, the `update-service` commands in [step 4](#4-migrate-and-start-the-services) do that.
 
 ### Auto Scaling
 
@@ -322,18 +330,18 @@ The service uses target tracking policies for all three metrics and will scale b
 
 ## Database Options
 
+Set one of these in `terraform.tfvars` (`<environment>.tfvars` with `deploy.sh`) before the first deployment. Changing it later replaces the database with an empty one.
+
 ### RDS PostgreSQL
 
 ```hcl
-# Deploy with RDS
-terraform apply -var="use_aurora_serverless=false"
+use_aurora_serverless = false
 ```
 
 ### Aurora Serverless v2
 
 ```hcl
-# Deploy with Aurora Serverless
-terraform apply -var="use_aurora_serverless=true"
+use_aurora_serverless = true
 ```
 
 Benefits of Aurora Serverless:
@@ -356,6 +364,7 @@ If using a custom domain, Terraform can manage your DNS:
 **1. Configure domain in terraform.tfvars:**
 ```hcl
 domain_name      = "example.com"
+allowed_hosts    = "example.com,www.example.com"
 create_dns_zone  = true
 ```
 
@@ -365,7 +374,7 @@ create_dns_zone  = true
 - A records pointing to your ALB (apex and www)
 - Certificate validation records
 
-**3. Update your domain registrar:**
+**3. Update your domain registrar** with the nameservers, which Terraform shows in `deploy/ecs/terraform`. If `deploy.sh` manages the environment, select [its workspace](#environment-specific-deployments) first:
 ```bash
 # Get nameservers from Terraform output
 terraform output domain_nameservers
@@ -392,12 +401,13 @@ If you manage DNS externally:
 
 ```hcl
 domain_name      = "example.com"
+allowed_hosts    = "example.com,www.example.com"
 create_dns_zone  = false  # Don't create Route53 zone
 ```
 
 Then manually create:
 - ACM certificate validation records (from AWS Console)
-- A record pointing to ALB DNS name (from `terraform output alb_dns_name`)
+- A record pointing to ALB DNS name (from `terraform output alb_dns_name`, run as in step 3 above)
 
 ## Migrations
 
@@ -420,10 +430,11 @@ The script will:
 4. Show migration logs
 
 **Manual Execution:**
+
+Replace `{environment}` with the environment you deployed: `dev`, `staging` or `production`. If its region is not your AWS CLI's default, set `AWS_REGION` first.
+
 ```bash
-# Get task definition ARN from Terraform
-cd deploy/ecs/terraform
-MIGRATE_TASK_DEF=$(terraform output -raw ecs_migrate_task_definition)
+MIGRATE_TASK_DEF={{ project_slug_dns }}-{environment}-migrate
 
 # Get subnet and security group IDs
 SUBNET_IDS=$(aws ec2 describe-subnets \
@@ -462,7 +473,7 @@ aws ecs run-task \
   --overrides '{"containerOverrides": [{"name": "migrate", "command": ["python", "manage.py", "createsuperuser", "--noinput", "--email", "you@example.com"]}]}'
 ```
 
-Then set the password at `/accounts/password/reset/`, which sends a link by email. Do not pass `DJANGO_SUPERUSER_PASSWORD` in the overrides, because anyone who can describe the task can read them.
+Then set the password at `/accounts/password/reset/`, which sends a link by email. That needs the mail server described under [Deployment](../../README.md#deployment) in the project README, and the [custom domain](#https-and-custom-domain), because the form works only over HTTPS. Do not pass `DJANGO_SUPERUSER_PASSWORD` in the overrides, because anyone who can describe the task can read them.
 {% endif %}
 **In CI/CD:**
 Migrations run automatically before deployment in the GitHub Actions workflow with:
@@ -624,7 +635,7 @@ Check:
 
 ## Cleanup
 
-To destroy all resources:
+To destroy all resources of an environment that `deploy.sh` manages, run the script with the same `--environment` and choose option 8. If you applied it by hand:
 
 ```bash
 cd deploy/ecs/terraform

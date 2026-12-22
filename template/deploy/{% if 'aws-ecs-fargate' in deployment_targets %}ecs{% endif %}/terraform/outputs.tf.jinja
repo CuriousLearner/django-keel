@@ -106,9 +106,9 @@ output "deployment_instructions" {
     2. Run the migrations, as in "Manual Execution" in deploy/ecs/README.md
 
     3. Update the ECS services:
-       aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${aws_ecs_service.app.name} --force-new-deployment
+       aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${aws_ecs_service.app.name} --task-definition ${aws_ecs_task_definition.app.family} --force-new-deployment
 {%- if background_tasks in ['celery', 'both'] %}
-       ${join("\n   ", [for name in concat(aws_ecs_service.celery_worker[*].name, aws_ecs_service.celery_beat[*].name) : "aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${name} --force-new-deployment"])}
+       ${join("\n   ", [for name in concat(aws_ecs_service.celery_worker[*].name, aws_ecs_service.celery_beat[*].name) : "aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${name} --task-definition ${name} --force-new-deployment"])}
 {%- endif %}
 
     4. Access the application:

@@ -22,7 +22,7 @@ AWS ECS Fargate provides serverless container deployment with:
 
 ## Quick Start
 
-You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, runs Terraform, builds and pushes the image, runs the migrations and starts the services for you. The steps below show the manual flow.
+You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, runs Terraform, builds and pushes the image, runs the migrations and starts the services for you. The steps below show the manual flow. Before you run a `terraform` command from this page on an environment the script manages, select its workspace, as "Environment-Specific Deployments" in the generated `deploy/ecs/README.md` shows.
 
 ### 1. Configure Terraform Variables
 
@@ -110,7 +110,7 @@ The new ECR repository is empty, so the services have no image to run yet. ECS s
 2. [Run the migrations](#database-migrations).
 3. [Update the service](#2-update-ecs-service).
 
-Your app is then available at the ALB DNS name (`terraform output alb_dns_name`).
+Your app is then available at the ALB DNS name (`terraform -chdir=deploy/ecs/terraform output alb_dns_name`, from the project root).
 
 ## Architecture
 
@@ -216,11 +216,13 @@ docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/your-project-production:la
 ### 2. Update ECS Service
 
 ```bash
-# Start new tasks, which pull the new image. With Celery, repeat this for
-# your-project-production-celery-worker and your-project-production-celery-beat.
+# Start new tasks, which pull the new image and get the newest settings from Terraform.
+# With Celery, repeat this with your-project-production-celery-worker and then with
+# your-project-production-celery-beat, as both the service and the task definition.
 aws ecs update-service \
   --cluster your-project-production-cluster \
   --service your-project-production-app \
+  --task-definition your-project-production-app \
   --force-new-deployment
 ```
 
@@ -295,7 +297,9 @@ create_dns_zone = true   # Let Terraform manage a Route53 hosted zone
 terraform apply
 ```
 
-Terraform requests an ACM certificate and, when `create_dns_zone = true`, validates it automatically via Route53 and points DNS at the ALB. If your DNS lives elsewhere, set `create_dns_zone = false`, create the ACM validation records shown in the outputs at your DNS provider, and point your domain at the ALB:
+Then [update the service](#2-update-ecs-service), because Terraform leaves running services on their old settings.
+
+Terraform requests an ACM certificate and, when `create_dns_zone = true`, validates it automatically via Route53 and points DNS at the ALB. If your DNS lives elsewhere, set `create_dns_zone = false`, add the validation records from the ACM console at your DNS provider, and point your domain at the ALB:
 
 ```
 CNAME yourdomain.com your-alb-123.us-east-1.elb.amazonaws.com
