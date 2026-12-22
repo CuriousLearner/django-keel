@@ -58,6 +58,14 @@ def test_stripe_error_returns_to_pricing(client, user, monkeypatch{% if use_team
 
 
 @pytest.mark.django_db
+def test_signing_in_to_subscribe_leads_back_to_pricing(client, user):
+    """The login sends the visitor on with a GET, and the checkout itself only takes a POST."""
+    client.force_login(user)
+
+    assert client.get(reverse("billing:checkout")).url == reverse("billing:pricing")
+
+
+@pytest.mark.django_db
 def test_unlisted_price_is_refused(client, user{% if use_teams and stripe_mode == 'advanced' %}, team{% endif %}):
     client.force_login(user)
     response, create_session = post_checkout(
