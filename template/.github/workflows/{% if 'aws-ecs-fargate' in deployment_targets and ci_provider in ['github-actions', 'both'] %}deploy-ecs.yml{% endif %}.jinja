@@ -284,6 +284,10 @@ jobs:
     if: github.event.inputs.environment == 'production' || (github.event_name == 'push' && github.ref == 'refs/heads/production')
     env:
       SLACK_WEBHOOK: {% raw %}${{ secrets.SLACK_WEBHOOK }}{% endraw %}
+{%- if use_sentry %}
+      # A step condition cannot read secrets; the token itself stays in the step that needs it
+      SENTRY_RELEASES: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN != '' }}{% endraw %}
+{%- endif %}
       NAME_PREFIX: {{ project_slug_dns }}-production
     # Two deploys to one environment would race on its task definitions and services
     concurrency:
@@ -297,6 +301,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+{%- if use_sentry %}
+          # The Sentry release looks for the previous release's commit in the history
+          fetch-depth: 0
+{%- endif %}
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -494,6 +502,7 @@ jobs:
 
       {% if use_sentry -%}
       - name: Create Sentry release
+        if: env.SENTRY_RELEASES == 'true'
         uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
           SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
