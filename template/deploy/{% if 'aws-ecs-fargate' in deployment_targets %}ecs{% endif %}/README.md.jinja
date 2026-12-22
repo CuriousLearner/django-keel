@@ -312,7 +312,7 @@ The ECS task definition includes:
 - **Health Check**: `/health/alive/` endpoint
 - **Logging**: CloudWatch Logs
 
-Every deploy registers a new task definition revision with the image it ships, so Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: {% if ci_provider in ['github-actions', 'both'] %}the GitHub Actions workflow builds on the newest revision, and {% endif %}`deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages. After a `terraform apply` by hand, the `update-service` commands in [step 4](#4-migrate-and-start-the-services) do that, with your environment's name in place of `production`.
+Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: {% if ci_provider in ['github-actions', 'both'] %}the GitHub Actions workflow builds on the newest revision, and {% endif %}`deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages. After a `terraform apply` by hand, the `update-service` commands in [step 4](#4-migrate-and-start-the-services) do that, with your environment's name in place of `production`.
 
 ### Auto Scaling
 
