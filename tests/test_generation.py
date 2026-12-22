@@ -201,13 +201,14 @@ def _copy(template_dir, dest, answers, **options):
 
 
 @pytest.mark.parametrize(
-    "slug", ["café_shop", "проект", "my__shop", "_3d_shop", "_", "_internal", "shop_"]
+    "slug", ["café_shop", "проект", "my__shop", "_3d_shop", "_", "_internal", "shop_", "a" * 44]
 )
 def test_new_projects_reject_slugs_that_give_invalid_infrastructure_names(generate, slug):
     """All are Python identifiers. Image names and hostnames must be ASCII, and RDS identifiers
     must start with a letter and hold no two hyphens in a row. uv refuses a project name that
-    starts or ends with an underscore."""
-    with pytest.raises(ValueError, match="Use ASCII letters, digits and single underscores"):
+    starts or ends with an underscore. RDS refuses an instance name over 63 characters, and our
+    longest adds "-production-postgres"."""
+    with pytest.raises(ValueError, match="Use up to 43 ASCII letters"):
         generate(project_slug=slug)
 
 
@@ -218,7 +219,7 @@ def test_default_slug_has_single_underscores(template_dir, temp_dir, copier_answ
     assert _copy(template_dir, temp_dir / "out", answers)["project_slug"] == "acme_tasks"
 
 
-@pytest.mark.parametrize("name", ["Café Shop", "3D Shop"])
+@pytest.mark.parametrize("name", ["Café Shop", "3D Shop", "Shop" * 11])
 def test_slug_has_no_default_when_the_project_name_gives_no_valid_one(
     template_dir, temp_dir, copier_answers, name
 ):
@@ -235,6 +236,7 @@ def test_slug_has_no_default_when_the_project_name_gives_no_valid_one(
         ("boutique_é", "boutique-é-web"),
         ("acme___tasks", "acme---tasks-web"),
         ("_My_Shop_", "my-shop-web"),
+        ("a" * 44, "a" * 44 + "-web"),
     ],
 )
 def test_existing_projects_keep_a_slug_new_projects_cannot_have(
