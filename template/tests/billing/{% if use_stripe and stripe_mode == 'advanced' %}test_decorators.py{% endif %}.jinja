@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
 from django.urls import reverse
@@ -24,6 +25,29 @@ def user(db):
         email="user@example.com",
         password="testpass123"
     )
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    [
+        subscription_required(),
+        feature_required("api_access"),
+        plan_required("pro"),
+        usage_limit_check("api_calls"),
+    ],
+    ids=["subscription_required", "feature_required", "plan_required", "usage_limit_check"],
+)
+def test_unauthenticated_user(decorator, rf):
+    """Each decorator sends anonymous users to LOGIN_URL, keeping the requested path."""
+    view = decorator(lambda request: HttpResponse("Success"))
+
+    request = rf.get("/premium/")
+    request.user = Mock(is_authenticated=False)
+
+    response = view(request)
+
+    assert response.status_code == 302
+    assert response.url == f"{settings.LOGIN_URL}?next=/premium/"
 
 
 @pytest.mark.django_db
@@ -59,19 +83,6 @@ class TestSubscriptionRequiredDecorator:
 
         assert response.status_code == 302  # Redirect
         assert response.url == reverse("billing:pricing")
-
-    def test_unauthenticated_user(self, rf):
-        """Test decorator redirects unauthenticated users."""
-        @subscription_required()
-        def view(request):
-            return HttpResponse("Success")
-
-        request = rf.get("/")
-        request.user = Mock(is_authenticated=False)
-
-        response = view(request)
-
-        assert response.status_code == 302
 
     def test_ajax_response(self, user, rf):
         """Test decorator returns JSON for AJAX requests."""

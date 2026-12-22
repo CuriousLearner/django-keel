@@ -13,6 +13,13 @@ primary_region = "iad"  # Washington D.C. - change as needed
 [env]
   DJANGO_SETTINGS_MODULE = "config.settings.prod"
   PORT = "8000"
+{%- if auth_backend in ['allauth', 'both'] %}
+  # Fly-Client-IP is the client; the last X-Forwarded-For entry is an IP address assigned to the app
+  TRUSTED_CLIENT_IP_HEADER = "Fly-Client-IP"
+{%- endif %}
+{%- if api_style in ['drf', 'both'] or (auth_backend in ['jwt', 'both'] and api_style != 'none') %}
+  TRUSTED_PROXY_COUNT = "2"
+{%- endif %}
 {% if background_tasks in ['celery', 'both'] %}
 [processes]
   app = ""  # empty runs the image's CMD, the web server
