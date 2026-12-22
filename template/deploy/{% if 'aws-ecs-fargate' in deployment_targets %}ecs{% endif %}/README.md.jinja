@@ -76,15 +76,10 @@ ecs/
 Use the deployment script for a fully automated setup:
 
 ```bash
-# Make script executable
-chmod +x deploy/ecs/deploy.sh
-
-# Run full deployment
 ./deploy/ecs/deploy.sh
-
-# Or with options
-./deploy/ecs/deploy.sh --environment production --region us-west-2
 ```
+
+Or with options: `./deploy/ecs/deploy.sh --environment production --region us-west-2`
 
 The script will:
 1. Check all dependencies
@@ -217,16 +212,11 @@ Options:
 
 ### Environment-Specific Deployments
 
-```bash
-# Development
-./deploy/ecs/deploy.sh --environment dev --region us-east-1
-
-# Staging
-./deploy/ecs/deploy.sh --environment staging --region us-west-2
-
-# Production
-./deploy/ecs/deploy.sh --environment production --region eu-west-1
-```
+| Environment | Command |
+|-------------|---------|
+| Development | `./deploy/ecs/deploy.sh --environment dev --region us-east-1` |
+| Staging | `./deploy/ecs/deploy.sh --environment staging --region us-west-2` |
+| Production | `./deploy/ecs/deploy.sh --environment production --region eu-west-1` |
 
 Each environment has its own Terraform state and variables: the script works in the Terraform workspace named after the environment and reads `<environment>.tfvars`. When you run `terraform` by hand, it starts in the default workspace, where it finds none of that environment's resources or outputs. Put `TF_WORKSPACE=<environment>` in front of each command, and give `plan`, `apply` and `destroy` the environment's variables file:
 

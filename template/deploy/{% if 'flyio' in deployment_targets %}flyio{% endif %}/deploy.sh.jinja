@@ -12,7 +12,8 @@ NC='\033[0m' # No Color
 
 # Configuration
 APP_NAME="{{ project_slug_dns }}"
-REGION="${FLY_REGION:-iad}"  # Default to Washington D.C.
+# flyctl writes fly.toml with single quotes
+REGION="${FLY_REGION:-$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)}"
 ENVIRONMENT="${ENVIRONMENT:-production}"
 
 # Functions
@@ -199,11 +200,11 @@ deploy_app() {
     # Run database migrations as part of release
     print_status "Running migrations..."
 
-    # Deploy the app
+    # Deploy the app, with new Machines in the region of its database
     if [ "$ENVIRONMENT" = "production" ]; then
-        fly deploy --app "$APP_NAME" --strategy rolling --wait-timeout 300
+        fly deploy --app "$APP_NAME" --primary-region "$REGION" --strategy rolling --wait-timeout 300
     else
-        fly deploy --app "$APP_NAME" --wait-timeout 300
+        fly deploy --app "$APP_NAME" --primary-region "$REGION" --wait-timeout 300
     fi
 
     print_status "Deployment complete"

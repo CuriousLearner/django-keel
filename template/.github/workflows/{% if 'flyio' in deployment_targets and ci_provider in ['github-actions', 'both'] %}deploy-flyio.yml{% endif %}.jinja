@@ -297,6 +297,8 @@ jobs:
             flyctl apps create "$APP_NAME" --org personal
           fi
           SECRETS=$(flyctl secrets list --app "$APP_NAME")
+          # Where the preview runs; flyctl writes fly.toml with single quotes
+          REGION=$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)
 
           # Small database for the preview
           DATABASES=$(flyctl postgres list)
@@ -306,7 +308,7 @@ jobs:
             flyctl postgres create \
               --name "$APP_NAME-db" \
               --org personal \
-              --region iad \
+              --region "$REGION" \
               --initial-cluster-size 1 \
               --vm-size shared-cpu-1x \
               --volume-size 1 > /dev/null
@@ -323,7 +325,7 @@ jobs:
             flyctl redis create \
               --name "$APP_NAME-redis" \
               --org personal \
-              --region iad \
+              --region "$REGION" \
               --no-replicas > /dev/null
           fi
           if ! grep -qw REDIS_URL <<<"$SECRETS"; then

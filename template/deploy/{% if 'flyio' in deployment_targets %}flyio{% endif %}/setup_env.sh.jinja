@@ -50,16 +50,19 @@ check_env_file() {
 
 # Create environment file
 create_env_file() {
+    if [ -e "$ENV_FILE" ]; then
+        print_error "$ENV_FILE already exists and may hold the only copy of your secrets. Move it away first."
+    fi
+
     print_status "Creating $ENV_FILE..."
 
     cat > "$ENV_FILE" << 'EOF'
 # Fly.io Environment Configuration for {{ project_name }}
-# Generated on $(date)
 
 # App Configuration
 export APP_NAME="{{ project_slug_dns }}"
 export ENVIRONMENT="production"
-export FLY_REGION="iad"
+export FLY_REGION=''  # empty means primary_region in fly.toml
 
 # Django Settings
 export DJANGO_SECRET_KEY=''
@@ -92,6 +95,7 @@ export STRIPE_WEBHOOK_SECRET=''
 export CUSTOM_DOMAIN=''
 EOF
 
+    chmod 600 "$ENV_FILE"
     print_status "$ENV_FILE created. Please edit it with your values."
 }
 
@@ -111,9 +115,8 @@ interactive_setup() {
     ENVIRONMENT="${ENVIRONMENT:-production}"
 
     # Region
-    print_prompt "Enter deployment region (iad/lhr/syd/sin/etc.) [default: iad]:"
+    print_prompt "Enter deployment region (iad/lhr/syd/sin/etc.) [default: primary_region in fly.toml]:"
     read -r FLY_REGION
-    FLY_REGION="${FLY_REGION:-iad}"
 
     # Generate Django secret key
     print_prompt "Generate new Django secret key? (y/n) [default: y]:"
@@ -265,6 +268,17 @@ apply_to_fly() {
     # Check if app exists
     if ! fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_error "App $APP_NAME does not exist. Run deploy.sh first."
+    fi
+
+    # In a live app a new key signs everyone out, and the default host takes a custom domain offline
+    local live
+    live=$(fly secrets list --app "$APP_NAME")
+    if grep -qw DJANGO_SECRET_KEY <<<"$live"; then
+        print_status "Keeping the app's DJANGO_SECRET_KEY. To change it: fly secrets set DJANGO_SECRET_KEY=<new key> --app $APP_NAME"
+        DJANGO_SECRET_KEY=""
+    fi
+    if grep -qw DJANGO_ALLOWED_HOSTS <<<"$live" && [ "${DJANGO_ALLOWED_HOSTS:-}" = "$APP_NAME.fly.dev" ]; then
+        DJANGO_ALLOWED_HOSTS=""
     fi
 
     # An empty value in the file means "leave this secret alone"
