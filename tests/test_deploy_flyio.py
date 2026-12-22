@@ -331,3 +331,16 @@ def test_flyio_production_verifies_migrations(generate):
     steps = _workflow(generate(**FLY))["jobs"]["deploy-production"]["steps"]
     verify = next(s for s in steps if s.get("name") == "Verify deployment")["run"]
     assert '-C "python manage.py migrate --check"' in verify
+
+
+@pytest.mark.parametrize("use_sentry", [True, False])
+def test_flyio_sentry_release_is_optional(generate, use_sentry):
+    """Sentry is on by default, so a deploy must not fail because no auth token is configured.
+    The release step needs full history once a token is set."""
+    job = _workflow(generate(**FLY, use_sentry=use_sentry))["jobs"]["deploy-production"]
+    release = [s for s in job["steps"] if s.get("name") == "Create Sentry release"]
+    assert len(release) == use_sentry
+    assert ("SENTRY_AUTH_TOKEN" in job["env"]) is use_sentry
+    assert (job["steps"][0]["with"].get("fetch-depth") == 0) is use_sentry
+    if use_sentry:
+        assert release[0]["if"] == "success() && env.SENTRY_AUTH_TOKEN != ''"

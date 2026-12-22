@@ -149,6 +149,9 @@ jobs:
 
     env:
       FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
+      {%- if use_sentry %}
+      SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
+      {%- endif %}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -212,10 +215,9 @@ jobs:
 
       {% if use_sentry -%}
       - name: Create Sentry release
-        if: success()
+        if: success() && env.SENTRY_AUTH_TOKEN != ''
         uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
-          SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
           SENTRY_ORG: {% raw %}${{ secrets.SENTRY_ORG }}{% endraw %}
           SENTRY_PROJECT: {{ project_slug | lower }}
         with:

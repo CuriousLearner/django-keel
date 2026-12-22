@@ -240,10 +240,10 @@ fly deploy --build-arg VERSION=1.0.0
 fly platform vm-sizes
 
 # Scale to larger machine
-fly scale vm shared-cpu-2x --memory 512
+fly scale vm shared-cpu-2x --vm-memory 512{% if background_tasks in ['celery', 'both'] %} --process-group app{% endif %}
 
 # Scale to dedicated CPU
-fly scale vm dedicated-cpu-1x --memory 2048
+fly scale vm performance-1x --vm-memory 2048{% if background_tasks in ['celery', 'both'] %} --process-group app{% endif %}
 ```
 
 ### Horizontal Scaling (More Machines)
@@ -269,10 +269,10 @@ count above is the ceiling.
 fly logs
 
 # View specific machine
-fly logs -i <machine-id>
+fly logs --machine <machine-id>
 
 # Filter logs
-fly logs --grep ERROR
+fly logs --no-tail | grep ERROR
 ```
 
 ### Metrics
@@ -399,15 +399,15 @@ The GitHub Actions workflow is automatically included in your project at `.githu
 1. Get your Fly.io API token:
 
 ```bash
-fly auth token
+fly tokens create org
 ```
 
 2. Add the token to GitHub Secrets:
    - Go to Settings → Secrets → Actions
    - Add `FLY_API_TOKEN` with your token
 {%- if use_sentry %}
-   - Add `SENTRY_AUTH_TOKEN` and `SENTRY_ORG`; without them the production job fails at its
-     last step, "Create Sentry release", with the new version live
+   - Optionally add `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` to record each production deploy as
+     a Sentry release; without the token the job skips that step
 {%- endif %}
 
 The workflow gives `FLY_API_TOKEN` only to the deploy jobs and the preview steps that run
@@ -528,7 +528,7 @@ jobs:
 Get your API token:
 
 ```bash
-fly auth token
+fly tokens create org
 ```
 
 Add it to GitHub Secrets as `FLY_API_TOKEN`.
@@ -539,7 +539,7 @@ Deploy to multiple regions for low latency:
 
 ```bash
 # Add regions
-fly regions add lhr syd sin
+fly scale count 1 --region lhr,syd,sin
 
 # Deploy
 fly deploy
@@ -617,23 +617,23 @@ fly ssh console -C "python manage.py showmigrations --plan"
 
 ```bash
 # View deployment status
-fly status --all
+fly status
 
-# Force deploy
-fly deploy --force-new
+# List recent releases
+fly releases
 
-# Check build logs
-fly logs --source build
+# Rebuild the image from scratch; the build log is printed here
+fly deploy --no-cache
 ```
 
 ### High Latency
 
 ```bash
 # Add more regions
-fly regions add <region-code>
+fly scale count 1 --region <region-code>
 
 # Increase machine size
-fly scale vm shared-cpu-2x
+fly scale vm shared-cpu-2x{% if background_tasks in ['celery', 'both'] %} --process-group app{% endif %}
 ```
 
 ## Cleanup
@@ -645,7 +645,7 @@ To delete your app:
 fly apps destroy {{ project_slug_dns }}
 
 # Delete database
-fly postgres destroy <postgres-app-name>
+fly apps destroy <postgres-app-name>
 ```
 
 ## Resources

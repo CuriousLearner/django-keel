@@ -193,13 +193,8 @@ fly secrets set REDIS_URL="<private-url>" CELERY_BROKER_URL="<private-url>"
 Deploy to multiple regions for low latency worldwide:
 
 ```bash
-# Add regions
-fly regions add ams  # Amsterdam
-fly regions add gru  # São Paulo
-fly regions add syd  # Sydney
-
-# Scale to 2 machines per region
-fly scale count 2
+# Run 2 machines in each region: Amsterdam, São Paulo, Sydney
+fly scale count 2 --region ams,gru,syd
 ```
 
 Fly.io automatically routes users to the nearest region.
@@ -273,8 +268,8 @@ Fly.io automatically provisions SSL certificates.
 # Real-time logs
 fly logs
 
-# Last 100 lines
-fly logs --lines 100
+# Recent lines, without streaming
+fly logs --no-tail
 ```
 
 ### Metrics
@@ -285,7 +280,7 @@ fly dashboard
 
 # CLI metrics
 fly status
-fly vm status
+fly machine list
 ```
 
 ### Monitoring Dashboard
@@ -305,15 +300,15 @@ Access at: `https://fly.io/apps/your-app/monitoring`
 # List available VM sizes
 fly platform vm-sizes
 
-# Scale to shared-cpu-2x (2 CPU, 4GB RAM)
+# Scale to shared-cpu-2x (2 CPU, 512MB RAM); add --process-group app if you run Celery
 fly scale vm shared-cpu-2x
 ```
 
 VM Sizes:
 - **shared-cpu-1x**: 1 CPU, 256MB RAM (free tier)
-- **shared-cpu-2x**: 2 CPU, 4GB RAM
-- **dedicated-cpu-1x**: 1 vCPU, 2GB RAM
-- **dedicated-cpu-2x**: 2 vCPU, 4GB RAM
+- **shared-cpu-2x**: 2 CPU, 512MB RAM
+- **performance-1x**: 1 vCPU, 2GB RAM
+- **performance-2x**: 2 vCPU, 4GB RAM
 
 ### Horizontal Scaling
 
@@ -395,11 +390,11 @@ fly ssh console -C "python manage.py showmigrations --plan"
 
 **Error: "OOMKilled"**
 ```bash
-# Check memory usage
-fly vm status
+# Check each machine's size and memory
+fly machine list
 
 # Scale up
-fly scale vm shared-cpu-2x  # 4GB RAM
+fly scale vm shared-cpu-2x  # 512MB RAM
 ```
 
 ### SSL Certificate Issues
