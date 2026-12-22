@@ -650,6 +650,16 @@ def test_flyio_template_does_not_replace_an_env_file(generate, tmp_path):
     assert env_file.read_text() == "mine"
 
 
+def test_flyio_setup_keeps_the_previous_answers(generate, tmp_path):
+    """Running setup for a second app replaces .env.fly."""
+    project = generate(**FLY)
+    (project / ".env.fly").write_text("mine")
+    command = ["deploy/flyio/setup_env.sh", "setup"]
+    assert _run_fly_script(project, tmp_path, command, "\n\n\ny\n").returncode == 0
+    assert (project / ".env.fly.bak").read_text() == "mine"
+    assert "APP_NAME='test-project'" in (project / ".env.fly").read_text()
+
+
 @pytest.mark.parametrize(
     ("listed", "status", "deleted"),
     [

@@ -205,6 +205,12 @@ quote() {
 save_env_file() {
     print_status "Saving environment to $ENV_FILE..."
 
+    # The old answers may be the only copy of another app's secrets
+    if [ -e "$ENV_FILE" ]; then
+        mv "$ENV_FILE" "$ENV_FILE.bak"
+        print_status "Kept the previous answers in $ENV_FILE.bak"
+    fi
+
     cat > "$ENV_FILE" << EOF
 # Fly.io Environment Configuration for {{ project_name }}
 # Generated on $(date)
