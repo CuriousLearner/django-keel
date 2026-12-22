@@ -37,14 +37,14 @@ If the operator pod fails to start (especially on some local Kubernetes setups),
 
 ### Create the App Secret
 
-The manifests read `DJANGO_SECRET_KEY` from a `{{ project_slug_dns }}-secrets` Secret that they don't create, so `kubectl apply -k` never overwrites it. Create it once per namespace:
+The manifests read `DJANGO_SECRET_KEY` from a `{{ project_slug_dns }}-secrets` Secret that they don't create, so `kubectl apply -k` never overwrites it. Create it once per namespace. For Helm, skip this command: the one in [Using Helm](#using-helm) creates the same Secret with `DATABASE_URL` included.
 
 ```bash
 kubectl create secret generic {{ project_slug_dns }}-secrets \
   --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 ```
 
-Add any other secret your settings read, such as `EMAIL_HOST_PASSWORD`, with more `--from-literal` flags. The Kustomize manifests read `DATABASE_URL` from the `{{ project_slug_dns }}-pg-app` Secret that CloudNativePG generates; the Helm chart reads it from this Secret, see [Using Helm](#using-helm).
+Add any other secret your settings read, such as `EMAIL_HOST_PASSWORD`, with more `--from-literal` flags. The Kustomize manifests read `DATABASE_URL` from the `{{ project_slug_dns }}-pg-app` Secret that CloudNativePG generates.
 
 ## Quick Deploy
 
@@ -67,7 +67,7 @@ kubectl apply -k kustomize/base
 
 ### Using Helm
 
-Every pod of the chart, including the migrate hook that runs before anything else is installed, reads the `{{ project_slug_dns }}-config` ConfigMap and the `{{ project_slug_dns }}-secrets` Secret, and the chart creates neither. The chart runs no database either, so create the Secret with your PostgreSQL `DATABASE_URL` in place of the command in [Create the App Secret](#create-the-app-secret), and the ConfigMap with the same production settings as `kustomize/base/configmap.yaml`{% if cache == 'redis' or background_tasks in ['celery', 'both'] %}. The chart doesn't run Redis, so point the Redis URLs at yours{% endif %}:
+Every pod of the chart, including the migrate hook that runs before anything else is installed, reads the `{{ project_slug_dns }}-config` ConfigMap and the `{{ project_slug_dns }}-secrets` Secret, and the chart creates neither. The chart runs no database either, so create the Secret with your PostgreSQL `DATABASE_URL`, and the ConfigMap with the same production settings as `kustomize/base/configmap.yaml`{% if cache == 'redis' or background_tasks in ['celery', 'both'] %}. The chart doesn't run Redis, so point the Redis URLs at yours{% endif %}:
 
 ```bash
 kubectl create secret generic {{ project_slug_dns }}-secrets \

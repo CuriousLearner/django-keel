@@ -28,13 +28,17 @@ cp values.yaml values-prod.yaml
 # ingress host, resources, environment
 ```
 
-### 3. Install Chart
+### 3. Create the Secret and ConfigMap
+
+Every pod, including the migrate hook, reads its environment from the `your-project-secrets` Secret and the `your-project-config` ConfigMap, and the chart creates neither. Run the two `kubectl create` commands under "Using Helm" in the generated `deploy/k8s/README.md`; they list the settings your project's options need.
+
+### 4. Install Chart
 
 ```bash
 helm install your-project deploy/k8s/helm/your_project -f values-prod.yaml
 ```
 
-### 4. Upgrade
+### 5. Upgrade
 
 ```bash
 helm upgrade your-project deploy/k8s/helm/your_project -f values-prod.yaml
