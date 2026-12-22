@@ -222,7 +222,7 @@ Deployment files are created in `deploy/` directory and root:
 cd my-project
 ls deploy/
 # Output: the subdirs for your selected targets, e.g. render/ k8s/ ecs/ flyio/ ansible/
-# (the docker target is a docs-only toggle and generates no deploy/ files)
+# The docker target is a docs-only toggle and generates no deploy/ files
 ```
 
 ### 3. Follow Platform Guide
@@ -262,7 +262,7 @@ fly apps create myapp-production
 
 **Kubernetes:**
 ```bash
-# Kustomize overlays (dev and prod are generated)
+# Kustomize overlays, generated for dev and prod
 kubectl apply -k deploy/k8s/kustomize/overlays/dev
 kubectl apply -k deploy/k8s/kustomize/overlays/prod
 ```
@@ -422,13 +422,12 @@ Before deploying to production, ensure:
 
 ### From Render → AWS ECS
 
-1. **Export data:**
+1. **Export data:** first add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. Use `pg_dump` 18 or newer:
    ```bash
-   # The external URL is on the database's Info page in the Render Dashboard
-   pg_dump --dbname="$RENDER_DATABASE_URL" -n public --no-owner > backup.sql
+   pg_dump --dbname="<external-database-url>" -n public --no-owner > backup.sql
    ```
 
-2. **Restore to RDS:**
+2. **Restore to RDS:** the database is in private subnets and accepts only the app's security group, so run this inside the VPC, for example on a temporary EC2 instance with that group:
    ```bash
    psql $RDS_DATABASE_URL < backup.sql
    ```

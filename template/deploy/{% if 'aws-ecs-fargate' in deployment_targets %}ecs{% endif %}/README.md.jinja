@@ -112,7 +112,7 @@ environment      = "production"
 aws_region       = "us-east-1"
 # ECR repository is automatically created by Terraform
 # container_image is only needed if using external image
-django_secret_key = "$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')"
+django_secret_key = "$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
 django_debug      = false
 allowed_hosts    = "{{ project_slug_dns }}.example.com"
 EOF
@@ -151,7 +151,7 @@ docker push <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug_dns }}-
 
 #### 4. Migrate and Start the Services
 
-Run the migrations as in [Manual Execution](#running-migrations), then start the services on the new image:
+Run the migrations as in [Manual Execution](#running-migrations), with `production` for `{environment}`, then start the services on the new image:
 
 ```bash
 {% if background_tasks in ['celery', 'both'] -%}
@@ -370,7 +370,7 @@ create_dns_zone  = true
 # Get nameservers from Terraform output
 terraform output domain_nameservers
 
-# Update your domain registrar (e.g., Namecheap, GoDaddy) with these nameservers:
+# Update your domain registrar, such as Namecheap or GoDaddy, with these nameservers:
 # ns-123.awsdns-12.com
 # ns-456.awsdns-45.net
 # ns-789.awsdns-78.org
@@ -450,7 +450,20 @@ aws ecs describe-tasks \
   --tasks "$TASK_ARN" \
   --query 'tasks[0].containers[0].exitCode'
 ```
+{% if auth_backend in ['allauth', 'both'] %}
+**Other Commands:**
+The same task runs any management command. With the variables set above, this creates a superuser without a password:
+```bash
+aws ecs run-task \
+  --cluster {{ project_slug_dns }}-{environment}-cluster \
+  --task-definition "$MIGRATE_TASK_DEF" \
+  --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNET_IDS],securityGroups=[$SECURITY_GROUP],assignPublicIp=DISABLED}" \
+  --overrides '{"containerOverrides": [{"name": "migrate", "command": ["python", "manage.py", "createsuperuser", "--noinput", "--email", "you@example.com"]}]}'
+```
 
+Then set the password at `/accounts/password/reset/`, which sends a link by email. Do not pass `DJANGO_SUPERUSER_PASSWORD` in the overrides, because anyone who can describe the task can read them.
+{% endif %}
 **In CI/CD:**
 Migrations run automatically before deployment in the GitHub Actions workflow with:
 - Proper wait conditions (no hardcoded sleeps)

@@ -95,7 +95,7 @@ Render generates `DJANGO_SECRET_KEY` and prompts for the secrets the Blueprint m
 # Required
 DJANGO_ALLOWED_HOSTS=your-app.onrender.com
 
-# Optional (if using these features)
+# Optional, if you use these features
 AWS_ACCESS_KEY_ID=your-aws-key
 AWS_SECRET_ACCESS_KEY=your-aws-secret
 
@@ -192,10 +192,10 @@ Logical backups you trigger from the dashboard are kept for 7 days. Free databas
 
 Open your database's **Recovery** page in the dashboard and click **Create export**. The finished export appears there with a download link.
 
-You can also run `pg_dump` from your machine with the external URL from the database's **Info** page:
+You can also run `pg_dump` from your machine. The Blueprint blocks external connections, so first add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. The next Blueprint sync removes the address again. Use `pg_dump` 18 or newer, because it refuses a server newer than itself:
 
 ```bash
-pg_dump --dbname="$EXTERNAL_DATABASE_URL" -n public --no-owner > backup.sql
+pg_dump --dbname="<external-database-url>" -n public --no-owner > backup.sql
 ```
 
 ## Monitoring
@@ -203,10 +203,13 @@ pg_dump --dbname="$EXTERNAL_DATABASE_URL" -n public --no-owner > backup.sql
 ### Logs
 
 ```bash
-# Install Render CLI
+# Install the Render CLI and log in
 brew install render
+render login
+```
 
-# View logs via CLI (srv-abc123 is your service's ID)
+```bash
+# View logs via CLI, with the ID of your service
 render logs --resources srv-abc123 --tail
 
 # Or in dashboard
@@ -296,8 +299,11 @@ Deploy staging separately from production.
 ### Migration Issues
 
 **Error: "relation already exists"**
+
+To start over, download an [export](#manual-backup) first. Render keeps no backups of a deleted database.
+
 ```bash
-# Reset database (WARNING: deletes all data)
+# WARNING: deletes the database, all its data and its backups
 render pg delete your_project-db --confirm
 ```
 

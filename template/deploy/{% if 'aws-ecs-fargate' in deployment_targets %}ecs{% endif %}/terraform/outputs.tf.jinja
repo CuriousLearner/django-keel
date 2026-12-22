@@ -97,16 +97,19 @@ output "deployment_instructions" {
   value = <<-EOT
     Deployment Instructions:
 
-    1. Build and push Docker image:
+    1. Build and push Docker image, from the project root:
        aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${aws_ecr_repository.app.repository_url}
        docker build --platform linux/amd64 -t ${var.project_name} .
        docker tag ${var.project_name}:latest ${aws_ecr_repository.app.repository_url}:latest
        docker push ${aws_ecr_repository.app.repository_url}:latest
 
-    2. Run the migrations, as in "Running Migrations" in deploy/ecs/README.md
+    2. Run the migrations, as in "Manual Execution" in deploy/ecs/README.md
 
-    3. Update ECS service:
+    3. Update the ECS services:
        aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${aws_ecs_service.app.name} --force-new-deployment
+{%- if background_tasks in ['celery', 'both'] %}
+       ${join("\n   ", [for name in concat(aws_ecs_service.celery_worker[*].name, aws_ecs_service.celery_beat[*].name) : "aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${name} --force-new-deployment"])}
+{%- endif %}
 
     4. Access the application:
        ${var.domain_name != "" ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"}

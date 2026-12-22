@@ -224,13 +224,6 @@ aws ecs update-service \
   --force-new-deployment
 ```
 
-Or use Terraform directly (flat config, no modules):
-
-```bash
-cd deploy/ecs/terraform
-terraform apply
-```
-
 ## Auto-Scaling
 
 Configure in `terraform.tfvars`:
@@ -246,23 +239,7 @@ max_capacity  = 10
 
 ## Database Migrations
 
-Run migrations before deploying new tasks:
-
-```bash
-# Run the dedicated migrate task (it already runs
-# `python manage.py migrate --noinput` — no command override needed).
-# Terraform exposes this task-definition name as the `ecs_migrate_task_definition` output.
-aws ecs run-task \
-  --cluster your-project-production-cluster \
-  --task-definition your-project-production-migrate \
-  --launch-type FARGATE \
-  --network-configuration '{
-    "awsvpcConfiguration": {
-      "subnets": ["subnet-abc123"],
-      "securityGroups": ["sg-abc123"]
-    }
-  }'
-```
+Run migrations before deploying new tasks. The generated `deploy/ecs/README.md` has the commands under "Manual Execution". They look up the subnets and the security group, run the `your-project-production-migrate` task, wait for it and print its exit code, which must be 0.
 
 ## Background Workers (Celery)
 
@@ -282,8 +259,8 @@ This creates a separate Fargate service running `celery -A config worker` using 
 View logs:
 
 ```bash
-# All tasks share one log group; streams are prefixed per task
-# (app, celery-worker, celery-beat, migrate)
+# All tasks share one log group. Streams are prefixed per task:
+# app, celery-worker, celery-beat, migrate
 aws logs tail /ecs/your-project-production --follow
 
 # Filter to just the celery worker streams
@@ -399,7 +376,8 @@ Common causes:
 aws ec2 describe-security-groups \
   --group-ids sg-abc123
 
-# Verify RDS is in same VPC
+# Verify RDS is in same VPC. With Aurora, which deploy.sh uses for production,
+# the instance is your-project-production-aurora-1
 aws rds describe-db-instances \
   --db-instance-identifier your-project-production-postgres
 ```

@@ -154,11 +154,8 @@ Migrations run in the pre-deploy command (`./release.sh`), once per deploy.
 Render PostgreSQL is automatically configured.
 
 **Access Database:**
-```bash
-# Get connection string from Render dashboard
-# Or use Render's built-in shell:
-# Dashboard → Database → Shell
-```
+The Blueprint blocks external connections, so first add your IP address under **Networking** on the
+database's **Info** page. The same page shows the external URL and a ready-made `psql` command.
 
 **Backup:**
 - Render continuously backs up paid databases for point-in-time recovery: the past
@@ -352,7 +349,7 @@ Render automatically deploys on git push. No additional CI/CD needed!
 
 ### GitHub Actions (Optional)
 
-For additional checks before deploy:
+This workflow tests every push. Render deploys without waiting for it, unless the services in `render.yaml` set `autoDeployTrigger: checksPass`:
 
 ```yaml
 name: Test before deploy
