@@ -303,7 +303,7 @@ Terraform requests an ACM certificate, validates it through the new Route53 zone
 aws route53 get-hosted-zone --id <zone-id> --query DelegationSet.NameServers --output text
 ```
 
-If Terraform times out first, run it again. Then [update the service](#2-update-ecs-service), because Terraform leaves running services on their old settings.
+Before you change the nameservers, copy the domain's other records, such as MX, into the new zone, or they stop working. If Terraform times out before the certificate is issued, run it again. Then [update the service](#2-update-ecs-service), because Terraform leaves running services on their old settings.
 
 If your DNS lives elsewhere, set `create_dns_zone = false`. The first `terraform apply` then stops with an error at the HTTPS listener, because the ALB takes only an issued certificate. Add the validation records from the ACM console at your DNS provider, wait until the certificate is issued, and run `terraform apply` again. Then update the service and point your domain at the ALB:
 

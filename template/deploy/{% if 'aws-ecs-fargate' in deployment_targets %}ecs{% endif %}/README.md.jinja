@@ -385,7 +385,7 @@ aws route53 get-hosted-zone --id <zone-id> --query DelegationSet.NameServers --o
 # ns-789.awsdns-78.org
 # ns-012.awsdns-01.co.uk
 ```
-If Terraform times out first, run it again.
+Before you change the nameservers, copy the domain's other records, such as MX, into the new zone, or they stop working. If Terraform times out before the certificate is issued, run it again.
 
 **4. Certificate validation:**
 - Automatic when using Route53 (Terraform creates validation records)
