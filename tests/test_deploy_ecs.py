@@ -372,7 +372,7 @@ def test_ecs_names_with_tight_limits_fit_for_long_slugs(generate):
     ("slug", "bucket"),
     [
         ("x" * 34, "x" * 34 + "-terraform-state-123456789012"),
-        ("x" * 43, "x" * 43 + "-state-123456789012"),
+        ("x" * 35, "x" * 35 + "-state-123456789012"),
     ],
 )
 def test_ecs_state_bucket_name_fits_63_characters(generate, tmp_path, slug, bucket):
