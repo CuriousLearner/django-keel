@@ -10,12 +10,12 @@ Render is a modern Platform-as-a-Service (PaaS) that provides:
 - **Auto-deploy** - Deploy on every git push
 - **Managed services** - PostgreSQL, Redis included
 - **Automatic HTTPS** - Free SSL certificates
-- **Free tier** - Great for MVPs and side projects
+- **Free tier** - [Limited instances](https://render.com/docs/free) for trying things out, not for production
 - **Web service + Workers** - Run web and Celery in one project
 
 ## Prerequisites
 
-- Render account (free tier available)
+- Render account with a payment method; the generated Blueprint uses paid plans for the web service, the Celery worker and the database ([pricing](https://render.com/pricing))
 - GitHub repository with your Django Keel project
 - `render` selected in `deployment_targets` during generation
 
@@ -84,7 +84,7 @@ services:
 databases:
   - name: your_project-db
     databaseName: your_project
-    plan: 0.1c-256mb  # Smallest paid plan; free databases are deleted after 30 days
+    plan: 0.1c-256mb  # Smallest paid plan; free databases expire after 30 days
 ```
 
 ### 3. Add Environment Variables
@@ -340,6 +340,7 @@ Before going live:
 - [ ] Confirm the point-in-time recovery window is enough (3 days on a Hobby workspace, 7 on Pro or higher)
 - [ ] Configure custom domain with SSL
 - [ ] Test Celery workers are processing tasks
+- [ ] Set the `EMAIL_*` variables; without an SMTP server, sign-up and team invitations fail (see "Deployment" in the generated `README.md`)
 - [ ] Review security headers in `config/settings/prod.py`
 - [ ] Set up monitoring alerts
 - [ ] Document deployment process for your team
@@ -348,13 +349,13 @@ Before going live:
 
 | Feature | Render | Heroku | Railway |
 |---------|--------|--------|---------|
-| **Free Tier** | 750 hrs/month | No free tier | $5 trial credit |
+| **Free Tier** | [Limited](https://render.com/docs/free) | No free tier | [Limited](https://railway.com/pricing) |
 | **Setup** | `render.yaml` | `Procfile` | Railway UI |
 | **Database** | Separate plan, free for 30 days | Add-on ($5+) | Billed by usage |
 | **Redis** | Separate plan, free without persistence | Add-on ($3+) | Billed by usage |
 | **Auto-deploy** | ✅ Yes | ✅ Yes | ✅ Yes |
 | **Custom Domains** | ✅ Free SSL | ✅ Free SSL | ✅ Free SSL |
-| **Pricing** | $7+/month | $5-$25+/month | $5+/month |
+| **Pricing** | [Per service](https://render.com/pricing) | [Per dyno and add-on](https://www.heroku.com/pricing/) | [Plan plus usage](https://railway.com/pricing) |
 
 ## Best Practices
 

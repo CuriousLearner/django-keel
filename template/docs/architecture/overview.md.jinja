@@ -161,15 +161,15 @@ Settings are environment-specific and split across files:
 - **Configuration**: `render.yaml` blueprint
 - **Services**: Web, PostgreSQL, Redis
 - **Build**: Automated from GitHub
-- **Scaling**: Horizontal and vertical auto-scaling
+- **Scaling**: More instances by hand, or automatically in a [Pro workspace](https://render.com/docs/scaling)
 - **Best for**: MVPs, hobby projects, quick deployments
 
 {% endif -%}
 {% if 'flyio' in deployment_targets -%}
 #### Fly.io (Global Edge)
 - **Configuration**: `fly.toml`
-- **Deployment**: 30+ global regions
-- **Database**: Managed Postgres with replication
+- **Deployment**: Many global [regions](https://docs.fly.io/reference/regions)
+- **Database**: Unmanaged Fly Postgres on one machine
 - **Scaling**: Auto-scale across regions
 - **Best for**: Global apps, low latency, startups
 

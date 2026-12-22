@@ -8,8 +8,8 @@ Django Keel supports multiple deployment targets, from self-hosted Kubernetes to
 |----------|------|------------|------|----------|
 | **Kubernetes** | Self-hosted | High | Variable | Large-scale, enterprise |
 | **AWS ECS Fargate** | Managed containers | Medium | Pay-per-use | AWS ecosystem, scalable apps |
-| **Fly.io** | Global edge | Low | Free tier available | Global deployment, low latency |
-| **Render** | Platform-as-Service | Very Low | Free tier available | Quick deployment, hobby projects |
+| **Fly.io** | Global edge | Low | Pay-per-use ([pricing](https://docs.fly.io/about/pricing)) | Global deployment, low latency |
+| **Render** | Platform-as-Service | Very Low | Paid plan per service ([pricing](https://render.com/pricing)) | Quick deployment, hobby projects |
 | **AWS EC2 (Ansible)** | Self-hosted VMs | Medium | Variable | Full control, custom setup |
 | **Docker** | Containerized | Low | N/A | Any container platform |
 
@@ -66,21 +66,20 @@ The new image repository is still empty. Continue with [Start the App](../deploy
 - Automatic HTTPS and SSL
 - PostgreSQL included
 - Redis available
-- Free tier (3 VMs, 3GB DB, 160GB bandwidth)
+- Billed by usage, with a small monthly allowance on the [Free plan](https://docs.fly.io/about/free-plan), which has no Redis
 - Deploy with one command: `fly deploy`
 
 **When to use:**
 - Need global deployment
 - Want low latency worldwide
 - Quick deployment (minutes)
-- Starting small with free tier
+- Starting small and paying by usage
 - Mobile app backend
 
 **Quick start:**
 ```bash
-# fly.toml included when deployment_targets includes 'flyio'
-fly launch
-fly deploy
+# Deploy directory included when deployment_targets includes 'flyio'
+bash deploy/flyio/deploy.sh
 ```
 
 See [Fly.io Deployment](../deployment/flyio.md) for details.
@@ -93,14 +92,14 @@ See [Fly.io Deployment](../deployment/flyio.md) for details.
 - Automatic deploys on git push
 - PostgreSQL and Redis included
 - Automatic SSL certificates
-- Free tier available (spins down after 15 min)
+- [Free instances](https://render.com/docs/free) for trying things out; the generated Blueprint uses paid plans for the web service and the database
 - Zero configuration required
 
 **When to use:**
 - Hobby projects and MVPs
 - Want zero DevOps overhead
 - Auto-deploy from GitHub
-- Starting with free tier
+- Starting on small paid plans
 - Learning Django deployment
 
 **Quick start:**
@@ -153,8 +152,8 @@ See [Docker Deployment](../deployment/docker.md) for details.
 ### By Use Case
 
 **Hobby/Personal Project:**
-- Best: Render (free tier, auto-deploy)
-- Alternative: Fly.io (free tier, global edge)
+- Best: Render (small paid plans, auto-deploy)
+- Alternative: Fly.io (billed by usage, global edge)
 
 **Startup/MVP:**
 - Best: Fly.io (global, scalable)
@@ -190,21 +189,21 @@ See [Docker Deployment](../deployment/docker.md) for details.
 
 ### By Cost (Production)
 
-**Free Tier Available:**
-- Render (limited, spins down)
-- Fly.io (3 VMs, 3GB DB)
+**Limited Free Tier:**
+- Render ([limits](https://render.com/docs/free)): web services spin down when idle, and the database expires after 30 days
+- Fly.io ([limits](https://docs.fly.io/about/free-plan)): a small monthly usage allowance, without Redis
 
-**Low Cost ($10-50/month):**
-- Render Starter ($7/month)
-- Fly.io (small instance)
+**Low Cost:**
+- Render Starter ([pricing](https://render.com/pricing))
+- Fly.io (small instance, [pricing](https://docs.fly.io/about/pricing))
 - AWS ECS Fargate (small tasks)
 
-**Medium Cost ($50-200/month):**
+**Medium Cost:**
 - Fly.io (multiple regions)
 - ECS Fargate (multiple tasks)
 - AWS EC2 (small instances)
 
-**High Cost ($200+/month):**
+**High Cost:**
 - Kubernetes (multiple nodes)
 - ECS Fargate (large scale)
 - AWS EC2 (large instances)
@@ -269,26 +268,24 @@ Each deployment target generates specific files:
 
 ### From Render to Fly.io
 
-First add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. Use `pg_dump` 18 or newer:
+First deploy to Fly.io with `bash deploy/flyio/deploy.sh`, which also creates the database. On Render, add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. Use `pg_dump` 18 or newer:
 
 ```bash
 # Export database
-pg_dump --dbname="<external-database-url>" -n public --no-owner > dump.sql
+pg_dump --dbname="<external-database-url>" -n public --no-owner --no-privileges --clean --if-exists > dump.sql
 
-# Import to Fly.io
-fly postgres connect
-psql < dump.sql
+# Import to Fly.io, and enter dump.sql when it asks for a path
+bash deploy/flyio/manage_db.sh restore
 ```
 
 ### From Fly.io to ECS
 
 ```bash
-# Export from Fly.io
-fly postgres connect -a myproject-db
-pg_dump > dump.sql
+# Export from Fly.io to backups/
+bash deploy/flyio/manage_db.sh backup
 
 # Import to RDS, from a machine inside the VPC with the app security group
-psql -h <rds-endpoint> -U postgres < dump.sql
+gunzip -c backups/<backup-file>.sql.gz | psql -h <rds-endpoint> -U postgres -d myproject -v ON_ERROR_STOP=1
 ```
 
 ### From Any Platform to Kubernetes
@@ -318,7 +315,7 @@ The S3, GCS and Azure backends upload without a public ACL and link to uploads w
 ### Database
 
 - **Development**: SQLite or Docker Postgres
-- **Staging/Production**: Managed PostgreSQL (RDS, Render DB, Fly Postgres)
+- **Staging/Production**: Managed PostgreSQL (RDS, Render DB, [Fly Managed Postgres](../deployment/flyio.md#database))
 
 ## Resources
 
