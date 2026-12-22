@@ -19,10 +19,29 @@ def _step(job, name):
     return next(step for step in job["steps"] if step.get("name") == name)
 
 
-def test_ecs_alb_names_fit_32_characters_for_long_slugs(generate):
-    """ALB names allow 32 characters, so production failed for slugs over 17 characters. The
-    workflow looks the ALB up by the name Terraform gives it."""
-    slug = "customer_portal_backend_service"
+@pytest.mark.parametrize(
+    ("slug", "staging", "production"),
+    [
+        ("test_project", "test-project-staging-alb", "test-project-production-alb"),
+        (
+            "customer_portal_backend_service",
+            "customer-portal-back-staging-alb",
+            "customer-portal-b-production-alb",
+        ),
+        ("internals", "internals-staging-alb", "internals-production-alb"),
+        ("internal", "alb-internal-staging", "alb-internal-production"),
+        ("internal_tool", "alb-internal-tool-staging", "alb-internal-tool-production"),
+        (
+            "internal_billing_reports_service",
+            "alb-internal-billing-rep-staging",
+            # the hyphen at the cut stays, or this would clash with a project named internal_billing
+            "alb-internal-billing--production",
+        ),
+    ],
+)
+def test_ecs_alb_names_are_ones_aws_accepts(generate, slug, staging, production):
+    """ALB names allow 32 characters and must not begin with "internal-". The workflow looks the
+    ALB up by the name Terraform gives it."""
     project = generate(project_slug=slug, **ECS)
     alb_tf = (project / "deploy/ecs/terraform/alb.tf").read_text()
     jobs = _workflow(project)["jobs"]
@@ -31,18 +50,19 @@ def test_ecs_alb_names_fit_32_characters_for_long_slugs(generate):
         "production": _step(jobs["deploy-production"], "Verify deployment")["run"],
     }
 
-    expression = (
-        '"${substr(var.project_name, 0, 27 - length(var.environment))}-${var.environment}-alb"'
-    )
-    assert f"name               = {expression}" in alb_tf
-    names = {}
-    for environment, script in looked_up.items():
-        # what Terraform's substr gives for the rendered project_name
-        name = f"{slug.replace('_', '-')[: 27 - len(environment)]}-{environment}-alb"
+    assert "alb_project = substr(var.project_name, 0, 27 - length(var.environment))" in alb_tf
+    assert 'substr("${local.alb_project}-", 0, 9) == "internal-"' in alb_tf
+    assert '? "alb-${local.alb_project}-${var.environment}"' in alb_tf
+    assert ': "${local.alb_project}-${var.environment}-alb"' in alb_tf
+    assert "name               = local.alb_name" in alb_tf
+    for environment, expected in (("staging", staging), ("production", production)):
+        # what those Terraform expressions give for the rendered project_name
+        cut = slug.replace("_", "-")[: 27 - len(environment)]
+        internal = f"{cut}-"[:9] == "internal-"
+        name = f"alb-{cut}-{environment}" if internal else f"{cut}-{environment}-alb"
+        assert name == expected
         assert len(name) <= 32
-        assert f'--names "{name}"' in script
-        names[environment] = name
-    assert names["staging"] != names["production"]
+        assert f'--names "{name}"' in looked_up[environment]
     # The target group uses a 6-character name_prefix, so it stays within 32 characters too.
     assert 'name_prefix = substr("${var.project_name}-", 0, 6)' in alb_tf
 
@@ -107,6 +127,34 @@ def test_ecs_production_backup_completes_before_migrations(generate):
         "aws rds wait db-cluster-snapshot-available"
     )
     assert rds.index("create-db-snapshot") < rds.index("aws rds wait db-snapshot-available")
+
+
+def test_ecs_sentry_release_is_optional_and_sees_the_full_history(generate):
+    """The action fails without a token, and from the second release on it looks for the previous
+    release's commit in the git history, which a manual run from another branch may not have.
+    Each of these turned a good deploy red."""
+    project = generate(use_sentry=True, **ECS)
+    job = _workflow(project)["jobs"]["deploy-production"]
+    release = _step(job, "Create Sentry release")
+
+    assert job["env"]["SENTRY_RELEASES"] == "${{ secrets.SENTRY_AUTH_TOKEN != '' }}"
+    assert release["if"] == "env.SENTRY_RELEASES == 'true'"
+    assert release["with"]["ignore_missing"] is True
+    assert job["steps"][0]["with"] == {"persist-credentials": False, "fetch-depth": 0}
+    # the action finds the project by this slug, and nothing else tells the user to match it
+    slug = release["env"]["SENTRY_PROJECT"]
+    assert (
+        f"Sentry project whose slug is `{slug}`" in (project / "deploy/ecs/README.md").read_text()
+    )
+
+
+def test_ecs_workflow_without_sentry_has_no_release_step_or_deep_clone(generate):
+    project = generate(use_sentry=False, **ECS)
+    workflow = (project / ".github/workflows/deploy-ecs.yml").read_text()
+
+    assert "sentry" not in workflow.lower()
+    assert "fetch-depth" not in workflow
+    assert "Sentry project" not in (project / "deploy/ecs/README.md").read_text()
 
 
 def test_ecs_deploys_to_one_environment_do_not_overlap(generate):
