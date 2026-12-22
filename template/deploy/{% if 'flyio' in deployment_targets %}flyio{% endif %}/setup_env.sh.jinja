@@ -50,16 +50,18 @@ check_env_file() {
 
 # Create environment file
 create_env_file() {
+    if [ -e "$ENV_FILE" ]; then
+        print_error "$ENV_FILE already exists and may hold the only copy of your secrets. Move it away first."
+    fi
+
     print_status "Creating $ENV_FILE..."
 
     cat > "$ENV_FILE" << 'EOF'
 # Fly.io Environment Configuration for {{ project_name }}
-# Generated on $(date)
 
 # App Configuration
 export APP_NAME="{{ project_slug_dns }}"
 export ENVIRONMENT="production"
-export FLY_REGION="iad"
 
 # Django Settings
 export DJANGO_SECRET_KEY=''
@@ -92,6 +94,7 @@ export STRIPE_WEBHOOK_SECRET=''
 export CUSTOM_DOMAIN=''
 EOF
 
+    chmod 600 "$ENV_FILE"
     print_status "$ENV_FILE created. Please edit it with your values."
 }
 
@@ -109,11 +112,6 @@ interactive_setup() {
     print_prompt "Enter environment (production/staging) [default: production]:"
     read -r ENVIRONMENT
     ENVIRONMENT="${ENVIRONMENT:-production}"
-
-    # Region
-    print_prompt "Enter deployment region (iad/lhr/syd/sin/etc.) [default: iad]:"
-    read -r FLY_REGION
-    FLY_REGION="${FLY_REGION:-iad}"
 
     # Generate Django secret key
     print_prompt "Generate new Django secret key? (y/n) [default: y]:"
@@ -202,6 +200,14 @@ quote() {
 save_env_file() {
     print_status "Saving environment to $ENV_FILE..."
 
+    # The old answers may be the only copy of another app's secrets
+    if [ -e "$ENV_FILE" ]; then
+        local backup
+        backup="$ENV_FILE.$(date +%Y%m%d_%H%M%S)"
+        mv "$ENV_FILE" "$backup"
+        print_status "Kept the previous answers in $backup"
+    fi
+
     cat > "$ENV_FILE" << EOF
 # Fly.io Environment Configuration for {{ project_name }}
 # Generated on $(date)
@@ -209,7 +215,6 @@ save_env_file() {
 # App Configuration
 export APP_NAME=$(quote "$APP_NAME")
 export ENVIRONMENT=$(quote "$ENVIRONMENT")
-export FLY_REGION=$(quote "$FLY_REGION")
 
 # Django Settings
 export DJANGO_SECRET_KEY=$(quote "$DJANGO_SECRET_KEY")
@@ -265,6 +270,17 @@ apply_to_fly() {
     # Check if app exists
     if ! fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_error "App $APP_NAME does not exist. Run deploy.sh first."
+    fi
+
+    # In a live app a new key signs everyone out, and the default host takes a custom domain offline
+    local live
+    live=$(fly secrets list --app "$APP_NAME")
+    if grep -qw DJANGO_SECRET_KEY <<<"$live"; then
+        print_status "Keeping the app's DJANGO_SECRET_KEY. To change it: fly secrets set DJANGO_SECRET_KEY=<new key> --app $APP_NAME"
+        DJANGO_SECRET_KEY=""
+    fi
+    if grep -qw DJANGO_ALLOWED_HOSTS <<<"$live" && [ "${DJANGO_ALLOWED_HOSTS:-}" = "$APP_NAME.fly.dev" ]; then
+        DJANGO_ALLOWED_HOSTS=""
     fi
 
     # An empty value in the file means "leave this secret alone"

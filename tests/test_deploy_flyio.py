@@ -186,6 +186,8 @@ case "$1 $2" in
     [ "$FAKE_LIST" != error ] || exit 1
     echo " NAME"; for d in $FAKE_DATABASES; do echo " $d  org"; done ;;
   "redis status") echo "Private URL | redis://default:pw@fly-test-project-redis.upstash.io:6379" ;;
+  # flyctl needs fly.toml, and hides the release output of any region but FLY_REGION
+  "deploy --app") [ -f fly.toml ] && [ -z "$FLY_REGION" ] ;;
   "certs show") [ -n "$FAKE_CERT" ] || [ -f "$FLY_LOG.cert" ] ;;
   "certs add") [ -z "$FAKE_CERT" ] && touch "$FLY_LOG.cert" ;;
   "ssh console") case "$*" in
@@ -404,6 +406,61 @@ def _run_fly_script(project, tmp_path, command, stdin="", fake=None, **stubs):
     )
 
 
+def test_flyio_scripts_are_executable(generate):
+    """The guide runs them as ./deploy/flyio/<script>."""
+    project = generate(**FLY)
+    for script in ("deploy.sh", "manage_db.sh", "setup_env.sh"):
+        assert os.access(project / "deploy/flyio" / script, os.X_OK), script
+
+
+def _move_to_lhr(project):
+    fly_toml = project / "fly.toml"
+    # flyctl writes this file with single quotes
+    fly_toml.write_text(fly_toml.read_text().replace('"iad"', "'lhr'"))
+
+
+def _regions(calls):
+    """The region that each fly command which places something was given."""
+    return {
+        call.split(" --")[0]: re.findall(r"region (\S+)", call)
+        for call in calls
+        if call.startswith(("postgres create", "redis create", "deploy"))
+    }
+
+
+@pytest.mark.parametrize(("environment", "region"), [("staging", "iad"), ("production", "lhr")])
+def test_flyio_deploy_script_uses_the_region_of_the_app(generate, tmp_path, environment, region):
+    """The app runs in fly.toml's primary_region, but its database and Redis went to iad or to
+    the region that the setup had saved in .env.fly."""
+    project = generate(**FLY)
+    if region == "lhr":
+        _move_to_lhr(project)
+    calls, code = _run_fly_deploy(
+        project, tmp_path, "missing", args=("--env", environment), FLY_REGION="syd"
+    )
+    assert code == 0
+    assert _regions(calls) == {"postgres create": [region], "redis create": [region], "deploy": []}
+
+
+def test_flyio_deploy_script_runs_from_any_folder(generate, tmp_path):
+    project = generate(**FLY)
+    command = ["-c", f"cd / && bash '{project}/deploy/flyio/deploy.sh'"]
+    result = _run_fly_script(project, tmp_path, command, fake={"FAKE_STATUS": "missing"})
+    assert result.returncode == 0, result.stderr
+
+
+def test_flyio_preview_databases_are_in_the_region_of_the_app(generate, tmp_path):
+    project = generate(**FLY)
+    _move_to_lhr(project)
+    steps = _workflow(project)["jobs"]["preview"]["steps"]
+    run = next(s for s in steps if s.get("name") == "Create or update preview app")["run"]
+    fake = {"APP_NAME": "test-project-pr-5"}
+    result = _run_fly_script(project, tmp_path, ["-e", "-c", run], fake=fake, flyctl=FAKE_FLY)
+    assert result.returncode == 0, result.stderr
+    regions = _regions((tmp_path / "fly.log").read_text().splitlines())
+    assert regions == {"postgres create": ["lhr"], "redis create": ["lhr"]}
+
+
 DUMP_END = "--\n-- PostgreSQL database dump complete\n--\n"
 
 
@@ -502,8 +559,8 @@ def test_flyio_setup_keeps_typed_values_as_they_are(generate, tmp_path):
     project = generate(**FLY, use_sentry=True, media_storage="local-whitenoise")
     script = "deploy/flyio/setup_env.sh"
     key = r"""k3$-a$$b$#c $(touch pwned) `touch pwned` "it's" b\\s\n! & {a,b} *"""
-    # defaults for app, environment and region, own key, no domain, Sentry DSN
-    typed = f"\n\n\nn{key}\n\n~/dsn:~/x\n"
+    # defaults for app and environment, own key, no domain, Sentry DSN
+    typed = f"\n\nn{key}\n\n~/dsn:~/x\n"
     result = _run_fly_script(project, tmp_path, [script, "setup"], typed)
     assert result.returncode == 0, result.stderr
     assert _run_fly_script(project, tmp_path, [script, "apply"]).returncode == 0
@@ -511,6 +568,77 @@ def test_flyio_setup_keeps_typed_values_as_they_are(generate, tmp_path):
     assert f" DJANGO_SECRET_KEY={key} DJANGO_ALLOWED_HOSTS=" in applied
     assert " SENTRY_DSN=~/dsn:~/x --app" in applied
     assert not (project / "pwned").exists()
+
+
+@pytest.mark.parametrize(
+    ("live", "domain", "applied"),
+    [
+        ("DJANGO_SECRET_KEY DJANGO_ALLOWED_HOSTS", "", []),
+        (
+            "DJANGO_SECRET_KEY DJANGO_ALLOWED_HOSTS",
+            "example.com",
+            ["DJANGO_ALLOWED_HOSTS=test-project.fly.dev,example.com,www.example.com"],
+        ),
+        ("DJANGO_SECRET_KEY", "", ["DJANGO_ALLOWED_HOSTS=test-project.fly.dev"]),
+        ("", "", ["DJANGO_SECRET_KEY=typed", "DJANGO_ALLOWED_HOSTS=test-project.fly.dev"]),
+    ],
+)
+def test_flyio_apply_keeps_the_key_and_hosts_of_a_live_app(
+    generate, tmp_path, live, domain, applied
+):
+    """A new key signs everyone out, and the default host takes a custom domain offline."""
+    project = generate(**FLY)
+    script = "deploy/flyio/setup_env.sh"
+    _run_fly_script(project, tmp_path, [script, "setup"], f"\n\nntyped\n{domain}\n")
+    result = _run_fly_script(project, tmp_path, [script, "apply"], fake={"FAKE_SECRETS": live})
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "fly.log").read_text().splitlines()
+    assert [c for c in calls if c.startswith("secrets set")] == [
+        " ".join(
+            [
+                "secrets set DJANGO_SETTINGS_MODULE=config.settings.prod DEBUG=False",
+                *applied,
+                "--app test-project",
+            ]
+        )
+    ]
+    assert ("fly secrets set DJANGO_SECRET_KEY=" in result.stdout) is bool(live)
+
+
+def test_flyio_apply_changes_nothing_when_it_cannot_read_the_secrets(generate, tmp_path):
+    project = generate(**FLY)
+    script = "deploy/flyio/setup_env.sh"
+    _run_fly_script(project, tmp_path, [script, "setup"], "\n\ny\n")
+    fly = '#!/bin/sh\necho "$*" >> "$FLY_LOG"\n[ "$1 $2" != "secrets list" ]\n'
+    assert _run_fly_script(project, tmp_path, [script, "apply"], fly=fly).returncode != 0
+    assert "secrets set" not in (tmp_path / "fly.log").read_text()
+
+
+def test_flyio_template_does_not_replace_an_env_file(generate, tmp_path):
+    """.env.fly can hold the only copy of typed secrets."""
+    project = generate(**FLY)
+    env_file = project / ".env.fly"
+    command = ["deploy/flyio/setup_env.sh", "template"]
+    assert _run_fly_script(project, tmp_path, command).returncode == 0
+    assert env_file.stat().st_mode & 0o777 == 0o600
+    assert "$(" not in env_file.read_text()  # the heredoc is quoted, so nothing expands
+    env_file.write_text("mine")
+    assert _run_fly_script(project, tmp_path, command).returncode != 0
+    assert env_file.read_text() == "mine"
+
+
+def test_flyio_setup_keeps_the_previous_answers(generate, tmp_path):
+    """Running setup for a second app replaces .env.fly."""
+    project = generate(**FLY)
+    command = ["deploy/flyio/setup_env.sh", "setup"]
+    date = "#!/bin/sh\necho $$\n"  # a new value on every call
+    for answers in ("first app", "second app"):
+        (project / ".env.fly").write_text(answers)
+        result = _run_fly_script(project, tmp_path, command, "\n\ny\n", date=date)
+        assert result.returncode == 0
+    kept = {f.read_text() for f in project.glob(".env.fly.*")}
+    assert kept == {"first app", "second app"}
+    assert "APP_NAME='test-project'" in (project / ".env.fly").read_text()
 
 
 @pytest.mark.parametrize(

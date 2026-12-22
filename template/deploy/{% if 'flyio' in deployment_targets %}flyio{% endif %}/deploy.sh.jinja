@@ -4,6 +4,9 @@ set -euo pipefail
 # Fly.io Deployment Script for {{ project_name }}
 # This script handles the complete deployment process to Fly.io
 
+# fly.toml and the Dockerfile are in the project directory
+cd "$(dirname "$0")/../.."
+
 # Color output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -12,7 +15,10 @@ NC='\033[0m' # No Color
 
 # Configuration
 APP_NAME="{{ project_slug_dns }}"
-REGION="${FLY_REGION:-iad}"  # Default to Washington D.C.
+# Where every `fly deploy` runs the app; flyctl writes fly.toml with single quotes
+REGION=$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)
+# flyctl reads this too, and then shows the migration output of that region only
+unset FLY_REGION
 ENVIRONMENT="${ENVIRONMENT:-production}"
 
 # Functions
@@ -289,10 +295,6 @@ while [[ $# -gt 0 ]]; do
             APP_NAME="$2"
             shift 2
             ;;
-        --region)
-            REGION="$2"
-            shift 2
-            ;;
         --env|--environment)
             ENVIRONMENT="$2"
             shift 2
@@ -301,15 +303,19 @@ while [[ $# -gt 0 ]]; do
             CUSTOM_DOMAIN="$2"
             shift 2
             ;;
+        --region)
+            print_error "--region is gone. Everything is created in primary_region from fly.toml ($REGION). If the app already runs, just remove --region. Its Machines don't move, so leave fly.toml as it is."
+            ;;
         --help)
             echo "Usage: $0 [options]"
             echo ""
             echo "Options:"
             echo "  --app NAME           App name (default: $APP_NAME)"
-            echo "  --region REGION      Deployment region (default: $REGION)"
             echo "  --env ENVIRONMENT    Environment (production/staging, default: production)"
             echo "  --custom-domain DOMAIN  Custom domain to configure"
             echo "  --help               Show this help message"
+            echo ""
+            echo "Everything is created in primary_region from fly.toml: $REGION"
             exit 0
             ;;
         *)

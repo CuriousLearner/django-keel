@@ -279,6 +279,11 @@ def test_ecs_deploy_script_runs_every_aws_call_in_the_chosen_region(generate, tm
     assert set(regions) == {"region eu-west-1 eu-west-1"}
 
 
+def test_ecs_deploy_script_is_executable(generate):
+    """The guide runs it as ./deploy/ecs/deploy.sh."""
+    assert os.access(generate(**ECS) / "deploy/ecs/deploy.sh", os.X_OK)
+
+
 def test_ecs_deploy_script_offers_no_rollback(generate):
     """The task definitions deploy.sh deploys run the mutable :latest tag, so moving a service
     to an earlier revision restarted the build it was meant to undo."""
