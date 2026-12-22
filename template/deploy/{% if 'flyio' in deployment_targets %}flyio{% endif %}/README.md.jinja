@@ -39,13 +39,15 @@ This directory contains complete deployment automation for Fly.io:
 - **`deploy.sh`** - Main deployment script with full automation
 - **`setup_env.sh`** - Interactive environment configuration
 - **`manage_db.sh`** - Database management utilities
-- **`.github/workflows/deploy-flyio.yml`** - GitHub Actions CI/CD pipeline (automatically placed by template)
+{% if ci_provider in ['github-actions', 'both'] -%}
+- **`.github/workflows/deploy-flyio.yml`** - GitHub Actions CI/CD pipeline
+{% endif -%}
 - **`fly.toml`** - Fly.io application configuration (in project root)
 
 ## Quick Start
 
-App names are unique across Fly.io. If `{{ project_slug_dns }}` is taken, replace it in `fly.toml`, in
-the scripts in this directory and, if you use it, in the GitHub Actions workflow.
+App names are unique across Fly.io. If `{{ project_slug_dns }}` is taken, replace it in `fly.toml`
+and in the scripts in this directory{% if ci_provider in ['github-actions', 'both'] %}, and in the GitHub Actions workflow if you use it{% endif %}.
 
 To run outside `iad`, change `primary_region` in `fly.toml` before the first deploy, because Machines
 that already run don't move. The scripts put the database{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis{% endif %} there too.
@@ -427,11 +429,12 @@ volume with `fly volumes list -a {{ project_slug_dns }}-db`), and restore one in
 `fly postgres create --snapshot-id <snapshot id>`. `fly postgres backup` is not used
 because it needs `fly postgres backup enable` and a primary with at least 512MB of memory.
 
+{% if ci_provider in ['github-actions', 'both'] -%}
 ## CI/CD with GitHub Actions
 
 ### Setup
 
-The GitHub Actions workflow is automatically included in your project at `.github/workflows/deploy-flyio.yml` when you select Fly.io as a deployment target.
+The GitHub Actions workflow is `.github/workflows/deploy-flyio.yml`.
 
 1. Get your Fly.io API token:
 
@@ -485,6 +488,13 @@ graph LR
     Prod[Merge to Production] --> Deploy[Deploy Production]
 ```
 
+{% else -%}
+## CI/CD
+
+`.gitlab-ci.yml` runs the checks and pushes the image to GitLab's registry, but doesn't deploy. Deploy
+with `./deploy/flyio/deploy.sh`.
+
+{% endif -%}
 ## Health Monitoring
 
 The generated project serves `/health/alive/` and `/health/health/` (with a
@@ -533,39 +543,6 @@ This will:
 1. Add SSL certificate
 2. Update DJANGO_ALLOWED_HOSTS
 3. Show DNS configuration
-
-## Previous Documentation
-
-### GitHub Actions (Manual)
-
-```yaml
-name: Deploy to Fly.io
-
-on:
-  push:
-    branches: [main]
-
-jobs:
-  deploy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
-
-      - name: Deploy to Fly.io
-        run: flyctl deploy --remote-only
-        env:
-          FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
-```
-
-Get your API token:
-
-```bash
-fly tokens create org
-```
-
-Add it to GitHub Secrets as `FLY_API_TOKEN`.
 
 ## Multi-Region Deployment
 

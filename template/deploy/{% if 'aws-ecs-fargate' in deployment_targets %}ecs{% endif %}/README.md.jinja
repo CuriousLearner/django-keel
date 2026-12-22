@@ -10,7 +10,9 @@ This directory contains a complete implementation for deploying to AWS ECS Farga
 
 - **Complete Terraform Configuration**: Full IaC setup with modular architecture
 - **Automated Deployment Script**: One-command deployment with `deploy.sh`
+{% if ci_provider in ['github-actions', 'both'] -%}
 - **CI/CD Pipeline**: GitHub Actions workflow with automatic rollback
+{% endif -%}
 - **Networking**: VPC with public/private subnets, NAT gateways, and VPC endpoints
 - **Database Options**: RDS PostgreSQL or Aurora Serverless v2
 - **Storage**: S3 bucket for media files with encryption (static served by WhiteNoise)
@@ -26,20 +28,19 @@ This directory contains a complete implementation for deploying to AWS ECS Farga
 ```
 ecs/
 ├── deploy.sh                    # Main deployment script
-├── terraform/
-│   ├── main.tf                  # Main Terraform configuration
-│   ├── variables.tf             # Input variables
-│   ├── outputs.tf               # Output values
-│   ├── network.tf               # VPC and networking
-│   ├── ecs.tf                   # ECS cluster, services, and auto-scaling
-│   ├── alb.tf                   # Application Load Balancer
-│   ├── database.tf              # RDS/Aurora configuration
-│   ├── storage.tf               # S3 and Redis
-│   ├── security.tf              # Security groups, secrets, and Route53
-│   ├── ecr.tf                   # Container registry
-│   ├── monitoring.tf            # CloudWatch alarms and dashboard
-│   └── terraform.tfvars.example # Example variables file
-└── ../../.github/workflows/deploy-ecs.yml   # GitHub Actions CI/CD
+└── terraform/
+    ├── main.tf                  # Main Terraform configuration
+    ├── variables.tf             # Input variables
+    ├── outputs.tf               # Output values
+    ├── network.tf               # VPC and networking
+    ├── ecs.tf                   # ECS cluster, services, and auto-scaling
+    ├── alb.tf                   # Application Load Balancer
+    ├── database.tf              # RDS/Aurora configuration
+    ├── storage.tf               # S3 and Redis
+    ├── security.tf              # Security groups, secrets, and Route53
+    ├── ecr.tf                   # Container registry
+    ├── monitoring.tf            # CloudWatch alarms and dashboard
+    └── terraform.tfvars.example # Example variables file
 ```
 
 ## Prerequisites
@@ -188,7 +189,10 @@ Options:
 7. **Generate tfvars** - Create Terraform variables file
 8. **Destroy** - Remove all infrastructure
 
-The script pushes each build as `:latest` (and as `--image-tag`, if given), and the task definitions it deploys all run `:latest`, so it has no rollback: an earlier revision would start the same build again. The GitHub Actions workflow registers a revision for each commit's image and rolls the web service back by itself when a production deploy fails its checks. To roll back by hand, move {% if background_tasks in ['celery', 'both'] %}each service (`app`, `celery-worker` and `celery-beat`){% else %}the `app` service{% endif %} to an earlier revision the workflow registered:
+The script pushes each build as `:latest` (and as `--image-tag`, if given), and the task definitions it deploys all run `:latest`, so it has no rollback: an earlier revision would start the same build again. To go back to an earlier version, check out its commit, build and push it (option 2) and update the service (option 4). Migrations that already ran are not reverted.
+
+{% if ci_provider in ['github-actions', 'both'] -%}
+The GitHub Actions workflow registers a revision for each commit's image and rolls the web service back by itself when a production deploy fails its checks. To roll back one of its deploys by hand, move {% if background_tasks in ['celery', 'both'] %}each service (`app`, `celery-worker` and `celery-beat`){% else %}the `app` service{% endif %} to an earlier revision the workflow registered:
 
 ```bash
 aws ecs update-service \
@@ -197,6 +201,7 @@ aws ecs update-service \
   --task-definition {{ project_slug_dns }}-{environment}-app:<revision>
 ```
 
+{% endif -%}
 ### Command Line Options
 
 ```bash
@@ -307,7 +312,7 @@ The ECS task definition includes:
 - **Health Check**: `/health/alive/` endpoint
 - **Logging**: CloudWatch Logs
 
-Every deploy registers a new task definition revision with the image it ships, so Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: the GitHub Actions workflow builds on the newest revision, and `deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages. After a `terraform apply` by hand, the `update-service` commands in [step 4](#4-migrate-and-start-the-services) do that, with your environment's name in place of `production`.
+Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: {% if ci_provider in ['github-actions', 'both'] %}the GitHub Actions workflow builds on the newest revision, and {% endif %}`deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages. After a `terraform apply` by hand, the `update-service` commands in [step 4](#4-migrate-and-start-the-services) do that, with your environment's name in place of `production`.
 
 ### Auto Scaling
 
@@ -474,12 +479,14 @@ aws ecs run-task \
 
 Then set the password at `/accounts/password/reset/`, which sends a link by email. That needs the mail server described under [Deployment](../../README.md#deployment) in the project README, and the [custom domain](#https-and-custom-domain), because the form works only over HTTPS. Do not pass `DJANGO_SUPERUSER_PASSWORD` in the overrides, because anyone who can describe the task can read them.
 {% endif %}
+{% if ci_provider in ['github-actions', 'both'] -%}
 **In CI/CD:**
 Migrations run automatically before deployment in the GitHub Actions workflow with:
 - Proper wait conditions (no hardcoded sleeps)
 - Exit code validation
 - Automatic rollback on failure
 
+{% endif -%}
 ## Monitoring
 
 ### CloudWatch Alarms
@@ -544,6 +551,7 @@ aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --log-stream-na
 
 ## CI/CD Integration
 
+{% if ci_provider in ['github-actions', 'both'] -%}
 ### GitHub Actions
 
 The included workflow (`.github/workflows/deploy-ecs.yml`) provides:
@@ -597,6 +605,10 @@ Production deploys create a Sentry release when `SENTRY_AUTH_TOKEN` is set, name
 - `production` branch → Deploy to production
 - Manual workflow dispatch → Choose environment
 
+{% else -%}
+`.gitlab-ci.yml` runs the checks and pushes the image to GitLab's registry, but doesn't deploy. Deploy with `deploy.sh`.
+
+{% endif -%}
 ## Cost Optimization
 
 Tips for reducing costs:

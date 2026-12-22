@@ -1210,13 +1210,20 @@ def test_billing_decorators_absent_in_basic_mode(generate):
 
 
 def test_gitlab_ci_skips_github_deploy_workflows(generate):
-    """GitHub deploy workflows and Dependabot should not generate for GitLab-only CI."""
-    project = generate(ci_provider="gitlab-ci", deployment_targets=["flyio", "aws-ecs-fargate"])
+    """GitHub deploy workflows and Dependabot should not generate for GitLab-only CI, and the
+    deploy guides should not describe them."""
+    project = generate(
+        ci_provider="gitlab-ci", deployment_targets=["flyio", "aws-ecs-fargate", "render"]
+    )
 
     assert (project / ".gitlab-ci.yml").exists()
     assert not (project / ".github/workflows/deploy-flyio.yml").exists()
     assert not (project / ".github/workflows/deploy-ecs.yml").exists()
     assert not (project / ".github/dependabot.yml").exists()
+    guides = list((project / "deploy").glob("*/README.md"))
+    assert len(guides) == 3
+    for guide in guides:
+        assert "GitHub Actions" not in guide.read_text(), guide
 
 
 def test_ecs_aws_names_use_hyphenated_slug(generate):

@@ -371,7 +371,7 @@ resource "aws_ecs_service" "app" {
 
   tags = local.common_tags
 
-  # Every deploy registers a new task definition revision and moves the service to it
+  # Deploys move the service to another task definition; Terraform must not move it back
   lifecycle {
     ignore_changes = [desired_count, task_definition]
   }

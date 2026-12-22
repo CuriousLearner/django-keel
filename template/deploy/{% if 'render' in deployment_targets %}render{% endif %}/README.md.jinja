@@ -6,7 +6,7 @@ Deploy {{ project_name }} to Render for simple, scalable hosting with auto-deplo
 
 Render provides:
 
-- **Simple Deployment**: Deploy from GitHub with one click
+- **Simple Deployment**: Deploy from GitHub or GitLab with one click
 - **Auto Deploy**: Automatic deploys on git push
 - **Managed Services**: PostgreSQL, Redis included
 - **SSL/HTTPS**: Automatic SSL certificates
@@ -25,7 +25,7 @@ Render provides:
 
 The `render.yaml` file in your project root defines all services.
 
-1. **Push to GitHub**
+1. **Push your code**
    ```bash
    git push origin main
    ```
@@ -33,7 +33,7 @@ The `render.yaml` file in your project root defines all services.
 2. **Connect to Render**
    - Go to [Render Dashboard](https://dashboard.render.com/)
    - Click "New" → "Blueprint"
-   - Connect your GitHub repository
+   - Connect your repository
    - Select `render.yaml`
    - Click "Apply"
 
@@ -342,37 +342,8 @@ Note: You'll need to deploy Temporal server separately (Temporal Cloud recommend
 
 ## CI/CD
 
-Render automatically deploys on git push. No additional CI/CD needed!
-
-### GitHub Actions (Optional)
-
-This workflow tests every push. Render deploys without waiting for it, unless the services in `render.yaml` set `autoDeployTrigger: checksPass`:
-
-```yaml
-name: Test before deploy
-
-on:
-  push:
-    branches: [main]
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '{{ python_version }}'
-{%- if dependency_manager == 'uv' %}
-      - run: pip install uv
-      - run: uv sync --frozen --all-extras
-      - run: uv run pytest
-{%- else %}
-      - run: pip install poetry
-      - run: poetry install
-      - run: poetry run pytest
-{%- endif %}
-```
+Render deploys each push to the linked branch. It doesn't wait for the project's CI, unless the services in
+`render.yaml` set `autoDeployTrigger: checksPass`.
 
 ## Development vs Production
 
