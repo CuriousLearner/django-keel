@@ -429,12 +429,7 @@ SIMPLE_JWT = {
 
 {% if background_tasks in ['celery', 'both'] -%}
 # Celery
-{% if cache == 'redis' -%}
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/1")
-{% else -%}
-# No Redis in this project: the broker must be provided explicitly.
-CELERY_BROKER_URL = env("CELERY_BROKER_URL")
-{% endif -%}
 CELERY_RESULT_BACKEND = "django-db"
 CELERY_CACHE_BACKEND = "django-cache"
 CELERY_TASK_TRACK_STARTED = True
