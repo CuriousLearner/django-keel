@@ -1,8 +1,9 @@
 [pytest]
-DJANGO_SETTINGS_MODULE = config.settings.test
 python_files = tests.py test_*.py *_tests.py
 python_functions = test_*
 addopts =
+    # DJANGO_SETTINGS_MODULE in this file would lose to the one that .env sets in the dev container.
+    --ds=config.settings.test
     --verbose
     --strict-markers
     --tb=short

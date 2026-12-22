@@ -20,13 +20,9 @@ pytestmark = [
 
 
 @pytest.fixture(autouse=True)
-def stripe_mock(monkeypatch{% if stripe_mode == 'advanced' %}, settings{% endif %}):
+def stripe_mock(monkeypatch):
     monkeypatch.setattr(stripe, "api_base", STRIPE_MOCK_URL)
-    {% if stripe_mode == 'advanced' -%}
-    settings.STRIPE_SECRET_KEY = settings.STRIPE_TEST_SECRET_KEY = "sk_test_" + "x" * 24
-    {% else -%}
-    monkeypatch.setattr(stripe, "api_key", "sk_test_123")
-    {% endif %}
+
 
 @pytest.mark.parametrize(
     "call",

@@ -98,9 +98,9 @@ class CheckoutView(LoginRequiredMixin, View):
         # A second subscription would bill twice, and this app only shows or cancels the first,
         # so until it has ended the customer manages it, or fixes its payment, in the portal.
         {% if stripe_mode == 'advanced' -%}
-        subscriptions = Subscription.objects.filter(customer__subscriber=request.user).exclude(
-            stripe_data__status__in=["canceled", "incomplete_expired"]
-        )
+        subscriptions = Subscription.objects.filter(
+            customer__subscriber=request.user, livemode=settings.STRIPE_LIVE_MODE
+        ).exclude(stripe_data__status__in=["canceled", "incomplete_expired"])
         {%- else -%}
         subscriptions = Subscription.objects.filter(customer__user=request.user).exclude(
             status__in=["canceled", "incomplete_expired"]

@@ -10,6 +10,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 {% else -%}
 {% if use_teams -%}
+from django.conf import settings
 from django.db import transaction
 {% endif -%}
 from django.dispatch import receiver
@@ -239,7 +240,8 @@ def handle_checkout_session_completed(sender, event, **kwargs):
 
     # Link subscription to user/team
 {% if use_teams %}
-    if session.get("metadata", {}).get("team_id"):
+    # A site that went live can still receive test checkouts, which must not replace its live link.
+    if session.get("metadata", {}).get("team_id") and event.livemode == settings.STRIPE_LIVE_MODE:
         try:
             team = Team.objects.get(id=session["metadata"]["team_id"])
             subscription = Subscription.objects.get(id=session["subscription"])

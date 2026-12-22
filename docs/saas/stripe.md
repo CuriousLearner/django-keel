@@ -718,11 +718,12 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 ### Production Checklist
 
 - [ ] Switch to live API keys (`pk_live_...`, `sk_live_...`)
+- [ ] In basic mode, delete the `StripeCustomer` rows from test mode, because live keys can't use them (advanced mode ignores test customers and subscriptions by itself)
 - [ ] Configure production webhook endpoint
 - [ ] Test webhooks with the Stripe CLI: `stripe listen --forward-to localhost:8000/billing/webhook/stripe/` (basic) or `python manage.py stripe_listen` (advanced)
 - [ ] Enable Stripe Radar for fraud protection
 - [ ] Set up billing email notifications
-- [ ] Choose which [payment methods](https://dashboard.stripe.com/settings/payment_methods) checkout offers
+- [ ] Choose which [payment methods](https://dashboard.stripe.com/settings/payment_methods) checkout offers. With bank debits such as ACH, Stripe can make a subscription `active` [before the money arrives](https://docs.stripe.com/billing/subscriptions/overview#delayed-payment-confirmation), and the app gives access on `active`
 - [ ] Configure customer portal settings
 - [ ] Test with production Stripe account
 - [ ] Set up monitoring for failed payments
