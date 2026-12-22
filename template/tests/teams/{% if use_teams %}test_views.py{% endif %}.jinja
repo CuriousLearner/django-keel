@@ -1,4 +1,7 @@
 """Tests for teams views."""
+{% if auth_backend in ['allauth', 'both'] -%}
+import re
+{% endif -%}
 {% if use_stripe and stripe_mode == 'advanced' -%}
 from unittest.mock import patch
 
@@ -289,6 +292,31 @@ class TestTeamInvitationViews:
             team=team,
             user=user
         ).exists()
+
+{%- if auth_backend in ['allauth', 'both'] %}
+
+    def test_invitee_without_an_account_joins_after_signing_up(
+        self, client, team, team_owner, mailoutbox
+    ):
+        """Signing up and confirming the address leads back to the invitation."""
+        invitation = TeamInvitation.objects.create(
+            team=team, email="new@example.com", invited_by=team_owner
+        )
+        accept_url = reverse("teams:invitation_accept", kwargs={"token": invitation.token})
+        password = "a-Long-pass-9931"
+
+        client.post(
+            f"/accounts/signup/?next={accept_url}",
+            {"email": invitation.email, "password1": password, "password2": password},
+        )
+        confirm_url = re.search(r"/accounts/confirm-email/\S+", mailoutbox[-1].body).group()
+        response = client.post(confirm_url)
+
+        assert response.url == accept_url
+        client.get(accept_url)
+        assert team.has_member(User.objects.get(email=invitation.email))
+
+{%- endif %}
 
     def test_accept_invitation_for_deleted_team(self, client, user, team, team_owner):
         """A soft-deleted team's pending invitations can no longer be accepted."""
