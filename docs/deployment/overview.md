@@ -6,7 +6,7 @@ Django Keel provides production-ready deployment configurations for 6 platforms.
 
 | Platform | Best For | Complexity | Monthly Cost* | Auto-Scale | Documentation |
 |----------|----------|------------|---------------|------------|---------------|
-| **Render** | MVPs, hobby projects | ⭐ Easy | $7-50 | ✅ Yes | [Guide](render.md) |
+| **Render** | MVPs, hobby projects | ⭐ Easy | Web service and database each on a paid plan ([pricing](https://render.com/pricing)) | ✅ Yes | [Guide](render.md) |
 | **Fly.io** | Global apps, startups | ⭐⭐ Medium | $10-100 | ✅ Yes | [Guide](flyio.md) |
 | **Docker** | Any platform | ⭐⭐ Medium | Varies | Platform-dependent | [Guide](docker.md) |
 | **AWS EC2** | Full control, on-premise style | ⭐⭐⭐ Advanced | $50-200 | Manual setup | [Guide](aws-ec2.md) |
