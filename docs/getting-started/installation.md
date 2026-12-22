@@ -72,13 +72,16 @@ git reset --hard && git clean -fd
 ### Projects generated before 0.2.0
 
 These projects saved a temporary folder as the template's address, so an update
-stops with `Updating is only supported in git-tracked templates.` Set these two
-lines in `.copier-answers.yml`, and commit the change:
+stops with `Updating is only supported in git-tracked templates.` They also
+didn't save every answer. Repair `.copier-answers.yml` first: set the first two
+lines below, and add the last two with what your project uses now.
 
 ```yaml
 _src_path: gh:CuriousLearner/django-keel
 git_repository_url: "" # or your repository's address
+django_version: "6.0" # the version in your pyproject.toml
+frontend_bundling: vite # or cdn; only used by the HTMX frontend
 ```
 
-Then update as above, and check every answer that Copier offers, because these
-projects didn't save all of them.
+If another answer is empty, or contains a colon or a `#`, put it in quotes too,
+for example `author_name: ""`. Then commit the change and update as above.
