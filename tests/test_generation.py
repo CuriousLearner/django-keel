@@ -559,14 +559,24 @@ def test_update_keeps_jwt_alone_and_warns(template_dir, tmp_path, copier_answers
     commit_all(template)
 
     project = tmp_path / "project"
-    options = {"defaults": True, "unsafe": True, "overwrite": True, "skip_tasks": True}
     # overwrite skips the refusal, which stands in for a project generated before it existed
     answers = {**copier_answers, "auth_backend": "jwt", "use_teams": True}
-    run_copy(str(template), str(project), data=answers, vcs_ref="HEAD", **options)
+    run_copy(
+        str(template),
+        str(project),
+        data=answers,
+        vcs_ref="HEAD",
+        defaults=True,
+        unsafe=True,
+        overwrite=True,
+        skip_tasks=True,
+    )
     commit_all(project)
     capsys.readouterr()
 
-    run_update(str(project), vcs_ref="HEAD", **options)
+    run_update(
+        str(project), vcs_ref="HEAD", defaults=True, unsafe=True, overwrite=True, skip_tasks=True
+    )
 
     saved = yaml.safe_load((project / ".copier-answers.yml").read_text())
     assert (saved["auth_backend"], saved["use_teams"]) == ("jwt", True)
