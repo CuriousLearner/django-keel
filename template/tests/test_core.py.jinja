@@ -328,7 +328,7 @@ def test_anonymous_api_throttle_counts_forwarded_client(client, settings, prod_s
             headers={"x-forwarded-for": f"10.0.0.{i}, 198.51.100.7"},
         ).status_code
 {% else -%}
-        client.get("/api/", headers={"x-forwarded-for": f"10.0.0.{i}, 198.51.100.7"}).status_code
+        client.get("/api/docs/", headers={"x-forwarded-for": f"10.0.0.{i}, 198.51.100.7"}).status_code
 {% endif -%}
         for i in range(101)
     ]

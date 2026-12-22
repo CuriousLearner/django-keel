@@ -108,6 +108,30 @@ def test_render_build_bundles_vite_assets_before_collectstatic(generate):
     assert build.index("npm run build") < build.index("collectstatic")
 
 
+def test_render_database_is_not_on_the_free_plan(generate):
+    """Render deletes free Postgres databases, with their data, 30 days after creation plus a
+    grace period, and never backs them up."""
+    project = generate(**RENDER)
+    databases = yaml.safe_load((project / "render.yaml").read_text())["databases"]
+    assert [db["plan"] for db in databases] == ["0.1c-256mb"]
+
+
+@pytest.mark.parametrize(
+    "stripe_mode,secret", [("basic", "STRIPE_WEBHOOK_SECRET"), ("advanced", None)]
+)
+def test_render_asks_only_for_the_webhook_secret_settings_read(generate, stripe_mode, secret):
+    """Basic mode reads STRIPE_WEBHOOK_SECRET; dj-stripe keeps each endpoint's secret in the
+    database, so advanced mode reads none."""
+    project = generate(use_stripe=True, stripe_mode=stripe_mode, **RENDER)
+    env = _env_vars(_web(project))
+    readme = (project / "deploy/render/README.md").read_text()
+    assert "DJSTRIPE_WEBHOOK_SECRET" not in env
+    assert "DJSTRIPE_WEBHOOK_SECRET" not in readme
+    if secret:
+        assert secret in env
+        assert f"{secret}=" in readme
+
+
 def test_render_workers_share_web_configuration(generate):
     """Workers sign with the web's secret key and get every setting except web-only ones."""
     project = generate(**RENDER_ALL)
