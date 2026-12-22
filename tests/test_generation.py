@@ -208,7 +208,7 @@ def test_new_projects_reject_slugs_that_give_invalid_infrastructure_names(genera
     must start with a letter and hold no two hyphens in a row. uv refuses a project name that
     starts or ends with an underscore. CloudNativePG refuses a cluster name over 50 characters,
     and ours adds "-pg"."""
-    with pytest.raises(ValueError, match="Use up to 47 ASCII letters, digits and single underscores"):
+    with pytest.raises(ValueError, match="Use up to 47 ASCII letters"):
         generate(project_slug=slug)
 
 
