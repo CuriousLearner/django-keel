@@ -154,6 +154,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          {%- if use_sentry %}
+          fetch-depth: 0  # the Sentry release step looks up the previous release's commit
+          {%- endif %}
 
       - name: Setup Fly.io CLI
         uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
@@ -188,8 +191,8 @@ jobs:
           # Run deployment checks
           flyctl ssh console --app {{ project_slug_dns }} -C "python manage.py check --deploy"
 
-          # Check migrations
-          flyctl ssh console --app {{ project_slug_dns }} -C "python manage.py showmigrations --list | grep '\[X\]'"
+          # Fail if a migration is unapplied
+          flyctl ssh console --app {{ project_slug_dns }} -C "python manage.py migrate --check"
 
       - name: Scale production
         id: scale

@@ -405,6 +405,10 @@ fly auth token
 2. Add the token to GitHub Secrets:
    - Go to Settings → Secrets → Actions
    - Add `FLY_API_TOKEN` with your token
+{%- if use_sentry %}
+   - Add `SENTRY_AUTH_TOKEN` and `SENTRY_ORG`; without them the production job fails at its
+     last step, "Create Sentry release", with the new version live
+{%- endif %}
 
 The workflow gives `FLY_API_TOKEN` only to the deploy jobs and the preview steps that run
 `flyctl`; the test job, which runs the pull request's code, never sees it. Preview deploys
@@ -606,8 +610,7 @@ fly config display
 fly secrets list
 
 # Test connection
-fly ssh console
-python manage.py dbshell
+fly ssh console -C "python manage.py showmigrations --plan"
 ```
 
 ### Deployment Fails

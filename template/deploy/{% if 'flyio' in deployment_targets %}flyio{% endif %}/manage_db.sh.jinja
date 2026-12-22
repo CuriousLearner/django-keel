@@ -228,9 +228,9 @@ restore_local_backup() {
 run_migrations() {
     print_status "Running database migrations..."
 
-    # Show pending migrations
-    print_status "Checking for pending migrations..."
-    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan | grep '\[ \]'" || true
+    # -C runs its command without a shell, so it can't contain pipes or redirects
+    print_status "Migration plan ([ ] is pending):"
+    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan"
 
     # Run migrations
     fly ssh console -a "$APP_NAME" -C "python manage.py migrate --noinput"
@@ -242,7 +242,7 @@ run_migrations() {
 create_superuser() {
     print_status "Creating Django superuser..."
 
-    fly ssh console -a "$APP_NAME" -C "python manage.py createsuperuser"
+    fly ssh console -a "$APP_NAME" --pty -C "python manage.py createsuperuser"
 }
 
 # Database shell
@@ -256,7 +256,7 @@ db_shell() {
 django_shell() {
     print_status "Opening Django shell..."
 
-    fly ssh console -a "$APP_NAME" -C "python manage.py shell"
+    fly ssh console -a "$APP_NAME" --pty -C "python manage.py shell"
 }
 
 # Reset database
@@ -293,13 +293,9 @@ check_status() {
 
     echo ""
 
-    # Django database status
-    print_status "Django database check..."
-    fly ssh console -a "$APP_NAME" -C "python manage.py check --database default"
-
-    # Check migrations
+    # Reads the migrations table, so it fails when the app can't reach the database
     print_status "Migration status..."
-    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan | tail -20"
+    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan"
 }
 
 # Export data (Django fixtures)
@@ -326,11 +322,7 @@ import_data() {
 
     print_status "Importing Django data from fixtures..."
 
-    # Copy file to remote
-    cat "$fixture_file" | fly ssh console -a "$APP_NAME" -C "cat > /tmp/import.json"
-
-    # Load fixtures
-    fly ssh console -a "$APP_NAME" -C "python manage.py loaddata /tmp/import.json"
+    fly ssh console -a "$APP_NAME" -C "python manage.py loaddata --format=json -" < "$fixture_file"
 
     print_status "Data imported successfully"
 }

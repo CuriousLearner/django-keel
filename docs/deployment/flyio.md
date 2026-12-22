@@ -388,8 +388,7 @@ uv pip compile pyproject.toml -o requirements.txt
 fly secrets list | grep DATABASE
 
 # Test connection
-fly ssh console
-python manage.py dbshell
+fly ssh console -C "python manage.py showmigrations --plan"
 ```
 
 ### Memory Issues

@@ -1,6 +1,8 @@
 """Fly.io deploy config: fly.toml, deploy/flyio/deploy.sh and the GitHub Actions deploy workflow."""
 
 import os
+import re
+import shlex
 import subprocess
 import tomllib
 from pathlib import Path
@@ -301,3 +303,31 @@ def test_flyio_rollback_skips_a_failed_scale_and_says_when_it_cannot_run(generat
     previous = next(s for s in steps if s.get("id") == "previous")
     assert f"steps.{scale['id']}.outcome != 'failure'" in rollback["if"]
     assert "::warning::" in previous["run"]
+
+
+def test_flyio_ssh_commands_need_no_shell(generate):
+    """`ssh console -C` splits its argument and starts no shell, so `migrate | grep` passed `|`
+    to Django, which exited non-zero and rolled back every good production deploy."""
+    files = _fly_files(project := generate(**FLY))
+    files["manage_db.sh"] = (project / "deploy/flyio/manage_db.sh").read_text()
+    files["docs"] = (Path(__file__).parent.parent / "docs/deployment/flyio.md").read_text()
+    payloads = [
+        (name, match[1])
+        for name, text in files.items()
+        for match in re.finditer(
+            r"""ssh console\b.*?(?:-C|--command)[ =]*("(?:\\.|[^"\\])*"|'[^']*'|\S+)""",
+            text.replace("\\\n", " "),
+        )
+    ]
+    assert {"manage_db.sh", "deploy-flyio.yml"} <= {name for name, _ in payloads}
+    for name, quoted in payloads:
+        payload = shlex.split(quoted)[0]
+        if shlex.split(payload)[:2] != ["sh", "-c"]:
+            assert not re.search(r"[|<>;]|&&|\$\(", payload), f"{name}: {payload}"
+
+
+def test_flyio_production_verifies_migrations(generate):
+    """`migrate --check` exits non-zero only when a migration is unapplied."""
+    steps = _workflow(generate(**FLY))["jobs"]["deploy-production"]["steps"]
+    verify = next(s for s in steps if s.get("name") == "Verify deployment")["run"]
+    assert '-C "python manage.py migrate --check"' in verify
