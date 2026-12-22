@@ -40,8 +40,6 @@ Copier will ask you a series of questions. Here's a recommended configuration fo
 🎤 Frontend approach? none
 🎤 Background task processing? none
 🎤 Include Django Channels for WebSockets? No
-🎤 Authentication backend? allauth
-🎤 Include 2FA (TOTP)? No
 🎤 Observability level? minimal
 🎤 Include Sentry error tracking? No
 🎤 Deployment targets? (leave the multi-select empty)
@@ -50,6 +48,8 @@ Copier will ask you a series of questions. Here's a recommended configuration fo
 🎤 Use SOPS for encrypted secrets? No
 🎤 Include Teams/Organizations (multi-tenancy)? No
 🎤 Include Stripe payment integration? No
+🎤 Authentication backend? allauth
+🎤 Include 2FA (TOTP)? No
 🎤 Search backend? none
 🎤 Enable internationalization? No
 🎤 CI/CD provider? github-actions

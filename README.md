@@ -171,7 +171,7 @@ background_tasks: celery # Or: temporal, both, none (**celery by default**)
 use_channels: false # WebSockets disabled
 
 # Authentication
-auth_backend: allauth # Or: jwt, both
+auth_backend: allauth # Or: jwt (not with teams, Stripe or GraphQL), both
 use_2fa: false # Two-factor authentication disabled (asked only when auth_backend is allauth or both)
 
 # Observability
