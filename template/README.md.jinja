@@ -332,7 +332,8 @@ Each selected target ships a guide alongside its generated config:
 {% if 'kubernetes' in deployment_targets -%}
 - **[Kubernetes](deploy/k8s/README.md)**: Helm + Kustomize for GitOps
 {% endif %}
-
+{% if auth_backend in ['jwt', 'both'] %}The JWT blacklist stores a row for every refresh token issued and never deletes it. Run `python manage.py flushexpiredtokens` once a day on the production environment (a cron job or your platform's scheduled job) to delete expired tokens.
+{% endif %}
 ## Documentation
 
 Full documentation is available in the `docs/` directory and can be built with MkDocs:
