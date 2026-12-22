@@ -90,7 +90,7 @@ jobs:
         include:
           - project-type: saas
             data: --data project_type=saas
-            stripe-mock: stripe/stripe-mock:v0.205.0
+            stripe-mock: stripe/stripe-mock:latest
           - project-type: api
             data: --data project_type=api --data use_2fa=true
           - project-type: web-app
@@ -106,8 +106,8 @@ jobs:
             stripe-mock: stripe/stripe-mock:latest
     services:
       stripe-mock:
-        # Basic mode sends the newest API version, because new projects install the newest SDK.
-        # dj-stripe pins an older one: v0.205.0 is 2026-08-26.dahlia, which dj-stripe 2.11 sends.
+        # The newest API shows what Stripe removes, in basic mode (other-options) and advanced (saas).
+        # all-options has the version that dj-stripe 2.11 sends: v0.205.0 is 2026-08-26.dahlia.
         # No image starts no service.
         image: ${{ matrix.stripe-mock }}
         ports:
