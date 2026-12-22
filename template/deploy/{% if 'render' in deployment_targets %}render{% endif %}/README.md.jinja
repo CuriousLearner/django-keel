@@ -240,7 +240,7 @@ plan: starter   # 512 MB RAM
 # plan: pro       # 4 GB RAM
 ```
 
-Or update in Dashboard: Settings → Instance Type
+Or change it on the service's **Compute** page in the Dashboard.
 
 ### Horizontal Scaling (Multiple Instances)
 
@@ -425,6 +425,7 @@ Tips for reducing costs:
 - Services spin down after 15 minutes of inactivity
 - About a minute to spin back up
 - No pre-deploy command on web services, which `render.yaml` uses to run the migrations
+- No outgoing mail from web services on ports 25, 465 and 587
 - PostgreSQL limited to 1 GB, with no backups
 - Free PostgreSQL expires 30 days after creation and is deleted, with its data,
   14 days later unless upgraded

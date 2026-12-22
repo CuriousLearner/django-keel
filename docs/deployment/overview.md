@@ -49,7 +49,7 @@ All platforms below have comprehensive documentation and tested deployment confi
 ✅ You want to **pay by usage** ([pricing](https://docs.fly.io/about/pricing))
 
 **Free tier:** A small monthly usage allowance, without Redis ([limits](https://docs.fly.io/about/free-plan))
-**Scaling:** Auto-scale across many regions
+**Scaling:** Starts and stops the machines you create, in the regions you choose
 **Special:** Anycast routing, WebSocket support
 
 ### Choose Docker if:
@@ -451,7 +451,7 @@ Before deploying to production, ensure:
    bash deploy/flyio/deploy.sh
    ```
 
-2. **Migrate data:** use a `pg_dump` at least as new as the old server. The restore asks for the path to `backup.sql`, then replaces the tables in the app's database:
+2. **Migrate data:** stop the old app first, because rows saved after the export are not copied. Use a `pg_dump` at least as new as the old server. The restore asks for the path to `backup.sql`, then replaces the tables in the app's database:
    ```bash
    pg_dump --dbname="<old-database-url>" -n public --no-owner --no-privileges --clean --if-exists > backup.sql
    bash deploy/flyio/manage_db.sh restore

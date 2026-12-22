@@ -268,7 +268,9 @@ Each deployment target generates specific files:
 
 ### From Render to Fly.io
 
-First deploy to Fly.io with `bash deploy/flyio/deploy.sh`, which also creates the database. On Render, add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. Use `pg_dump` 18 or newer:
+First deploy the same commit to Fly.io with `bash deploy/flyio/deploy.sh`, which also creates the database. Then suspend the services on Render that write to the old database, because rows saved after the export are not copied.
+
+On Render, add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. Use `pg_dump` 18 or newer:
 
 ```bash
 # Export database
@@ -280,12 +282,14 @@ bash deploy/flyio/manage_db.sh restore
 
 ### From Fly.io to ECS
 
+First deploy the same commit to ECS. The import replaces the rows that the ECS database already has. Rows saved on Fly.io after the backup are not copied, so do this while nobody uses the app.
+
 ```bash
 # Export from Fly.io to backups/
 bash deploy/flyio/manage_db.sh backup
 
 # Import to RDS, from a machine inside the VPC with the app security group
-gunzip -c backups/<backup-file>.sql.gz | psql -h <rds-endpoint> -U postgres -d myproject -v ON_ERROR_STOP=1
+gunzip -c backups/<backup-file>.sql.gz | psql -h <rds-endpoint> -U postgres -d myproject -v ON_ERROR_STOP=1 --single-transaction
 ```
 
 ### From Any Platform to Kubernetes

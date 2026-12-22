@@ -102,7 +102,7 @@ primary_region = "iad"  # Washington D.C. - change as needed
   url_prefix = "/static/"
 ```
 
-App names are unique across Fly.io. If yours is taken, replace it in `fly.toml`, in the scripts in `deploy/flyio/` and, if you use it, in the GitHub Actions workflow. If you change `primary_region`, pass the same region to the script in the next step with `--region`.
+App names are unique across Fly.io. If yours is taken, replace it in `fly.toml`, in the scripts in `deploy/flyio/` and, if you use it, in the GitHub Actions workflow. If you change `primary_region`, the script in the next step puts the database and Redis there too.
 
 ### 2. Deploy
 
@@ -139,7 +139,7 @@ fly secrets set STRIPE_LIVE_MODE=True
 
 `deploy.sh` creates a [Fly Postgres](https://docs.fly.io/unmanaged-postgres) cluster with one machine and sets the app's `DATABASE_URL`. Fly Postgres is unmanaged and Fly.io no longer maintains it, so upgrades, backups and recovery are your job. `bash deploy/flyio/manage_db.sh backup` makes a backup.
 
-Fly.io now offers [Managed Postgres](https://docs.fly.io/postgres) instead. To use it, create the app with `fly apps create` and attach a cluster with `fly mpg attach` before you run `deploy.sh`, which keeps a `DATABASE_URL` that is already set.
+Fly.io now offers [Managed Postgres](https://docs.fly.io/postgres) instead. To use it, create the app with `fly apps create` and a cluster with `fly mpg create`, then connect them with `fly mpg attach` before you run `deploy.sh`, which keeps a `DATABASE_URL` that is already set.
 
 ## Multi-Region Deployment
 
@@ -368,6 +368,8 @@ New accounts start on the Free plan. With a payment card on file, it covers a sm
 
 It doesn't include Upstash Redis. If your project uses Redis or Celery, upgrade to the Developer plan on the dashboard's **Billing** page before the first deploy.
 
+Without Redis, Postgres and the app's two Machines use up the Machine limit after the first deploy. Every later deploy runs the migrations in one more Machine, so Fly.io refuses it until you run `fly scale count 1` or upgrade.
+
 See the [Free plan limits](https://docs.fly.io/about/free-plan) and [pricing](https://docs.fly.io/about/pricing).
 
 ### Tips
@@ -396,7 +398,7 @@ See the [Free plan limits](https://docs.fly.io/about/free-plan) and [pricing](ht
 
 | Feature | Fly.io | Render | Heroku |
 |---------|--------|--------|--------|
-| **Regions** | [Many](https://docs.fly.io/reference/regions) | [A few](https://render.com/docs/regions) | [US and EU](https://devcenter.heroku.com/articles/regions) |
+| **Regions** | [Many](https://docs.fly.io/reference/regions) | [A few](https://render.com/docs/regions) | [US and EU, more with Private Spaces](https://devcenter.heroku.com/articles/regions) |
 | **Free Tier** | [Limited](https://docs.fly.io/about/free-plan) | [Limited](https://render.com/docs/free) | No free tier |
 | **Auto-scaling** | ✅ Yes | ✅ Yes | ✅ Yes |
 | **SSL** | ✅ Free | ✅ Free | ✅ Free |
