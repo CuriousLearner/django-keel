@@ -1,4 +1,5 @@
 """Tests for the Temporal worker command."""
+import asyncio
 from unittest import mock
 
 from django.core.management import call_command
@@ -14,3 +15,20 @@ def test_worker_connects_to_configured_namespace(settings):
     ):
         call_command("run_temporal_worker")
     connect.assert_awaited_once_with(settings.TEMPORAL_ADDRESS, namespace="billing")
+
+
+def test_worker_closes_old_db_connections_around_activities():
+    """Each activity drops dead DB connections before and after, as Django does per request."""
+    command = "temporal_app.management.commands.run_temporal_worker"
+    with (
+        mock.patch(f"{command}.Client.connect"),
+        mock.patch(f"{command}.Worker", autospec=True) as worker,
+        mock.patch(f"{command}.close_old_connections") as close_old_connections,
+    ):
+        call_command("run_temporal_worker")
+        (interceptor,) = worker.call_args.kwargs["interceptors"]
+        activity = mock.Mock(execute_activity=mock.AsyncMock(return_value="done"))
+        inbound = interceptor.intercept_activity(activity)
+        assert asyncio.run(inbound.execute_activity(mock.sentinel.input)) == "done"
+    activity.execute_activity.assert_awaited_once_with(mock.sentinel.input)
+    assert close_old_connections.call_count == 2

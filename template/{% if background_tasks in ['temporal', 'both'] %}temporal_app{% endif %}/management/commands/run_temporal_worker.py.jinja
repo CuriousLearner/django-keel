@@ -7,13 +7,38 @@ Usage:
 
 import asyncio
 
+from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db import close_old_connections
 from temporalio.client import Client
-from temporalio.worker import Worker
+from temporalio.worker import (
+    ActivityInboundInterceptor,
+    ExecuteActivityInput,
+    Interceptor,
+    Worker,
+)
 
 from temporal_app.activities import process_user_activity, send_email_activity
 from temporal_app.workflows import BatchProcessingWorkflow, UserOnboardingWorkflow
+
+
+class CloseOldConnectionsInterceptor(Interceptor):
+    """Drop dead or expired DB connections around each activity, as Django does per request."""
+
+    def intercept_activity(self, next: ActivityInboundInterceptor) -> ActivityInboundInterceptor:
+        return _CloseOldConnectionsActivityInbound(next)
+
+
+class _CloseOldConnectionsActivityInbound(ActivityInboundInterceptor):
+    # shortcut: covers the sync_to_async thread that async activities use for the ORM, not the
+    # executor threads of plain `def` activities; close connections inside those if you add any.
+    async def execute_activity(self, input: ExecuteActivityInput):
+        await sync_to_async(close_old_connections)()
+        try:
+            return await super().execute_activity(input)
+        finally:
+            await sync_to_async(close_old_connections)()
 
 
 class Command(BaseCommand):
@@ -73,6 +98,7 @@ class Command(BaseCommand):
                 send_email_activity,
                 process_user_activity,
             ],
+            interceptors=[CloseOldConnectionsInterceptor()],
         )
 
         self.stdout.write(
