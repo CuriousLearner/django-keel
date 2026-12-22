@@ -85,7 +85,8 @@ init_terraform() {
 
     # Initialize with backend config if the S3 backend block is uncommented
     if grep -qE '^[[:space:]]*backend "s3"' main.tf; then
-        BACKEND_BUCKET="${PROJECT_NAME}-terraform-state-${AWS_ACCOUNT_ID}"
+        {# S3 allows 63 characters, and "-terraform-state-" and the account id take 29 -#}
+        BACKEND_BUCKET="${PROJECT_NAME}{{ '-terraform' if project_slug_dns | length <= 34 else '' }}-state-${AWS_ACCOUNT_ID}"
 
         # Create S3 bucket for state if it doesn't exist
         if ! aws s3api head-bucket --bucket "$BACKEND_BUCKET" 2>/dev/null; then

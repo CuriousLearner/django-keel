@@ -335,7 +335,7 @@ def test_ecs_mounts_the_stripe_webhook_secret_in_basic_mode(generate, stripe_mod
 def test_ecs_names_with_tight_limits_fit_for_long_slugs(generate):
     """IAM role names allow 64 characters, ElastiCache cluster ids 50 and S3 bucket names 63,
     so production failed for slugs over 33 characters."""
-    slug = "customer_portal_backend_service_platform"
+    slug = "customer_portal_backend_service_platform_v2"  # 43 characters, the longest copier takes
     terraform = generate(project_slug=slug, cache="redis", **ECS) / "deploy/ecs/terraform"
     ecs_tf = (terraform / "ecs.tf").read_text()
     storage_tf = (terraform / "storage.tf").read_text()
@@ -363,8 +363,28 @@ def test_ecs_names_with_tight_limits_fit_for_long_slugs(generate):
         assert len(f"{prefix}-task-execution-role") <= 64
         assert len(f"{prefix}-redis") <= 50
         assert len(f"{prefix}-alb-logs-0123abcd") <= 63
+        assert len(f"{slug}-{environment}-postgres") <= 63  # RDS, which gets the full slug
         # a name that already fits stays as it was
         assert short_name_prefix("x" * 33, environment) == f"{'x' * 33}-{environment}"
+
+
+@pytest.mark.parametrize(
+    ("slug", "bucket"),
+    [
+        ("x" * 34, "x" * 34 + "-terraform-state-123456789012"),
+        ("x" * 43, "x" * 43 + "-state-123456789012"),
+    ],
+)
+def test_ecs_state_bucket_name_fits_63_characters(generate, tmp_path, slug, bucket):
+    """S3 refuses a longer name. One that fits must not change, since the bucket holds the state."""
+    project = generate(project_slug=slug, **ECS)
+    main_tf = project / "deploy/ecs/terraform/main.tf"
+    main_tf.write_text(main_tf.read_text().replace('# backend "s3"', 'backend "s3"'))
+
+    calls = _run_deploy_script(project, tmp_path, [], "3\nx9\n", {"aws": "echo 123456789012"})
+
+    assert len(bucket) <= 63
+    assert any(f"init -backend-config=bucket={bucket} " in call for call in calls)
 
 
 def test_ecs_production_backup_name_fits_63_characters_for_long_slugs(generate):
