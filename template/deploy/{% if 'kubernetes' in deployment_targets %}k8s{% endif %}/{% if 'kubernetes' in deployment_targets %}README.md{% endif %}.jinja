@@ -67,7 +67,24 @@ kubectl apply -k kustomize/base
 
 ### Using Helm
 
+Every pod of the chart, including the migrate hook that runs before anything else is installed, reads the `{{ project_slug_dns }}-config` ConfigMap and the `{{ project_slug_dns }}-secrets` Secret, and the chart creates neither. Create the Secret as in [Create the App Secret](#create-the-app-secret), with `DATABASE_URL` added, and the ConfigMap with the same production settings as `kustomize/base/configmap.yaml`{% if cache == 'redis' or background_tasks in ['celery', 'both'] %}. The chart doesn't run Redis, so point the Redis URLs at yours{% endif %}:
+
 ```bash
+kubectl create configmap {{ project_slug_dns }}-config \
+  --from-literal=DEBUG=False \
+  --from-literal=DJANGO_SETTINGS_MODULE=config.settings.prod \
+  --from-literal=DJANGO_ALLOWED_HOSTS={{ project_slug_dns }}.example.com,{{ project_slug_dns }} \
+{%- if cache == 'redis' %}
+  --from-literal=REDIS_URL=redis://your-redis-host:6379/0 \
+{%- endif %}
+{%- if background_tasks in ['celery', 'both'] %}
+  --from-literal=CELERY_BROKER_URL=redis://your-redis-host:6379/1 \
+{%- endif %}
+  --from-literal=EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend \
+  --from-literal=EMAIL_HOST=smtp.example.com \
+  --from-literal=EMAIL_PORT=587 \
+  --from-literal=EMAIL_USE_TLS=True \
+  --from-literal=UV_NO_CACHE=1
 helm install {{ project_slug_dns }} ./helm/{{ project_slug }}
 ```
 
@@ -126,7 +143,7 @@ Then visit http://localhost:8000
 
 ### Environment Variables
 
-Edit `kustomize/base/configmap.yaml` to modify environment variables.
+Edit `kustomize/base/configmap.yaml` to modify environment variables. With Helm, edit the `{{ project_slug_dns }}-config` ConfigMap instead (`kubectl edit configmap {{ project_slug_dns }}-config`) and restart the pods.
 
 ### Secrets
 

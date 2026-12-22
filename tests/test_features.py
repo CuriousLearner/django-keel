@@ -879,6 +879,41 @@ def test_helm_chart_structure(generate):
     assert chart_meta["name"] == "test-project"
 
 
+@pytest.mark.parametrize(
+    ("cache", "background_tasks"), [("redis", "both"), ("none", "celery"), ("none", "none")]
+)
+def test_helm_guide_creates_every_config_object_the_pods_read(generate, cache, background_tasks):
+    """The chart creates no ConfigMap or Secret, so the README must, before `helm install`."""
+    project = generate(
+        deployment_targets=["kubernetes"], cache=cache, background_tasks=background_tasks
+    )
+    k8s = project / "deploy/k8s"
+    templates = "".join(p.read_text() for p in (k8s / "helm/test_project/templates").iterdir())
+    refs = re.findall(r"(configMapRef|secretRef):\s+name: (.+)", templates)
+    assert {name for _, name in refs} == {
+        "{{ .Values.envFrom.configMapName }}",
+        "{{ .Values.envFrom.secretName }}",
+    }
+    assert not re.search(r"kind: (ConfigMap|Secret)", templates)
+
+    env_from = yaml.safe_load((k8s / "helm/test_project/values.yaml").read_text())["envFrom"]
+    readme = (k8s / "README.md").read_text()
+    install = readme.index("helm install test-project ./helm/test_project\n")
+    assert -1 < readme.find(f"kubectl create secret generic {env_from['secretName']} ") < install
+    create_cm = f"kubectl create configmap {env_from['configMapName']} "
+    assert -1 < readme.find(create_cm) < install
+
+    # Same keys as the Kustomize ConfigMap, minus the Redis URLs these settings never read
+    command = readme[readme.index(create_cm) : install]
+    literals = dict(re.findall(r"--from-literal=(\w+)=(\S+)", command))
+    kustomize = next(r for r in _kustomize_base_resources(project) if r["kind"] == "ConfigMap")
+    settings = (project / "config/settings/base.py").read_text()
+    expected = {k for k in kustomize["data"] if not k.endswith("_URL") or f'env("{k}"' in settings}
+    assert set(literals) == expected
+    assert literals["DJANGO_SETTINGS_MODULE"] == "config.settings.prod"
+    assert literals["DEBUG"] == "False"
+
+
 def test_kubernetes_names_use_dns_safe_slug(generate):
     """Kubernetes rejects underscores in release, host, Secret and image names the docs use."""
     project = generate(deployment_targets=["kubernetes"])
