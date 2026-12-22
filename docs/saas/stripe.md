@@ -219,6 +219,9 @@ STRIPE_LIVE_MODE = env.bool("STRIPE_LIVE_MODE", default=False)
 # dj-stripe advanced integration
 STRIPE_PUBLISHABLE_KEY = STRIPE_LIVE_PUBLIC_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_PUBLIC_KEY
 STRIPE_SECRET_KEY = STRIPE_LIVE_SECRET_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_SECRET_KEY
+if STRIPE_SECRET_KEY:
+    # Billing only counts the data of this mode, and either variable can hold a live or a test key.
+    STRIPE_LIVE_MODE = "_live_" in STRIPE_SECRET_KEY
 DJSTRIPE_FOREIGN_KEY_TO_FIELD = "id"
 DJSTRIPE_USE_NATIVE_JSONFIELD = True
 ```
@@ -718,10 +721,12 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 ### Production Checklist
 
 - [ ] Switch to live API keys (`pk_live_...`, `sk_live_...`)
+- [ ] In basic mode, delete the `StripeCustomer` rows from test mode, because live keys can't use them (advanced mode ignores test customers and subscriptions by itself)
 - [ ] Configure production webhook endpoint
 - [ ] Test webhooks with the Stripe CLI: `stripe listen --forward-to localhost:8000/billing/webhook/stripe/` (basic) or `python manage.py stripe_listen` (advanced)
 - [ ] Enable Stripe Radar for fraud protection
 - [ ] Set up billing email notifications
+- [ ] Choose which [payment methods](https://dashboard.stripe.com/settings/payment_methods) checkout offers. With bank debits such as ACH, Stripe can make a subscription `active` [before the money arrives](https://docs.stripe.com/billing/subscriptions/overview#delayed-payment-confirmation), and the app gives access on `active`
 - [ ] Configure customer portal settings
 - [ ] Test with production Stripe account
 - [ ] Set up monitoring for failed payments
@@ -827,7 +832,6 @@ def handle_payment_failed(sender, event, **kwargs):
 # Create subscription with trial
 session = stripe.checkout.Session.create(
     customer_email=user.email,
-    payment_method_types=["card"],
     line_items=[
         {
             "price": price_id,

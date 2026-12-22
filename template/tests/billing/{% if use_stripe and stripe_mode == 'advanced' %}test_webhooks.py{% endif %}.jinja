@@ -59,6 +59,32 @@ def test_subscription_created_reaches_the_billing_handler(client, endpoint, cust
 
     assert response.status_code == 200
     assert SubscriptionMetadata.objects.filter(subscription__id="sub_test").exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("event_type", "obj", "stripe_class"),
+    [
+        ("customer.subscription.updated", {"id": "sub_test", "object": "subscription"}, stripe.Subscription),
+        ("customer.subscription.deleted", {"id": "sub_test", "object": "subscription"}, stripe.Subscription),
+        ("invoice.payment_succeeded", {"id": "in_test", "object": "invoice"}, stripe.Invoice),
+        ("invoice.payment_failed", {"id": "in_test", "object": "invoice"}, stripe.Invoice),
+        ("payment_intent.succeeded", {"id": "pi_test", "object": "payment_intent"}, stripe.PaymentIntent),
+        ("checkout.session.completed", {"id": "cs_test", "object": "checkout.session"}, stripe.checkout.Session),
+    ],
+)
+def test_event_reaches_its_billing_handler(
+    client, endpoint, customer, caplog, event_type, obj, stripe_class
+):
+    caplog.set_level("INFO", logger="apps.billing.webhooks")
+
+    response = deliver(client, endpoint, event_type, {**obj, "customer": "cus_test"}, stripe_class)
+
+    assert response.status_code == 200
+    # Every handler logs the object it was given.
+    assert ("apps.billing.webhooks", obj["id"]) in [
+        (record.name, record.getMessage().rpartition(": ")[2]) for record in caplog.records
+    ]
 {% if use_teams %}
 
 

@@ -90,6 +90,7 @@ jobs:
         include:
           - project-type: saas
             data: --data project_type=saas
+            stripe-mock: stripe/stripe-mock:latest
           - project-type: api
             data: --data project_type=api --data use_2fa=true
           - project-type: web-app
@@ -98,9 +99,19 @@ jobs:
             data: --data project_type=internal-tool
           - project-type: all-options
             data: --data-file .github/all-options.yml
+            stripe-mock: stripe/stripe-mock:v0.205.0
           - project-type: other-options
             dependency-manager: poetry
             data: --data-file .github/other-options.yml
+            stripe-mock: stripe/stripe-mock:latest
+    services:
+      stripe-mock:
+        # The newest API shows what Stripe removes, in basic mode (other-options) and advanced (saas).
+        # all-options has the version that dj-stripe 2.11 sends: v0.205.0 is 2026-08-26.dahlia.
+        # No image starts no service.
+        image: ${{ matrix.stripe-mock }}
+        ports:
+          - 12111:12111
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,6 +193,7 @@ jobs:
         env:
           DJANGO_SETTINGS_MODULE: config.settings.test
           SECRET_KEY: ci-not-a-real-secret
+          STRIPE_MOCK_URL: http://localhost:12111
         run: |
           cd ../test_${{ matrix.project-type }}
           ${{ matrix.dependency-manager || 'uv' }} run pytest -q

@@ -279,6 +279,63 @@ def prod_settings():
 
 def test_prod_settings_start_with_env_example_values(prod_settings):
     """A project that copies .env.example to .env still starts on production settings."""
+{% if use_stripe %}
+
+
+def test_tests_never_use_a_real_stripe_key(pytestconfig):
+    """With a live key in .env, a call that a test forgot to mock would reach real customers."""
+    from django.conf import settings
+
+    # In the dev container .env selects the dev settings, which use its keys; only --ds beats that.
+    assert "--ds=config.settings.test" in pytestconfig.getini("addopts")
+
+    loaded = subprocess.check_output(
+        [
+            sys.executable,
+            "-c",
+            "from config.settings import test; print({k: v for k, v in vars(test).items() if 'STRIPE' in k})",
+        ],
+        cwd=settings.BASE_DIR,
+        env={
+            "PATH": os.environ["PATH"],
+            "STRIPE_LIVE_MODE": "True",
+            "STRIPE_LIVE_SECRET_KEY": "sk_live_real",
+            "STRIPE_TEST_SECRET_KEY": "sk_test_real",
+        },
+        text=True,
+    )
+    assert "'STRIPE_LIVE_MODE': False" in loaded
+    assert "real" not in loaded
+{% endif %}
+{% if use_stripe and stripe_mode == 'advanced' %}
+
+
+@pytest.mark.parametrize(
+    ("setting", "key", "mode"),
+    [
+        # On ECS a live key lands in STRIPE_TEST_SECRET_KEY while `stripe_live_mode` is unset.
+        ("False", "sk_live_real", "True"),
+        # Fly.io and Render always set the live variables, also to try the site with a test key.
+        ("True", "sk_test_trial", "False"),
+        ("True", "", "True"),
+    ],
+)
+def test_stripe_key_decides_the_mode(setting, key, mode):
+    from django.conf import settings
+
+    loaded = subprocess.check_output(
+        [sys.executable, "-c", "from config.settings.base import *; print(STRIPE_LIVE_MODE)"],
+        cwd=settings.BASE_DIR,
+        env={
+            "PATH": os.environ["PATH"],
+            "STRIPE_LIVE_MODE": setting,
+            "STRIPE_LIVE_SECRET_KEY": key,
+            "STRIPE_TEST_SECRET_KEY": key,
+        },
+        text=True,
+    )
+    assert loaded.strip() == mode
+{% endif %}
 {% if auth_backend in ['allauth', 'both'] %}
 
 

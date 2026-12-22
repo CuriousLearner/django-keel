@@ -51,7 +51,6 @@ def create_checkout_session(user, price_id, success_url, cancel_url, metadata=No
     try:
         session = stripe.checkout.Session.create(
             customer=stripe_customer.stripe_customer_id,
-            payment_method_types=["card"],
             line_items=[{
                 "price": price_id,
                 "quantity": 1,
@@ -92,10 +91,22 @@ def get_customer_portal_url(customer_id, return_url):
 {% else -%}
 def get_or_create_customer(user):
     """Get or create a Stripe customer for a user."""
-    try:
-        return Customer.objects.get(subscriber=user)
-    except Customer.DoesNotExist:
-        return Customer.create(subscriber=user)
+    from django.conf import settings
+
+    # dj-stripe allows several per user, so prefer the one whose subscription the app shows, then
+    # one whose subscription has not ended.{% if use_teams %} The app can show another team owner's.{% endif %}
+    customers = Customer.objects.filter(subscriber=user, livemode=settings.STRIPE_LIVE_MODE)
+    subscriptions = Subscription.objects.filter(customer__in=customers).exclude(
+        stripe_data__status__in=["canceled", "incomplete_expired"]
+    )
+    shown = get_active_subscription(user)
+    subscription = shown if shown in subscriptions else subscriptions.first()
+    if customer := subscription.customer if subscription else customers.first():
+        return customer
+    # Both halves of a double click send the same idempotency key, so Stripe creates one customer.
+    # The savepoint drops the key when Stripe refuses, or Stripe would repeat a 500 for a day.
+    with transaction.atomic():
+        return Customer.get_or_create(subscriber=user)[0]
 
 
 def create_checkout_session(user, price_id, success_url, cancel_url, metadata=None, quantity=1):
@@ -108,7 +119,6 @@ def create_checkout_session(user, price_id, success_url, cancel_url, metadata=No
         session = stripe.checkout.Session.create(
             api_key=settings.STRIPE_SECRET_KEY,
             customer=customer.id,
-            payment_method_types=["card"],
             line_items=[{
                 "price": price_id,
                 "quantity": quantity,
@@ -215,11 +225,13 @@ def get_billable_teams(user):
 
 def get_team_subscription(team):
     """Get the team's subscription unless it has ended (canceled or incomplete_expired)."""
+    from django.conf import settings
+
     if not team.stripe_subscription_id:
         return None
-    return Subscription.objects.filter(id=team.stripe_subscription_id).exclude(
-        stripe_data__status__in=["canceled", "incomplete_expired"]
-    ).first()
+    return Subscription.objects.filter(
+        id=team.stripe_subscription_id, livemode=settings.STRIPE_LIVE_MODE
+    ).exclude(stripe_data__status__in=["canceled", "incomplete_expired"]).first()
 
 
 def cancel_subscription_now(subscription_id):
@@ -262,15 +274,13 @@ def get_active_subscription(user):
         return None
     {% else -%}
     # Individual user subscriptions
-    try:
-        customer = Customer.objects.get(subscriber=user)
-        subscription = Subscription.objects.filter(
-            customer=customer,
-            stripe_data__status__in=["active", "trialing"]
-        ).first()
-        return subscription
-    except Customer.DoesNotExist:
-        return None
+    from django.conf import settings
+
+    return Subscription.objects.filter(
+        customer__subscriber=user,
+        livemode=settings.STRIPE_LIVE_MODE,
+        stripe_data__status__in=["active", "trialing"]
+    ).first()
     {% endif %}
 
 

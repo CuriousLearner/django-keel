@@ -5,22 +5,31 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-{% if use_teams and stripe_mode == 'advanced' -%}
+{% if stripe_mode == 'advanced' -%}
 import stripe
 {% endif -%}
 from django.urls import reverse
-{% if use_teams and stripe_mode == 'advanced' -%}
+{% if stripe_mode == 'advanced' -%}
 from djstripe.models import Customer, Subscription
 
+{% if use_teams -%}
 from apps.billing.models import SubscriptionMetadata
+{% endif -%}
 from apps.billing.utils import (
+    {% if use_teams -%}
     check_feature_access,
+    {% endif -%}
     get_active_subscription,
+    get_or_create_customer,
+    {% if use_teams -%}
     update_subscription_quantity,
+    {% endif -%}
 )
+{% if use_teams -%}
 from apps.billing.webhooks import handle_checkout_session_completed, handle_subscription_deleted
-from apps.teams.models import TeamMember
+from apps.teams.models import Team, TeamMember
 from apps.users.models import User
+{% endif -%}
 {% endif %}
 
 # The posted `price_test` is the plan the pricing page lists.
@@ -89,6 +98,77 @@ def test_retired_plan_is_refused(client, user, plan_config{% if use_teams and st
 
 
 @pytest.mark.django_db
+def test_double_click_creates_one_customer(user):
+    """The second click starts before the first has saved its customer, so Stripe must match them."""
+    created = {"id": "cus_test", "livemode": False}
+    with patch("stripe.Customer.create", return_value=created) as create:
+        get_or_create_customer(user)
+        Customer.objects.all().delete()
+        get_or_create_customer(user)
+
+    first, second = [call.kwargs["idempotency_key"] for call in create.call_args_list]
+    assert first is not None
+    assert first == second
+
+
+@pytest.mark.django_db
+def test_click_after_a_stripe_error_sends_a_new_key(user):
+    """Stripe repeats its first answer to a key for a day, also when that is an error."""
+    with patch("stripe.Customer.create", side_effect=stripe.APIError("boom")) as create:
+        for _ in range(2):
+            with pytest.raises(stripe.APIError):
+                get_or_create_customer(user)
+
+    first, second = [call.kwargs["idempotency_key"] for call in create.call_args_list]
+    assert first != second
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("statuses", "picked"),
+    [
+        ((None, "active"), 1),
+        (("active", "canceled"), 0),
+        (("canceled", "past_due"), 1),
+        (("past_due", "active"), 1),
+        # Of two paid ones, the app shows {{ "the one of the team joined last" if use_teams else "the older" }}.
+        (("active", "active"), {{ 1 if use_teams else 0 }}),
+    ],
+)
+def test_user_with_two_customers_gets_the_one_to_manage(user, statuses, picked):
+    """That is the one whose subscription the app shows, or else one that can still bill."""
+    customers = []
+    for number, status in enumerate(statuses):
+        customer = Customer.objects.create(id=f"cus_{number}", subscriber=user, livemode=False)
+        customers.append(customer)
+        if status:
+            Subscription.objects.create(
+                id=f"sub_{number}", customer=customer, livemode=False, stripe_data={"status": status}
+            )
+            {% if use_teams -%}
+            Team.objects.create(slug=f"team-{number}", owner=user, stripe_subscription_id=f"sub_{number}")
+            {% endif %}
+
+    assert get_or_create_customer(user) == customers[picked]
+
+
+@pytest.mark.django_db
+def test_test_subscription_does_not_count_in_live_mode(client, user, settings, {{ "team" if use_teams else "subscription" }}):
+    {% if use_teams -%}
+    subscribe(team, "active")
+    {% endif -%}
+    settings.STRIPE_LIVE_MODE = True
+    client.force_login(user)
+    response, _ = post_checkout(client{% if use_teams %}, team_id=team.pk{% endif %})
+
+    assert get_active_subscription(user) is None
+    assert response.url == "https://checkout.stripe.test/session"
+    # Live keys can't use the test customer either, so the user gets a new one.
+    with patch.object(Customer, "get_or_create", return_value=("live customer", True)):
+        assert get_or_create_customer(user) == "live customer"
+
+
+@pytest.mark.django_db
 def test_payment_intent_charges_the_exact_cents(user, stripe_customer):
     from apps.billing.utils import create_payment_intent
 
@@ -110,6 +190,13 @@ def subscribe(team, status):
     team.stripe_subscription_id = subscription.id
     team.save()
     return subscription
+
+
+def complete_checkout(subscription_id, team, livemode=False):
+    """Handle the event that Stripe sends when the team's checkout is paid."""
+    session = {"id": "cs_test", "subscription": subscription_id, "metadata": {"team_id": str(team.pk)}}
+    event = SimpleNamespace(data={"object": session}, livemode=livemode)
+    handle_checkout_session_completed(sender=None, event=event)
 
 
 def test_seat_count_reaches_stripe():
@@ -161,6 +248,13 @@ class TestTeamCheckout:
         assert response.url == reverse("billing:pricing")
         create_session.assert_not_called()
 
+    def test_member_does_not_get_the_owners_customer(self, team, team_member):
+        """The portal would show them the owner's cards and invoices."""
+        subscribe(team, "active")
+        own = Customer.objects.create(id="cus_member", subscriber=team_member.user, livemode=False)
+
+        assert get_or_create_customer(team_member.user) == own
+
     def test_pricing_page_offers_the_owners_team(self, client, user, team, plan_config):
         client.force_login(user)
         response = client.get(reverse("billing:pricing"))
@@ -169,10 +263,30 @@ class TestTeamCheckout:
 
     def test_unsynced_subscription_fails_the_webhook(self, team):
         """Raising makes dj-stripe answer 500, so Stripe retries the event later."""
-        session = {"id": "cs_test", "subscription": "sub_unsynced", "metadata": {"team_id": str(team.pk)}}
-
         with pytest.raises(Subscription.DoesNotExist):
-            handle_checkout_session_completed(sender=None, event=SimpleNamespace(data={"object": session}))
+            complete_checkout("sub_unsynced", team)
+
+    def test_test_checkout_does_not_replace_a_live_subscription(self, team, settings):
+        subscribe(team, "active")
+        team.stripe_subscription_id = "sub_live"
+        team.save()
+        settings.STRIPE_LIVE_MODE = True
+        complete_checkout("sub_test", team)
+
+        team.refresh_from_db()
+        assert team.stripe_subscription_id == "sub_live"
+
+    @pytest.mark.parametrize("live_mode", [True, False])
+    def test_live_checkout_links_the_team(self, team, settings, live_mode):
+        """The customer has paid, also when the site has lost STRIPE_LIVE_MODE."""
+        subscribe(team, "active")
+        team.stripe_subscription_id = "sub_old"
+        team.save()
+        settings.STRIPE_LIVE_MODE = live_mode
+        complete_checkout("sub_test", team, livemode=True)
+
+        team.refresh_from_db()
+        assert team.stripe_subscription_id == "sub_test"
 
     def test_linking_the_team_syncs_members_who_joined_during_checkout(
         self, team, team_member, django_capture_on_commit_callbacks
@@ -181,13 +295,12 @@ class TestTeamCheckout:
         Subscription.objects.create(
             id="sub_test", customer=customer, livemode=False, stripe_data={"status": "active"}
         )
-        session = {"id": "cs_test", "subscription": "sub_test", "metadata": {"team_id": str(team.pk)}}
 
         with (
             patch("apps.billing.utils.update_subscription_quantity") as update,
             django_capture_on_commit_callbacks(execute=True),
         ):
-            handle_checkout_session_completed(sender=None, event=SimpleNamespace(data={"object": session}))
+            complete_checkout("sub_test", team)
 
         update.assert_called_once_with("sub_test", 2)
 
