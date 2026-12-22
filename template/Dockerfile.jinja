@@ -27,8 +27,11 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Create app user
-RUN groupadd -r appuser && useradd -r -g appuser appuser
+# The slim image ships the standard library without bytecode, and appuser can't write it
+RUN python -m compileall -q /usr/local/lib/python{{ python_version }}
+
+# Create app user, with a home directory for tools that write there, such as gunicorn
+RUN groupadd -r appuser && useradd -r -m -g appuser appuser
 
 # Install system dependencies (curl is used by container health checks)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -41,8 +44,10 @@ WORKDIR /app
 # Install uv
 COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 
-# Run commands from the project virtualenv without `uv run`
-ENV PATH="/app/.venv/bin:$PATH"
+# Run commands from the project virtualenv without `uv run`, and compile dependencies
+# to bytecode at build time so containers start faster
+ENV PATH="/app/.venv/bin:$PATH" \
+    UV_COMPILE_BYTECODE=1
 
 # Install dependencies from the lockfile; a missing or stale uv.lock fails the build
 COPY pyproject.toml uv.lock ./
@@ -55,10 +60,11 @@ RUN uv sync --locked --no-dev
 # Install poetry (1.8+ required for package-mode in pyproject.toml)
 RUN pip install poetry==2.2.1
 
-# Install dependencies from the lockfile; a missing or stale poetry.lock fails the build
+# Install dependencies from the lockfile; a missing or stale poetry.lock fails the build.
+# --compile writes their bytecode at build time so containers start faster
 COPY pyproject.toml poetry.lock ./
 RUN poetry config virtualenvs.create false \
-    && poetry install --without dev --no-root --no-interaction --no-ansi
+    && poetry install --without dev --no-root --compile --no-interaction --no-ansi
 
 # Copy application
 COPY . .
@@ -67,14 +73,19 @@ COPY . .
 # Copy built frontend assets
 COPY --from=frontend-builder /app/static/dist ./static/dist
 {% endif %}
+# Compile the project's own code too
+RUN python -m compileall -q apps config{{ ' temporal_app' if background_tasks in ['temporal', 'both'] }}
+
 # Collect static files for WhiteNoise; this needs no secrets or database, so
 # placeholders fill the variables production settings require
 RUN {% if cache == 'none' and background_tasks in ['celery', 'both'] %}CELERY_BROKER_URL=memory:// {% endif %}DJANGO_SETTINGS_MODULE=config.settings.prod \
     DJANGO_SECRET_KEY=collectstatic-placeholder DATABASE_URL=sqlite://:memory: \
-    python manage.py collectstatic --noinput
+    python manage.py collectstatic --noinput \
+    && chown -R appuser:appuser staticfiles
 
-# Change ownership
-RUN chown -R appuser:appuser /app
+# appuser can create media/ in /app but not change the code; a recursive chown would also
+# store every file in the image twice
+RUN chown appuser:appuser /app
 
 USER appuser
 

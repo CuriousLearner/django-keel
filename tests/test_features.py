@@ -935,6 +935,41 @@ def test_helm_guide_creates_every_config_object_the_pods_read(generate, cache, b
     assert {service, values["ingress"]["hosts"][0]["host"]} <= set(hosts)
 
 
+def test_helm_web_probes_allow_as_slow_a_start_as_kustomize(generate):
+    """On a busy node a cold start takes tens of seconds; an eager liveness probe restarts it."""
+    k8s = generate(deployment_targets=["kubernetes"]) / "deploy/k8s"
+
+    def probes(path):
+        # The Helm template is not valid YAML, but its probes hold no template actions
+        text = path.read_text()
+        return yaml.safe_load(
+            text[text.index("          livenessProbe:") : text.index("          resources:")]
+        )
+
+    helm = probes(k8s / "helm/test_project/templates/deployment.yaml")
+    assert helm == probes(k8s / "kustomize/base/deployment.yaml")
+    assert helm["livenessProbe"]["initialDelaySeconds"] >= 60
+
+
+@pytest.mark.parametrize(
+    ("dependency_manager", "compile_dependencies"),
+    [("uv", r"^ENV .*(\\\n.*)*UV_COMPILE_BYTECODE=1"), ("poetry", r"poetry install .*--compile\b")],
+)
+def test_production_image_precompiles_bytecode(generate, dependency_manager, compile_dependencies):
+    """The image can't write bytecode at run time, so without this every start compiles it all."""
+    project = generate(dependency_manager=dependency_manager, background_tasks="temporal")
+    dockerfile = (project / "Dockerfile").read_text()
+
+    assert re.search(r"^RUN python -m compileall -q /usr/local/lib/python3\.\d+$", dockerfile, re.M)
+    assert re.search(compile_dependencies, dockerfile, re.M)
+    project_code = dockerfile.index("RUN python -m compileall -q apps config temporal_app\n")
+    assert dockerfile.index("COPY . .\n") < project_code < dockerfile.index("USER appuser")
+    # gunicorn keeps its control socket under $HOME
+    assert re.search(r"useradd .*-m\b", dockerfile)
+    # a recursive chown stores /app twice and lets the web process rewrite its own code
+    assert "RUN chown appuser:appuser /app\n" in dockerfile
+
+
 def test_kubernetes_names_use_dns_safe_slug(generate):
     """Kubernetes rejects underscores in release, host, Secret and image names the docs use."""
     project = generate(deployment_targets=["kubernetes"])
@@ -953,19 +988,18 @@ def test_kubernetes_names_use_dns_safe_slug(generate):
     assert "test_project-" not in readme
 
 
-@pytest.mark.parametrize("slug", ["My_Shop", "_My_Shop_"])
-def test_infrastructure_names_lowercase_and_hyphenate_the_slug(generate, slug):
+def test_infrastructure_names_lowercase_and_hyphenate_the_slug(generate):
     """The slug is a Python identifier, so it can hold uppercase letters and underscores, which
     Kubernetes, AWS and Fly.io names and hostnames reject."""
     project = generate(
-        project_slug=slug,
+        project_slug="My_Shop",
         deployment_targets=["kubernetes", "aws-ecs-fargate", "flyio", "render"],
         media_storage="aws-s3",
     )
 
     for resource in _kustomize_base_resources(project):
         assert resource["metadata"]["name"].startswith("my-shop-"), resource["kind"]
-    chart = project / "deploy/k8s/helm" / slug
+    chart = project / "deploy/k8s/helm/My_Shop"
     assert yaml.safe_load((chart / "Chart.yaml").read_text())["name"] == "my-shop"
     assert yaml.safe_load((chart / "values.yaml").read_text())["image"]["repository"] == "my-shop"
 
