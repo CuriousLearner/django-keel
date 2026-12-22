@@ -722,6 +722,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - [ ] Test webhooks with the Stripe CLI: `stripe listen --forward-to localhost:8000/billing/webhook/stripe/` (basic) or `python manage.py stripe_listen` (advanced)
 - [ ] Enable Stripe Radar for fraud protection
 - [ ] Set up billing email notifications
+- [ ] Choose which [payment methods](https://dashboard.stripe.com/settings/payment_methods) checkout offers
 - [ ] Configure customer portal settings
 - [ ] Test with production Stripe account
 - [ ] Set up monitoring for failed payments
@@ -827,7 +828,6 @@ def handle_payment_failed(sender, event, **kwargs):
 # Create subscription with trial
 session = stripe.checkout.Session.create(
     customer_email=user.email,
-    payment_method_types=["card"],
     line_items=[
         {
             "price": price_id,

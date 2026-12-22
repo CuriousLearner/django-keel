@@ -9,18 +9,27 @@ import pytest
 import stripe
 {% endif -%}
 from django.urls import reverse
-{% if use_teams and stripe_mode == 'advanced' -%}
+{% if stripe_mode == 'advanced' -%}
 from djstripe.models import Customer, Subscription
 
+{% if use_teams -%}
 from apps.billing.models import SubscriptionMetadata
+{% endif -%}
 from apps.billing.utils import (
+    {% if use_teams -%}
     check_feature_access,
+    {% endif -%}
     get_active_subscription,
+    get_or_create_customer,
+    {% if use_teams -%}
     update_subscription_quantity,
+    {% endif -%}
 )
+{% if use_teams -%}
 from apps.billing.webhooks import handle_checkout_session_completed, handle_subscription_deleted
 from apps.teams.models import TeamMember
 from apps.users.models import User
+{% endif -%}
 {% endif %}
 
 # The posted `price_test` is the plan the pricing page lists.
@@ -86,6 +95,35 @@ def test_retired_plan_is_refused(client, user, plan_config{% if use_teams and st
 
     assert response.url == reverse("billing:pricing")
     create_session.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_double_click_creates_one_customer(user):
+    """The second click starts before the first has saved its customer, so Stripe must match them."""
+    created = {"id": "cus_test", "livemode": False}
+    with patch("stripe.Customer.create", return_value=created) as create:
+        get_or_create_customer(user)
+        Customer.objects.all().delete()
+        get_or_create_customer(user)
+
+    first, second = [call.kwargs["idempotency_key"] for call in create.call_args_list]
+    assert first is not None
+    assert first == second
+
+
+@pytest.mark.django_db
+def test_user_with_two_customers_keeps_the_one_with_the_subscription(user):
+    _, subscribed = [
+        Customer.objects.create(id=id_, subscriber=user, livemode=False) for id_ in ("cus_1", "cus_2")
+    ]
+    {% if not use_teams %}subscription = {% endif %}Subscription.objects.create(
+        id="sub_test", customer=subscribed, livemode=False, stripe_data={"status": "active"}
+    )
+
+    assert get_or_create_customer(user) == subscribed
+    {%- if not use_teams %}
+    assert get_active_subscription(user) == subscription
+    {%- endif %}
 
 
 @pytest.mark.django_db

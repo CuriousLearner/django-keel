@@ -1,0 +1,53 @@
+"""Send the Stripe calls to stripe-mock, which checks each request against Stripe's API description.
+
+Skipped without STRIPE_MOCK_URL. Run `docker run -d -p 12111:12111 stripe/stripe-mock`, then set
+STRIPE_MOCK_URL=http://localhost:12111.
+"""
+import os
+
+import pytest
+import stripe
+
+from apps.billing import utils
+
+STRIPE_MOCK_URL = os.environ.get("STRIPE_MOCK_URL")
+PAGE = "https://example.com/"
+
+pytestmark = [
+    pytest.mark.django_db,
+    pytest.mark.skipif(not STRIPE_MOCK_URL, reason="needs STRIPE_MOCK_URL"),
+]
+
+
+@pytest.fixture(autouse=True)
+def stripe_mock(monkeypatch{% if stripe_mode == 'advanced' %}, settings{% endif %}):
+    monkeypatch.setattr(stripe, "api_base", STRIPE_MOCK_URL)
+    {% if stripe_mode == 'advanced' -%}
+    settings.STRIPE_SECRET_KEY = settings.STRIPE_TEST_SECRET_KEY = "sk_test_" + "x" * 24
+    {% else -%}
+    monkeypatch.setattr(stripe, "api_key", "sk_test_123")
+    {% endif %}
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        {% if stripe_mode == 'basic' -%}
+        pytest.param(lambda user: utils.create_checkout_session(user, "price_test", PAGE, PAGE), id="checkout"),
+        pytest.param(lambda user: utils.get_customer_portal_url("cus_test", PAGE), id="portal"),
+        pytest.param(lambda user: utils.cancel_subscription("sub_test"), id="cancel"),
+        {% else -%}
+        pytest.param(
+            lambda user: utils.create_checkout_session(user, "price_test", PAGE, PAGE, {"team_id": "1"}), id="checkout"
+        ),
+        pytest.param(lambda user: utils.get_customer_portal_url(user, PAGE), id="portal"),
+        pytest.param(lambda user: utils.create_payment_intent(user, 5), id="payment"),
+        pytest.param(lambda user: utils.update_subscription_quantity("sub_test", 2), id="seats"),
+        {% if use_teams -%}
+        pytest.param(lambda user: utils.cancel_subscription_now("sub_test"), id="cancel"),
+        {% endif -%}
+        {% endif -%}
+    ],
+)
+def test_stripe_accepts_the_request(user, call):
+    """Each function returns None or False when Stripe refuses."""
+    assert call(user)
