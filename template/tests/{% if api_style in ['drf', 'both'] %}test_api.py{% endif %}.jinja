@@ -6,20 +6,42 @@ from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.urls import reverse
 from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.test import APIRequestFactory, force_authenticate
+from rest_framework.views import APIView
 
 
 # Authentication Tests
 
 
+class PlainView(APIView):
+    """A view that sets no permissions of its own."""
+
+    def get(self, request):
+        return Response({"ok": True})
+
+
+@pytest.mark.django_db
+def test_api_views_require_authentication_by_default(user):
+    """A view without explicit permissions refuses anonymous reads."""
+    factory = APIRequestFactory()
+
+    response = PlainView.as_view()(factory.get("/"))
+    assert response.status_code in [
+        status.HTTP_401_UNAUTHORIZED,
+        status.HTTP_403_FORBIDDEN
+    ]
+
+    request = factory.get("/")
+    force_authenticate(request, user=user)
+    assert PlainView.as_view()(request).status_code == status.HTTP_200_OK
+
+
 @pytest.mark.django_db
 def test_unauthenticated_api_access(api_client):
-    """Test that unauthenticated requests have limited access."""
-    # This assumes you have a protected endpoint
-    # Adjust URL based on your actual API structure
+    """The API root refuses anonymous requests."""
     response = api_client.get("/api/")
-    # Should either be OK (for public endpoints) or require auth
     assert response.status_code in [
-        status.HTTP_200_OK,
         status.HTTP_401_UNAUTHORIZED,
         status.HTTP_403_FORBIDDEN
     ]
@@ -58,6 +80,25 @@ def test_api_docs_endpoint(api_client):
         assert url.startswith("/") and not url.startswith("//"), f"off-origin asset: {url}"
         if url.startswith(settings.STATIC_URL):
             assert finders.find(url.removeprefix(settings.STATIC_URL)), f"missing: {url}"
+{% endif -%}
+{% if auth_backend in ['jwt', 'both'] -%}
+{% set jwt_user = 'verified_user' if auth_backend == 'both' else 'user' %}
+
+
+@pytest.mark.django_db
+def test_jwt_token_views_allow_anonymous(api_client, {{ jwt_user }}):
+    """The token endpoints work without credentials despite the authenticated default."""
+    response = api_client.post(
+        "/api/auth/token/", {"email": {{ jwt_user }}.email, "password": "testpass123"}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    tokens = response.json()
+
+    response = api_client.post("/api/auth/token/refresh/", {"refresh": tokens["refresh"]})
+    assert response.status_code == status.HTTP_200_OK
+
+    response = api_client.post("/api/auth/token/verify/", {"token": tokens["access"]})
+    assert response.status_code == status.HTTP_200_OK
 {% endif -%}
 
 
@@ -113,9 +154,9 @@ def test_api_returns_json(api_client):
 
 
 @pytest.mark.django_db
-def test_api_supports_options(api_client):
+def test_api_supports_options(authenticated_api_client):
     """Test that API endpoints support OPTIONS requests."""
-    response = api_client.options("/api/")
+    response = authenticated_api_client.options("/api/")
 
     # Should return allowed methods
     assert response.status_code in [status.HTTP_200_OK, status.HTTP_404_NOT_FOUND]
@@ -170,12 +211,15 @@ def test_api_response_time(api_client):
 {% if api_style in ['drf', 'both'] -%}
 @pytest.mark.django_db
 def test_api_cors_headers(api_client):
-    """Test that CORS headers are present."""
-    response = api_client.options("/api/", HTTP_ORIGIN="http://localhost:3000")
+    """A CORS preflight, which carries no credentials, succeeds for an allowed origin."""
+    response = api_client.options(
+        "/api/",
+        HTTP_ORIGIN="http://localhost:3000",
+        HTTP_ACCESS_CONTROL_REQUEST_METHOD="GET",
+    )
 
-    # CORS should be configured
-    # Headers might not be present in test environment
-    assert response.status_code in [status.HTTP_200_OK, status.HTTP_404_NOT_FOUND]
+    assert response.status_code == status.HTTP_200_OK
+    assert response["Access-Control-Allow-Origin"] == "http://localhost:3000"
 {% endif -%}
 
 

@@ -84,7 +84,7 @@ services:
 databases:
   - name: your_project-db
     databaseName: your_project
-    plan: free
+    plan: 0.1c-256mb  # Smallest paid plan; free databases are deleted after 30 days
 ```
 
 ### 3. Add Environment Variables
@@ -181,11 +181,12 @@ For scheduled tasks, add a beat worker alongside it in `render.yaml`:
 
 ## Database Backups
 
-Render automatically backs up PostgreSQL databases on paid plans:
+Render continuously backs up paid PostgreSQL databases for point-in-time recovery:
 
-- **Starter Plan**: Daily backups (7 days retention)
-- **Standard Plan**: Daily backups (30 days retention)
-- **Pro Plan**: Daily backups + point-in-time recovery
+- **Hobby workspace**: the past 3 days
+- **Pro workspace or higher**: the past 7 days
+
+Logical backups you trigger from the dashboard are kept for 7 days. Free databases have no backups of any kind.
 
 ### Manual Backup
 
@@ -312,9 +313,9 @@ python manage.py migrate --fake app_name migration_name
 
 ### Free Tier Usage
 
-- **Web Service**: 750 hours/month (1 instance)
-- **PostgreSQL**: 90 days free, then $7/month
-- **Redis**: 90 days free, then $10/month
+- **Web Service**: 750 free instance hours per workspace each month
+- **PostgreSQL**: expires 30 days after creation and is deleted, with its data, 14 days later unless upgraded; no backups
+- **Redis (Key Value)**: no persistence, so a restart loses its data
 
 ### Tips
 
@@ -331,7 +332,7 @@ Before going live:
 - [ ] Configure `DJANGO_ALLOWED_HOSTS` with your custom domain
 - [ ] Set strong `DJANGO_SECRET_KEY`
 - [ ] Enable Sentry for error tracking
-- [ ] Set up database backups (Standard plan or higher)
+- [ ] Confirm the point-in-time recovery window is enough (3 days on a Hobby workspace, 7 on Pro or higher)
 - [ ] Configure custom domain with SSL
 - [ ] Test Celery workers are processing tasks
 - [ ] Review security headers in `config/settings/prod.py`
