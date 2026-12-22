@@ -424,7 +424,8 @@ Before deploying to production, ensure:
 
 1. **Export data:**
    ```bash
-   render db dump my-app-db > backup.sql
+   # The external URL is on the database's Info page in the Render Dashboard
+   pg_dump --dbname="$RENDER_DATABASE_URL" -n public --no-owner > backup.sql
    ```
 
 2. **Restore to RDS:**

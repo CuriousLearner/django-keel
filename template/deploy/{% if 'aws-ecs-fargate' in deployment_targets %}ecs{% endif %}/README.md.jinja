@@ -489,10 +489,10 @@ aws logs filter-log-events \
   --filter-pattern "ERROR"
 
 # View specific service logs
-aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --filter-pattern "app"
-aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --filter-pattern "migrate"
+aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --log-stream-name-prefix app
+aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --log-stream-name-prefix migrate
 {% if background_tasks in ['celery', 'both'] -%}
-aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --filter-pattern "celery"
+aws logs tail /ecs/{{ project_slug_dns }}-{environment} --follow --log-stream-name-prefix celery
 {% endif -%}
 ```
 

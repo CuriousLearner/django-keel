@@ -456,7 +456,7 @@ kubectl logs <pod-name>
 kubectl logs job/{{ project_slug_dns }}-migrate
 
 # View logs from all celery workers
-kubectl logs -f deployment/{{ project_slug_dns }}-celery-worker --all-containers=true
+kubectl logs -f -l app={{ project_slug_dns }},component=celery-worker --prefix
 
 # Use stern for multi-pod log tailing
 stern {{ project_slug_dns }}-web
@@ -476,7 +476,7 @@ kubectl exec -it <pod-name> -- /bin/sh
 
 # Test database connectivity
 kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
-  python manage.py dbshell
+  python manage.py showmigrations
 
 # Run Django shell
 kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
@@ -509,9 +509,9 @@ kubectl get pods -l cnpg.io/cluster={{ project_slug_dns }}-pg
 # View PostgreSQL logs
 kubectl logs {{ project_slug_dns }}-pg-1
 
-# Test connectivity from web pod
+# Test connectivity from web pod (no output means it connected)
 kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
-  nc -zv {{ project_slug_dns }}-pg-rw 5432
+  python -c "import socket; socket.create_connection(('{{ project_slug_dns }}-pg-rw', 5432), 5)"
 ```
 
 #### Celery Tasks Not Running
@@ -523,9 +523,9 @@ kubectl logs -f deployment/{{ project_slug_dns }}-celery-worker
 # Check celery beat logs
 kubectl logs -f deployment/{{ project_slug_dns }}-celery-beat
 
-# Verify Redis connectivity
+# Verify Redis connectivity (no output means it connected)
 kubectl exec -it deployment/{{ project_slug_dns }}-web -- \
-  nc -zv {{ project_slug_dns }}-redis-master 6379
+  python -c "import socket; socket.create_connection(('{{ project_slug_dns }}-redis-master', 6379), 5)"
 ```
 
 ## Scaling

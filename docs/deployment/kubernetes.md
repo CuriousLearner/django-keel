@@ -35,13 +35,13 @@ Every pod, including the migrate hook, reads its environment from the `your-proj
 ### 4. Install Chart
 
 ```bash
-helm install your-project deploy/k8s/helm/your_project -f values-prod.yaml
+helm install your-project . -f values-prod.yaml
 ```
 
 ### 5. Upgrade
 
 ```bash
-helm upgrade your-project deploy/k8s/helm/your_project -f values-prod.yaml
+helm upgrade your-project . -f values-prod.yaml
 ```
 
 ## Kustomize Deployment

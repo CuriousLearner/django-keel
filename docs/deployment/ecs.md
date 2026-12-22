@@ -199,10 +199,10 @@ docker build -t your-project:latest .
 
 # Tag for ECR
 docker tag your-project:latest \
-  123456789.dkr.ecr.us-east-1.amazonaws.com/your-project:latest
+  123456789.dkr.ecr.us-east-1.amazonaws.com/your-project-production:latest
 
 # Push
-docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/your-project:latest
+docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/your-project-production:latest
 ```
 
 ### 2. Update ECS Service
@@ -240,15 +240,7 @@ max_capacity  = 10
 Run migrations before deploying new tasks:
 
 ```bash
-# Option 1: ECS Exec into running task
-aws ecs execute-command \
-  --cluster your-project-production-cluster \
-  --task <task-id> \
-  --container your-project \
-  --command "python manage.py migrate" \
-  --interactive
-
-# Option 2: Run the dedicated migrate task (it already runs
+# Run the dedicated migrate task (it already runs
 # `python manage.py migrate --noinput` — no command override needed).
 # Terraform exposes this task-definition name as the `ecs_migrate_task_definition` output.
 aws ecs run-task \
@@ -332,7 +324,7 @@ RDS automatic backups:
 - Automated snapshots daily
 - Point-in-time recovery available
 
-Manual snapshot (with `use_aurora_serverless = true`, snapshot the cluster with `aws rds create-db-cluster-snapshot --db-cluster-identifier your-project-production-aurora` instead):
+Manual snapshot (with `use_aurora_serverless = true`, snapshot the cluster with `aws rds create-db-cluster-snapshot --db-cluster-identifier your-project-production-aurora --db-cluster-snapshot-identifier <name>` instead):
 
 ```bash
 aws rds create-db-snapshot \
@@ -400,7 +392,7 @@ aws ec2 describe-security-groups \
 
 # Verify RDS is in same VPC
 aws rds describe-db-instances \
-  --db-instance-identifier your-project-db
+  --db-instance-identifier your-project-production-postgres
 ```
 
 ### High Costs
@@ -411,7 +403,7 @@ aws ce get-cost-and-usage \
   --time-period Start=2025-01-01,End=2025-01-31 \
   --granularity MONTHLY \
   --metrics BlendedCost \
-  --group-by Type=SERVICE
+  --group-by Type=DIMENSION,Key=SERVICE
 ```
 
 Check:

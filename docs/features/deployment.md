@@ -270,8 +270,8 @@ Each deployment target generates specific files:
 ### From Render to Fly.io
 
 ```bash
-# Export database
-render db dump myproject-db > dump.sql
+# Export database (the external URL is on its Info page in the Render Dashboard)
+pg_dump --dbname="$RENDER_DATABASE_URL" -n public --no-owner > dump.sql
 
 # Import to Fly.io
 fly postgres connect
