@@ -1,5 +1,6 @@
 """Tests for teams views."""
 {% if auth_backend in ['allauth', 'both'] -%}
+import html
 import re
 {% endif -%}
 {% if use_stripe and stripe_mode == 'advanced' -%}
@@ -305,8 +306,10 @@ class TestTeamInvitationViews:
         accept_url = reverse("teams:invitation_accept", kwargs={"token": invitation.token})
         password = "a-Long-pass-9931"
 
+        login_page = client.get(accept_url, follow=True).content.decode()
+        (signup_url,) = re.findall(r'href="(/accounts/signup/[^"]*)"', login_page)
         client.post(
-            f"/accounts/signup/?next={accept_url}",
+            html.unescape(signup_url),
             {"email": invitation.email, "password1": password, "password2": password},
         )
         confirm_url = re.search(r"/accounts/confirm-email/\S+", mailoutbox[-1].body).group()

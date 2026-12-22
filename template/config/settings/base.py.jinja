@@ -343,8 +343,8 @@ ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
-# Confirming the address in the browser that signed up also signs in there, so the page that
-# asked for an account, such as a team invitation, is not lost
+# Confirming the address in the browser that signed up, within 15 minutes, also signs in there,
+# so the page that asked for an account, such as a team invitation, is not lost
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 # Django's default, /accounts/profile/, has no page here
 LOGIN_REDIRECT_URL = "/"
