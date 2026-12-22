@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
 from django.urls import reverse
@@ -66,12 +67,13 @@ class TestSubscriptionRequiredDecorator:
         def view(request):
             return HttpResponse("Success")
 
-        request = rf.get("/")
+        request = rf.get("/premium/")
         request.user = Mock(is_authenticated=False)
 
         response = view(request)
 
         assert response.status_code == 302
+        assert response.url == f"{settings.LOGIN_URL}?next=/premium/"
 
     def test_ajax_response(self, user, rf):
         """Test decorator returns JSON for AJAX requests."""
