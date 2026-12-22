@@ -5,12 +5,19 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
+{% if use_teams and stripe_mode == 'advanced' -%}
+import stripe
+{% endif -%}
 from django.urls import reverse
 {% if use_teams and stripe_mode == 'advanced' -%}
 from djstripe.models import Customer, Subscription
 
 from apps.billing.models import SubscriptionMetadata
-from apps.billing.utils import check_feature_access, get_active_subscription
+from apps.billing.utils import (
+    check_feature_access,
+    get_active_subscription,
+    update_subscription_quantity,
+)
 from apps.billing.webhooks import handle_checkout_session_completed, handle_subscription_deleted
 from apps.teams.models import TeamMember
 from apps.users.models import User
@@ -95,6 +102,21 @@ def subscribe(team, status):
     team.stripe_subscription_id = subscription.id
     team.save()
     return subscription
+
+
+def test_seat_count_reaches_stripe():
+    """The other tests replace this function, so run the real one on a real Stripe object."""
+    subscription = stripe.Subscription.construct_from(
+        {"id": "sub_test", "items": {"object": "list", "data": [{"id": "si_test"}]}}, "sk_test"
+    )
+    with (
+        patch("stripe.Subscription.retrieve", return_value=subscription),
+        patch("stripe.SubscriptionItem.modify") as modify,
+    ):
+        assert update_subscription_quantity("sub_test", 3)
+
+    assert modify.call_args.args == ("si_test",)
+    assert modify.call_args.kwargs["quantity"] == 3
 
 
 @pytest.mark.django_db
