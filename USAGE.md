@@ -46,8 +46,6 @@ You'll be asked a series of questions. Here's an example session:
 🎤 Frontend asset bundling? vite
 🎤 Background task processing? celery
 🎤 Include Django Channels for WebSockets? No
-🎤 Authentication backend? allauth
-🎤 Include 2FA (TOTP)? No
 🎤 Observability level? standard
 🎤 Include Sentry error tracking? Yes
 🎤 Deployment targets? kubernetes
@@ -56,6 +54,8 @@ You'll be asked a series of questions. Here's an example session:
 🎤 Use SOPS for encrypted secrets? No
 🎤 Include Teams/Organizations (multi-tenancy)? No
 🎤 Include Stripe payment integration? No
+🎤 Authentication backend? allauth
+🎤 Include 2FA (TOTP)? No
 🎤 Search backend? none
 🎤 Enable internationalization? No
 🎤 CI/CD provider? github-actions
