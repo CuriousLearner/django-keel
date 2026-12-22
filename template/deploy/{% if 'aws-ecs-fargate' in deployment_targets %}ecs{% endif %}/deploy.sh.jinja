@@ -205,7 +205,7 @@ generate_tfvars() {
     fi
 
     # Generate Django secret key
-    DJANGO_SECRET_KEY=$(python3 -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+    DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
 
     cat > "$tfvars_file" << EOF
 # Terraform variables for ${PROJECT_NAME} ${ENVIRONMENT}
