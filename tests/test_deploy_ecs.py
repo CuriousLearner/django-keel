@@ -68,6 +68,17 @@ def test_ecs_production_backup_matches_the_database_terraform_creates(generate):
     )
     assert "aws rds delete-db-cluster-snapshot" in cleanup
     assert "aws rds delete-db-snapshot" in cleanup
+    # Another project's backups can share the name prefix, so cleanup lists by database
+    cleanup_env = _step(jobs["cleanup"], "Clean up old DB snapshots")["env"]
+    assert cleanup_env["NAME_PREFIX"] == jobs["deploy-production"]["env"]["NAME_PREFIX"]
+    assert (
+        'aws rds describe-db-snapshots \\\n    --db-instance-identifier "$NAME_PREFIX-postgres"'
+        in cleanup
+    )
+    assert (
+        "aws rds describe-db-cluster-snapshots \\\n"
+        '    --db-cluster-identifier "$NAME_PREFIX-aurora"' in cleanup
+    )
 
 
 def test_ecs_production_backup_can_be_taken_again_for_the_same_commit(generate):
@@ -76,7 +87,10 @@ def test_ecs_production_backup_can_be_taken_again_for_the_same_commit(generate):
     project = generate(**ECS)
     backup = _step(_workflow(project)["jobs"]["deploy-production"], "Create database backup")["run"]
 
-    assert 'SNAPSHOT="$NAME_PREFIX-backup-${{ github.run_id }}-${{ github.run_attempt }}"' in backup
+    assert (
+        'SNAPSHOT="test-project-production-backup-${{ github.run_id }}-${{ github.run_attempt }}"'
+        in backup
+    )
     assert re.findall(r'snapshot-identifier "(.+)"', backup) == ["$SNAPSHOT"] * 4
 
 
@@ -179,28 +193,24 @@ def test_ecs_deploy_script_runs_every_aws_call_in_the_chosen_region(generate, tm
     project = generate(**ECS)
     aws = f'echo "region $AWS_REGION $AWS_DEFAULT_REGION" >> "{tmp_path}/calls.log"'
 
-    calls = _run_deploy_script(project, tmp_path, ["-r", "eu-west-1"], "8\nx10\n", {"aws": aws})
+    calls = _run_deploy_script(project, tmp_path, ["-r", "eu-west-1"], "2\nx9\n", {"aws": aws})
 
     regions = [call for call in calls if call.startswith("region ")]
     assert regions
     assert set(regions) == {"region eu-west-1 eu-west-1"}
 
 
-def test_ecs_deploy_script_rolls_back_to_the_previous_revision(generate, tmp_path):
-    """A finished deployment is the only entry in the service's deployments list, so
-    deployments[1] never named the previous task definition."""
+def test_ecs_deploy_script_offers_no_rollback(generate):
+    """The task definitions deploy.sh deploys run the mutable :latest tag, so moving a service
+    to an earlier revision restarted the build it was meant to undo."""
     project = generate(**ECS)
-    family = "arn:aws:ecs:us-east-1:123456789012:task-definition/test-project-production-app"
-    arns = ", ".join(f'"{family}:{revision}"' for revision in (5, 8, 6, 7))
-    aws = f"""case "$*" in
-  *describe-services*) echo "{family}:7" ;;
-  *list-task-definitions*) echo '{{"taskDefinitionArns": [{arns}]}}' ;;
-esac"""
+    script = (project / "deploy/ecs/deploy.sh").read_text()
+    ecs_tf = (project / "deploy/ecs/terraform/ecs.tf").read_text()
+    readme = (project / "deploy/ecs/README.md").read_text()
 
-    calls = _run_deploy_script(project, tmp_path, [], "8\nx10\n", {"aws": aws})
-
-    (update,) = [call for call in calls if "update-service" in call]
-    assert f"--task-definition {family}:6 " in update
+    assert ': "${aws_ecr_repository.app.repository_url}:latest"' in ecs_tf
+    assert "rollback" not in script.lower()
+    assert "**Rollback** - " not in readme
 
 
 def test_ecs_dashboard_metrics_have_dimensions(generate):
@@ -273,6 +283,28 @@ def test_ecs_names_with_tight_limits_fit_for_long_slugs(generate):
         assert short_name_prefix("x" * 33, environment) == f"{'x' * 33}-{environment}"
 
 
+def test_ecs_production_backup_name_fits_63_characters_for_long_slugs(generate):
+    """An Aurora cluster snapshot identifier allows 63 characters, and the full slug pushed the
+    backup name over it, so production deploys stopped at the backup."""
+    slug = "customer_portal_backend_service_platform"
+    jobs = _workflow(generate(project_slug=slug, **ECS))["jobs"]
+    backup = _step(jobs["deploy-production"], "Create database backup")["run"]
+    cleanup = _step(jobs["cleanup"], "Clean up old DB snapshots")["run"]
+
+    (snapshot,) = re.findall(r'SNAPSHOT="(.+)"', backup)
+    # run ids are 11 digits today; leave room for them and the attempt number to grow
+    name = (
+        snapshot.replace("$NAME_PREFIX", jobs["deploy-production"]["env"]["NAME_PREFIX"])
+        .replace("${{ github.run_id }}", "9" * 13)
+        .replace("${{ github.run_attempt }}", "999")
+    )
+    assert len(name) <= 63
+    assert "--" not in name
+    prefixes = re.findall(r'"\$snapshot" == "(.+)"\*', cleanup)
+    assert prefixes == ["customer-portal-backend-ser-production-backup-"] * 2
+    assert name.startswith(prefixes[0])
+
+
 def test_ecs_terraform_leaves_deployed_task_definitions_alone(generate, tmp_path):
     """Deploys move the services to new task definition revisions. Terraform put them back
     on its own revision at the next apply, so it ignores the attribute and deploy.sh moves
@@ -298,7 +330,7 @@ def test_ecs_terraform_leaves_deployed_task_definitions_alone(generate, tmp_path
     subprocess.run(
         ["bash", "deploy/ecs/deploy.sh"],
         cwd=project,
-        input="4\nx10\n",
+        input="4\nx9\n",
         text=True,
         capture_output=True,
         env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"},
