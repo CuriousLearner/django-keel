@@ -235,12 +235,12 @@ cd deploy/ecs/terraform
 TF_WORKSPACE=production terraform plan -var-file=production.tfvars
 ```
 
-An environment that was applied from the default workspace (by hand, as in Option 2) has to be moved before the script can manage it:
+An environment that was applied from the default workspace (by hand, as in Option 2) has to be moved before the script can manage it. The `grep` keeps an empty state from replacing the one in `production`:
 
 ```bash
 cd deploy/ecs/terraform
 TF_WORKSPACE=default terraform state pull > default.tfstate
-TF_WORKSPACE=production terraform state push default.tfstate
+grep -q '"managed"' default.tfstate && TF_WORKSPACE=production terraform state push default.tfstate
 mv terraform.tfvars production.tfvars
 TF_WORKSPACE=production terraform plan -var-file=production.tfvars
 ```
@@ -248,7 +248,7 @@ TF_WORKSPACE=production terraform plan -var-file=production.tfvars
 When the plan shows no changes, empty the default workspace. It still has a copy of the state, and `terraform destroy` there would delete the environment you moved:
 
 ```bash
-TF_WORKSPACE=default terraform state list | tr '\n' '\0' | TF_WORKSPACE=default xargs -0 terraform state rm
+TF_WORKSPACE=production terraform state list | tr '\n' '\0' | TF_WORKSPACE=default xargs -0 terraform state rm
 ```
 
 ## Architecture
