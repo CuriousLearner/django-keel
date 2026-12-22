@@ -186,6 +186,8 @@ case "$1 $2" in
     [ "$FAKE_LIST" != error ] || exit 1
     echo " NAME"; for d in $FAKE_DATABASES; do echo " $d  org"; done ;;
   "redis status") echo "Private URL | redis://default:pw@fly-test-project-redis.upstash.io:6379" ;;
+  # flyctl needs fly.toml, and hides the release output of any region but FLY_REGION
+  "deploy --app") [ -f fly.toml ] && [ -z "$FLY_REGION" ] ;;
   "certs show") [ -n "$FAKE_CERT" ] || [ -f "$FLY_LOG.cert" ] ;;
   "certs add") [ -z "$FAKE_CERT" ] && touch "$FLY_LOG.cert" ;;
   "ssh console") case "$*" in

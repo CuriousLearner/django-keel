@@ -17,6 +17,8 @@ NC='\033[0m' # No Color
 APP_NAME="{{ project_slug_dns }}"
 # Where every `fly deploy` runs the app; flyctl writes fly.toml with single quotes
 REGION=$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)
+# flyctl reads this too, and then shows the migration output of that region only
+unset FLY_REGION
 ENVIRONMENT="${ENVIRONMENT:-production}"
 
 # Functions
@@ -300,6 +302,9 @@ while [[ $# -gt 0 ]]; do
         --custom-domain)
             CUSTOM_DOMAIN="$2"
             shift 2
+            ;;
+        --region)
+            print_error "--region is gone. Everything is created in primary_region from fly.toml ($REGION). If the app already runs, just remove --region. Its Machines don't move, so leave fly.toml as it is."
             ;;
         --help)
             echo "Usage: $0 [options]"
