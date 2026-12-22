@@ -35,7 +35,9 @@ project_name:
   type: str
   help: Project name
   placeholder: "My Django Project"
-  validator: "{% if not project_name or project_name.strip() == '' %}Project name cannot be empty{% endif %}"
+  # These characters break quoted strings, f-strings, JSX or shell `echo` lines in generated files.
+  validator: |-
+    {% if not project_name or project_name.strip() == '' %}Project name cannot be empty{% elif project_name | select('in', '"\\{}$`') | list %}Project name cannot contain " \ { } $ or `{% endif %}
 
 project_slug:
   type: str
@@ -54,12 +56,15 @@ project_description:
   type: str
   help: Project description
   placeholder: "A Django project built with django-keel"
-  validator: "{% if not project_description or project_description.strip() == '' %}Project description cannot be empty{% endif %}"
+  validator: |-
+    {% if not project_description or project_description.strip() == '' %}Project description cannot be empty{% elif project_description | select('in', '"\\{}') | list %}Project description cannot contain " \ { or }{% endif %}
 
 author_name:
   type: str
   help: Author name
   placeholder: "Your Name"
+  validator: |-
+    {% if author_name | select('in', '"\\{}') | list %}Author name cannot contain " \ { or }{% endif %}
 
 author_email:
   type: str

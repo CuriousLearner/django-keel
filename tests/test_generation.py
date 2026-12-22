@@ -126,6 +126,55 @@ def test_project_description_has_validator(template_dir):
     assert "empty" in validator.lower() or "not project_description" in validator
 
 
+def test_punctuation_in_answers_keeps_files_valid(generate):
+    """Colons, `#` and apostrophes in free-text answers must not break YAML, TOML or Python."""
+    name = "Acme: Tasks"
+    description = "Acme: tracking for teams #1, it's great"
+    author = "Conan O'Brien"
+    project = generate(
+        project_name=name,
+        project_description=description,
+        author_name=author,
+        deployment_targets=["kubernetes", "aws-ec2-ansible"],
+        background_tasks="temporal",
+    )
+
+    class MkdocsLoader(yaml.SafeLoader):
+        pass
+
+    # mkdocs.yml references Python callables through `!!python/name` tags.
+    MkdocsLoader.add_multi_constructor("tag:yaml.org,2002:python/", lambda *_: None)
+    mkdocs = yaml.load((project / "mkdocs.yml").read_text(), Loader=MkdocsLoader)
+    assert (mkdocs["site_name"], mkdocs["site_description"], mkdocs["site_author"]) == (
+        name,
+        description,
+        author,
+    )
+    chart = yaml.safe_load((project / "deploy/k8s/helm/test_project/Chart.yaml").read_text())
+    assert chart["description"] == description
+    playbook = yaml.safe_load((project / "deploy/ansible/playbooks/deploy.yml").read_text())
+    assert playbook[0]["name"] == f"Deploy {name} to EC2"
+    pyproject = tomllib.loads((project / "pyproject.toml").read_text())
+    assert pyproject["project"]["description"] == description
+    assert pyproject["project"]["authors"][0]["name"] == author
+    for py_file in project.rglob("*.py"):
+        py_compile.compile(str(py_file), doraise=True)
+
+
+@pytest.mark.parametrize(
+    ("question", "value"),
+    [
+        *[("project_name", f"Acme {c} Tasks") for c in ['"', "\\", "{", "}", "$", "`"]],
+        *[("project_description", f"Acme {c} tracking") for c in ['"', "\\", "{", "}"]],
+        *[("author_name", f"Conan {c} O'Brien") for c in ['"', "\\", "{", "}"]],
+    ],
+)
+def test_answers_reject_characters_that_break_generated_files(generate, question, value):
+    """Characters no quoting can make safe in every generated file are refused up front."""
+    with pytest.raises(ValueError, match="cannot contain"):
+        generate(**{question: value})
+
+
 # Dependency Manager Tests
 
 
@@ -628,10 +677,10 @@ def test_devcontainer_interpreter_path(generate, dependency_manager):
 
 def test_devcontainer_project_name_with_special_chars(generate):
     """Test that project_name with quotes/special chars produces valid JSON."""
-    project = generate(project_name='My "Awesome" Project')
+    project = generate(project_name="Acme: O'Brien's Project")
     content = (project / ".devcontainer/devcontainer.json").read_text()
     config = json.loads(content)
-    assert config["name"] == 'My "Awesome" Project'
+    assert config["name"] == "Acme: O'Brien's Project"
 
 
 # License Tests
@@ -704,6 +753,16 @@ def test_git_repository_url_is_rendered(generate):
     project = generate(git_repository_url=url)
 
     assert url in (project / "README.md").read_text()
+    assert f"({url}/issues)" in (project / "CONTRIBUTING.md").read_text()
+    assert f"[0.1.0]: {url}/releases/tag/v0.1.0" in (project / "CHANGELOG.md").read_text()
+
+
+def test_repository_links_omitted_without_git_repository_url(generate):
+    """Without a repository URL there is nothing to link to; author_name is not an account."""
+    project = generate(git_repository_url="")
+
+    for doc in ("CONTRIBUTING.md", "CHANGELOG.md"):
+        assert "github.com/Test Author" not in (project / doc).read_text()
 
 
 @pytest.mark.parametrize(

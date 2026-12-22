@@ -261,8 +261,10 @@ Include:
 ## Questions?
 
 - Check the [documentation](docs/)
-- Search existing [issues](https://github.com/{{ author_name }}/{{ project_slug }}/issues)
-- Ask in [discussions](https://github.com/{{ author_name }}/{{ project_slug }}/discussions)
+{%- if git_repository_url %}
+- Search existing [issues]({{ git_repository_url.removesuffix('.git') }}/issues)
+- Ask in [discussions]({{ git_repository_url.removesuffix('.git') }}/discussions)
+{%- endif %}
 
 ## Code of Conduct
 
