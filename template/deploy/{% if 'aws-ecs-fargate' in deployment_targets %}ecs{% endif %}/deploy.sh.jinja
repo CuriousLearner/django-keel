@@ -422,38 +422,6 @@ show_deployment_info() {
     echo "======================================"
 }
 
-# Rollback deployment
-rollback() {
-    print_warning "Rolling back deployment..."
-
-    local cluster_name="${PROJECT_NAME}-${ENVIRONMENT}-cluster"
-    local service_name="${PROJECT_NAME}-${ENVIRONMENT}-app"
-
-    # A finished deployment is the only one the service lists, so the previous task
-    # definition is the newest active revision of the family before the running one
-    local current_task_def=$(aws ecs describe-services \
-        --cluster "$cluster_name" \
-        --services "$service_name" \
-        --query "services[0].taskDefinition" \
-        --output text)
-    local prev_task_def=$(aws ecs list-task-definitions \
-        --family-prefix "$service_name" \
-        --output json | jq -r --arg family "${current_task_def%:*}:" --argjson revision "${current_task_def##*:}" \
-        '[.taskDefinitionArns[] | ltrimstr($family) | tonumber | select(. < $revision)] | max // empty | "\($family)\(.)"')
-
-    if [ -n "$prev_task_def" ]; then
-        aws ecs update-service \
-            --cluster "$cluster_name" \
-            --service "$service_name" \
-            --task-definition "$prev_task_def" \
-            --force-new-deployment
-
-        print_status "Rollback initiated to: $prev_task_def"
-    else
-        print_error "No earlier active task definition revision to roll back to"
-    fi
-}
-
 # Main menu
 show_menu() {
     echo "======================================"
@@ -469,11 +437,10 @@ show_menu() {
     echo "5. Run database migrations"
     echo "6. Show deployment info"
     echo "7. Generate ${ENVIRONMENT}.tfvars"
-    echo "8. Rollback deployment"
-    echo "9. Destroy infrastructure"
-    echo "10. Exit"
+    echo "8. Destroy infrastructure"
+    echo "9. Exit"
     echo ""
-    print_prompt "Select option (1-10):"
+    print_prompt "Select option (1-9):"
 }
 
 # Full deployment
@@ -585,9 +552,8 @@ else
             5) run_migrations ;;
             6) show_deployment_info ;;
             7) generate_tfvars ;;
-            8) rollback ;;
-            9) destroy_infrastructure ;;
-            10) exit 0 ;;
+            8) destroy_infrastructure ;;
+            9) exit 0 ;;
             *) print_error "Invalid option" ;;
         esac
 

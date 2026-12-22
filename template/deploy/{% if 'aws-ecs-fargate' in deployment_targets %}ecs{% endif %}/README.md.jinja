@@ -166,8 +166,16 @@ Options:
 5. **Run migrations** - Database migration management
 6. **Show deployment info** - Display current deployment status
 7. **Generate tfvars** - Create Terraform variables file
-8. **Rollback** - Revert the web service to its previous active task definition revision
-9. **Destroy** - Remove all infrastructure
+8. **Destroy** - Remove all infrastructure
+
+The script pushes each build as `:latest` (and as `--image-tag`, if given), and the task definitions it deploys all run `:latest`, so it has no rollback: an earlier revision would start the same build again. The GitHub Actions workflow registers a revision for each commit's image and rolls the web service back by itself when a production deploy fails its checks. To roll back by hand, move {% if background_tasks in ['celery', 'both'] %}each service (`app`, `celery-worker` and `celery-beat`){% else %}the `app` service{% endif %} to an earlier revision the workflow registered:
+
+```bash
+aws ecs update-service \
+  --cluster {{ project_slug_dns }}-{environment}-cluster \
+  --service {{ project_slug_dns }}-{environment}-app \
+  --task-definition {{ project_slug_dns }}-{environment}-app:<revision>
+```
 
 ### Command Line Options
 
