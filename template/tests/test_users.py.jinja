@@ -99,6 +99,17 @@ def test_user_email_verification_status(user):
         user=user,
         verified=True
     ).exists()
+
+
+@pytest.mark.django_db
+def test_login_lands_on_the_home_page(client, verified_user):
+    """Django's default target, /accounts/profile/, does not exist in this project."""
+    response = client.post(
+        "/accounts/login/", {"login": verified_user.email, "password": "testpass123"}
+    )
+
+    assert response.url == "/"
+    assert client.get(response.url).status_code == 200
 {% endif -%}
 {% if auth_backend == 'both' and api_style != 'none' %}
 

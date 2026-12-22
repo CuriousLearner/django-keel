@@ -343,6 +343,8 @@ ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+# Django's default, /accounts/profile/, has no page here
+LOGIN_REDIRECT_URL = "/"
 {% endif %}
 
 {% if api_style in ['drf', 'both'] -%}
