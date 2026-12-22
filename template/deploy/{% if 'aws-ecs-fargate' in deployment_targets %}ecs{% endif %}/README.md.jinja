@@ -88,33 +88,16 @@ chmod +x deploy/ecs/deploy.sh
 
 The script will:
 1. Check all dependencies
-2. Create ECR repository
-3. Build and push Docker image
-4. Initialize Terraform
-5. Deploy infrastructure
-6. Run database migrations
-7. Update ECS service
-8. Show deployment information
+2. Initialize Terraform
+3. Deploy infrastructure, including the ECR repository
+4. Build and push Docker image
+5. Run database migrations
+6. Update ECS service
+7. Show deployment information
 
 ### Option 2: Manual Deployment
 
-#### 1. Build and Push Docker Image
-
-```bash
-# Login to ECR
-aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin <account-id>.dkr.ecr.us-east-1.amazonaws.com
-
-# Build image
-docker build -t {{ project_slug_dns }} .
-
-# Tag image
-docker tag {{ project_slug_dns }}:latest <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug_dns }}-production:latest
-
-# Push to ECR
-docker push <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug_dns }}-production:latest
-```
-
-#### 2. Configure Terraform
+#### 1. Configure Terraform
 
 ```bash
 cd deploy/ecs/terraform
@@ -135,7 +118,7 @@ allowed_hosts    = "{{ project_slug_dns }}.example.com"
 EOF
 ```
 
-#### 3. Deploy Infrastructure
+#### 2. Deploy Infrastructure
 
 ```bash
 # Plan deployment
@@ -143,8 +126,48 @@ terraform plan
 
 # Apply deployment
 terraform apply
+```
 
-# Get ALB URL
+The new ECR repository is empty, so the services have no image to run yet. ECS stops starting tasks for the web service after a few failures, until step 4 updates it.
+
+#### 3. Build and Push Docker Image
+
+```bash
+# Back to the project root, where the Dockerfile is
+cd ../../..
+
+# Login to ECR
+aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin <account-id>.dkr.ecr.us-east-1.amazonaws.com
+
+# Build image for x86-64, which the tasks run on
+docker build --platform linux/amd64 -t {{ project_slug_dns }} .
+
+# Tag image
+docker tag {{ project_slug_dns }}:latest <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug_dns }}-production:latest
+
+# Push to ECR
+docker push <account-id>.dkr.ecr.us-east-1.amazonaws.com/{{ project_slug_dns }}-production:latest
+```
+
+#### 4. Migrate and Start the Services
+
+Run the migrations as in [Manual Execution](#running-migrations), then start the services on the new image:
+
+```bash
+{% if background_tasks in ['celery', 'both'] -%}
+for service in app celery-worker celery-beat; do
+  aws ecs update-service \
+    --cluster {{ project_slug_dns }}-production-cluster \
+    --service "{{ project_slug_dns }}-production-$service" \
+    --force-new-deployment
+done
+{% else -%}
+aws ecs update-service \
+  --cluster {{ project_slug_dns }}-production-cluster \
+  --service {{ project_slug_dns }}-production-app \
+  --force-new-deployment
+{% endif %}
+# Get ALB URL, in deploy/ecs/terraform
 terraform output alb_url
 ```
 

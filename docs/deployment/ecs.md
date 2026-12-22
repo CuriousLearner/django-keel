@@ -22,7 +22,7 @@ AWS ECS Fargate provides serverless container deployment with:
 
 ## Quick Start
 
-You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, builds and pushes the image, and runs Terraform for you. The steps below show the manual flow.
+You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, runs Terraform, builds and pushes the image, runs the migrations and starts the services for you. The steps below show the manual flow.
 
 ### 1. Configure Terraform Variables
 
@@ -102,7 +102,15 @@ terraform apply
 
 Type `yes` to confirm. Deployment takes ~10 minutes.
 
-Your app will be available at the ALB DNS name (output after apply).
+The new ECR repository is empty, so the services have no image to run yet. ECS stops starting tasks for the web service after a few failures, until step 5 updates it.
+
+### 5. Start the App
+
+1. [Build and push the image](#1-build-and-push-image) from the project root.
+2. [Run the migrations](#database-migrations).
+3. [Update the service](#2-update-ecs-service).
+
+Your app is then available at the ALB DNS name (`terraform output alb_dns_name`).
 
 ## Architecture
 
@@ -194,8 +202,8 @@ aws ecr get-login-password --region us-east-1 | \
   docker login --username AWS --password-stdin \
   123456789.dkr.ecr.us-east-1.amazonaws.com
 
-# Build image
-docker build -t your-project:latest .
+# Build image for x86-64, which the tasks run on
+docker build --platform linux/amd64 -t your-project:latest .
 
 # Tag for ECR
 docker tag your-project:latest \
@@ -208,7 +216,8 @@ docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/your-project-production:la
 ### 2. Update ECS Service
 
 ```bash
-# ECS automatically detects new image
+# Start new tasks, which pull the new image. With Celery, repeat this for
+# your-project-production-celery-worker and your-project-production-celery-beat.
 aws ecs update-service \
   --cluster your-project-production-cluster \
   --service your-project-production-app \
