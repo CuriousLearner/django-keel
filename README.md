@@ -254,20 +254,19 @@ _src_path: gh:CuriousLearner/django-keel
 
 ### Updating Your Project
 
+Commit your work first, because Copier refuses to update a project with uncommitted changes.
+
 ```bash
 cd your-project
 
 # Update on a separate branch
 git switch -c template-update
 copier update --trust
-
-# To undo the update before you commit it
-git reset --hard && git clean -fd
 ```
 
-`copier update` moves your project to the latest release tag; pass `--vcs-ref=vX.Y.Z` to pick a specific release.
+`copier update` moves your project to the latest release tag; pass `--vcs-ref=vX.Y.Z` to pick a specific release. It asks the questions again with your current answers filled in, then merges the template's changes into your files. Where both changed the same lines, it leaves Git conflict markers for you to resolve.
 
-Commit your work first, because Copier refuses to update a project with uncommitted changes. It asks the questions again with your current answers filled in, then merges the template's changes into your files. Where both changed the same lines, it leaves Git conflict markers for you to resolve.
+The [installation guide](https://django-keel.readthedocs.io/en/latest/getting-started/installation/#update-an-existing-project) explains what to do before you commit an update, how to undo one, and how to update a project generated before 0.2.0, which needs a small repair first.
 
 ### Breaking Changes
 

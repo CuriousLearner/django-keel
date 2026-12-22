@@ -16,13 +16,10 @@ pip install copier
 
 ### 1. Generate a Test Project
 
-From the django-keel directory:
+From the django-keel directory. Some questions have no default, so these commands answer them with `--data`, as CI does in `.github/workflows/ci.yml`. `--vcs-ref=HEAD` renders your working copy; without it, Copier uses the latest release tag.
 
 ```bash
 # Generate a project with default options
-# (some questions have no default, so pass them via --data; this is the same
-# form the template's CI uses in .github/workflows/ci.yml)
-# --vcs-ref=HEAD renders your working copy; without it copier uses the latest release tag
 copier copy --vcs-ref=HEAD . ../test-project \
   --data project_name="Test Project" \
   --data project_description="A test project" \
@@ -123,7 +120,8 @@ docker run -p 8000:8000 \
 ### 5. Test Template Update
 
 ```bash
-# From the django-keel directory: generate a project from the latest release
+# Generate a project from the latest release
+cd ../django-keel
 copier copy --trust "$PWD" ../update-test
 cd ../update-test
 git init && git add -A && git commit -m "Initial commit"
@@ -314,7 +312,7 @@ time copier copy --vcs-ref=HEAD . ../benchmark-test \
 ```bash
 # Remove test projects
 cd ..
-rm -rf test-project update-test api-only fullstack-htmx saas-project benchmark-test
+rm -rf test-project my-api-project update-test api-only fullstack-htmx saas-project benchmark-test
 ```
 
 ## Next Steps

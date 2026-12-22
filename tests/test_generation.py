@@ -218,7 +218,9 @@ def test_documented_copier_commands_trust_the_template(template_dir):
     first command they try."""
     guides = [*template_dir.glob("*.md"), *(template_dir / "docs").rglob("*.md")]
     # A command can go on over several lines that end in a backslash.
-    command_re = re.compile(r"^ *copier (?:copy|update|recopy)\b(?:.*\\\n)*.*", re.MULTILINE)
+    command_re = re.compile(
+        r"^ *(?:time )?copier (?:copy|update|recopy)\b(?:.*\\\n)*.*", re.MULTILINE
+    )
     commands = [
         f"{guide.name}: {command}"
         for guide in guides

@@ -299,7 +299,7 @@ copier update --trust
 copier update --trust --vcs-ref=v1.2.0
 ```
 
-Commit your work first, because Copier refuses to update a project with uncommitted changes. It asks the questions again with your current answers filled in, then merges the template's changes into your files.
+Commit your work first, because Copier refuses to update a project with uncommitted changes. It asks the questions again with your current answers filled in, then merges the template's changes into your files. See [Update an existing project](../getting-started/installation.md#update-an-existing-project) for what to do before you commit an update, how to undo one, and how to update a project generated before 0.2.0.
 
 ### Handling Conflicts
 

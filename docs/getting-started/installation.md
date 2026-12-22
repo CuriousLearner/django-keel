@@ -27,20 +27,58 @@ prompts and what gets generated.
 Copier refuses a template that runs commands unless you pass `--trust`. After
 writing the project, [this one](https://github.com/CuriousLearner/django-keel/blob/main/copier.yml)
 formats it with ruff and writes the lockfiles that the Docker build installs
-from. To run those commands yourself, replace `--trust` with `--skip-tasks`, then
-in your project:
+from. These commands need uv, plus Poetry or npm if your project uses them. If
+one is missing, Copier carries on without that lockfile.
+
+To run the commands yourself, replace `--trust` with `--skip-tasks`, then in your
+project:
 
 ```bash
 uvx ruff check --fix --exit-zero .
 uvx ruff format .
-uv lock  # or: poetry lock
-npm install --package-lock-only --prefix frontend  # only with the Vite frontend
+
+# With Poetry: poetry lock
+uv lock
+
+# Only with the Vite frontend
+npm install --package-lock-only --prefix frontend
 ```
 
 ## Update an existing project
 
-Regenerate against a newer template version from inside your project:
+Commit your work first, because Copier refuses to update a project with
+uncommitted changes. Then, inside your project:
 
 ```bash
 copier update --trust
 ```
+
+Copier asks the questions again with your current answers filled in, then merges
+the template's changes into your files. Where both changed the same lines, it
+leaves Git conflict markers for you to resolve. An update needs `--trust` even if
+you generated the project with `--skip-tasks`, and it runs the ruff commands
+above on all your code.
+
+Copier doesn't refresh the lockfiles, and the Docker build stops if they no
+longer match. Run the lock commands above again before you commit the update.
+
+To undo an update that you haven't committed, run this. It drops every
+uncommitted change, including new files:
+
+```bash
+git reset --hard && git clean -fd
+```
+
+### Projects generated before 0.2.0
+
+These projects saved a temporary folder as the template's address, so an update
+stops with `Updating is only supported in git-tracked templates.` Set these two
+lines in `.copier-answers.yml`, and commit the change:
+
+```yaml
+_src_path: gh:CuriousLearner/django-keel
+git_repository_url: "" # or your repository's address
+```
+
+Then update as above, and check every answer that Copier offers, because these
+projects didn't save all of them.
