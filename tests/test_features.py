@@ -935,6 +935,38 @@ def test_helm_guide_creates_every_config_object_the_pods_read(generate, cache, b
     assert {service, values["ingress"]["hosts"][0]["host"]} <= set(hosts)
 
 
+def test_helm_web_probes_allow_as_slow_a_start_as_kustomize(generate):
+    """On a busy node a cold start takes tens of seconds; an eager liveness probe restarts it."""
+    k8s = generate(deployment_targets=["kubernetes"]) / "deploy/k8s"
+
+    def probes(path):
+        # The Helm template is not valid YAML, but its probes hold no template actions
+        text = path.read_text()
+        return yaml.safe_load(
+            text[text.index("          livenessProbe:") : text.index("          resources:")]
+        )
+
+    helm = probes(k8s / "helm/test_project/templates/deployment.yaml")
+    assert helm == probes(k8s / "kustomize/base/deployment.yaml")
+    assert helm["livenessProbe"]["initialDelaySeconds"] >= 60
+
+
+@pytest.mark.parametrize(
+    ("dependency_manager", "compile_dependencies"),
+    [("uv", r"^ENV .*(\\\n.*)*UV_COMPILE_BYTECODE=1"), ("poetry", r"poetry install .*--compile\b")],
+)
+def test_production_image_precompiles_bytecode(generate, dependency_manager, compile_dependencies):
+    """The image can't write bytecode at run time, so without this every start compiles it all."""
+    dockerfile = (generate(dependency_manager=dependency_manager) / "Dockerfile").read_text()
+
+    assert re.search(r"^RUN python -m compileall -q /usr/local/lib/python3\.\d+$", dockerfile, re.M)
+    assert re.search(compile_dependencies, dockerfile, re.M)
+    project_code = dockerfile.index("RUN python -m compileall -q apps config\n")
+    assert dockerfile.index("COPY . .\n") < project_code < dockerfile.index("USER appuser")
+    # gunicorn keeps its control socket under $HOME
+    assert re.search(r"useradd .*-m\b", dockerfile)
+
+
 def test_kubernetes_names_use_dns_safe_slug(generate):
     """Kubernetes rejects underscores in release, host, Secret and image names the docs use."""
     project = generate(deployment_targets=["kubernetes"])
