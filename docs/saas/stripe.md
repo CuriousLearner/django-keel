@@ -160,13 +160,11 @@ def portal_view(request):
 
 1. **User visits pricing page:**
    ```python
-   # views.py
-   def pricing(request):
-       plans = [
-           {"name": "Pro", "price": 29, "price_id": "price_..."},
-           {"name": "Enterprise", "price": 99, "price_id": "price_..."},
-       ]
-       return render(request, "billing/pricing.html", {"plans": plans})
+   # settings: the pricing page lists these, and checkout accepts only their price IDs
+   STRIPE_PRICING_PLANS = [
+       {"name": "Pro", "price": 29, "price_id": "price_..."},
+       {"name": "Enterprise", "price": 99, "price_id": "price_..."},
+   ]
    ```
 
 2. **User clicks "Subscribe":**

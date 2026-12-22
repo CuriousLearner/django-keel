@@ -607,4 +607,57 @@ class TestSeatCountSync:
             update.assert_not_called()
 
         update.assert_called_once_with("sub_test", 1)
+
+
+@pytest.mark.django_db
+@patch("stripe.Subscription.cancel")
+class TestTeamDeleteCancelsSubscription:
+    """Deleting a team cancels its subscription in Stripe first, so it stops billing."""
+
+    def subscribe(self, team, status="active"):
+        from djstripe.models import Customer, Subscription
+
+        customer = Customer.objects.create(id="cus_test", subscriber=team.owner, livemode=False)
+        Subscription.objects.create(
+            id="sub_test", customer=customer, livemode=False, stripe_data={"status": status}
+        )
+        team.stripe_subscription_id = "sub_test"
+        team.save()
+
+    def delete(self, client, team):
+        client.force_login(team.owner)
+        return client.post(reverse("teams:delete", kwargs={"team_slug": team.slug}))
+
+    def test_live_subscription_is_canceled_and_team_deleted(self, cancel, client, team):
+        self.subscribe(team)
+        response = self.delete(client, team)
+
+        assert cancel.call_args.args == ("sub_test",)
+        assert response["Location"] == reverse("teams:list")
+        team.refresh_from_db()
+        assert team.is_active is False
+
+    @pytest.mark.parametrize("status", [None, "canceled"])
+    def test_team_without_live_subscription_deletes_without_stripe(
+        self, cancel, client, team, status
+    ):
+        if status:
+            self.subscribe(team, status)
+        response = self.delete(client, team)
+
+        cancel.assert_not_called()
+        assert response["Location"] == reverse("teams:list")
+        team.refresh_from_db()
+        assert team.is_active is False
+
+    def test_failed_cancel_keeps_the_team(self, cancel, client, team):
+        import stripe
+
+        cancel.side_effect = stripe.APIConnectionError("Stripe is unreachable")
+        self.subscribe(team)
+        response = self.delete(client, team)
+
+        assert response["Location"] == reverse("teams:detail", kwargs={"team_slug": team.slug})
+        team.refresh_from_db()
+        assert team.is_active is True
 {% endif -%}
