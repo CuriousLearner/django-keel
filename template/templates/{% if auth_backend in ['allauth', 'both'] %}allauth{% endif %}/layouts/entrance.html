@@ -1,0 +1,7 @@
+{% extends "allauth/layouts/base.html" %}
+{% comment %}Signed-out pages without allauth's menu. Its sign-in and sign-up links carry no `next`,
+so they lose the page that asked for the login, such as a team invitation.{% endcomment %}
+{% block body %}
+    {% for message in messages %}<p>{{ message }}</p>{% endfor %}
+    {% block content %}{% endblock content %}
+{% endblock body %}
