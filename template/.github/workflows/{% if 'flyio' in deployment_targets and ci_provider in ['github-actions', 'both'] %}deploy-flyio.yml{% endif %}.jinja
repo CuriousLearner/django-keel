@@ -279,14 +279,16 @@ jobs:
 
           # Small database for the preview
           DATABASES=$(flyctl postgres list)
-          if ! grep -qw "$APP_NAME-db" <<<"$DATABASES"; then
+          # Exact match on the name column: the list covers every org, and grep -w treats - as a boundary
+          if ! awk -v name="$APP_NAME-db" '$1 == name {found=1} END {exit !found}' <<<"$DATABASES"; then
+            # Its output includes the superuser password, which would land in the public log
             flyctl postgres create \
               --name "$APP_NAME-db" \
               --org personal \
               --region iad \
               --initial-cluster-size 1 \
               --vm-size shared-cpu-1x \
-              --volume-size 1
+              --volume-size 1 > /dev/null
           fi
           if ! grep -qw DATABASE_URL <<<"$SECRETS"; then
             flyctl postgres attach "$APP_NAME-db" --app "$APP_NAME"
@@ -295,12 +297,13 @@ jobs:
 
           # Redis{% if background_tasks in ['celery', 'both'] %}, also the Celery broker{% endif %}, as deploy/flyio/deploy.sh sets it up
           REDIS_DATABASES=$(flyctl redis list)
-          if ! grep -qw "$APP_NAME-redis" <<<"$REDIS_DATABASES"; then
+          if ! awk -v name="$APP_NAME-redis" '$1 == name {found=1} END {exit !found}' <<<"$REDIS_DATABASES"; then
+            # Its output includes the Redis URL and password
             flyctl redis create \
               --name "$APP_NAME-redis" \
               --org personal \
               --region iad \
-              --no-replicas
+              --no-replicas > /dev/null
           fi
           if ! grep -qw REDIS_URL <<<"$SECRETS"; then
             REDIS_URL=$(flyctl redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')

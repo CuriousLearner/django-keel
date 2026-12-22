@@ -162,13 +162,13 @@ case "$1 $2" in
   "status --app") [ "$FAKE_STATUS" = ok ] || [ -f "$FLY_LOG.created" ] ;;
   "apps create") [ "$FAKE_STATUS" = missing ] && touch "$FLY_LOG.created" ;;
   "secrets list") echo "NAME DIGEST"; for s in $FAKE_SECRETS; do echo "$s abc"; done ;;
-  "postgres list"|"redis list") echo "NAME"; for d in $FAKE_DATABASES; do echo "$d"; done ;;
+  "postgres list"|"redis list") echo " NAME"; for d in $FAKE_DATABASES; do echo " $d  org"; done ;;
   "redis status") echo "Private URL | redis://default:pw@fly-test-project-redis.upstash.io:6379" ;;
 esac
 """
 
 
-def _run_fly_deploy(project, tmp_path, status, secrets="", databases=""):
+def _run_fly_deploy(project, tmp_path, status, secrets="", databases="", **extra_env):
     """Run deploy.sh against FAKE_FLY and return the fly commands it ran, and its exit code."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -184,6 +184,7 @@ def _run_fly_deploy(project, tmp_path, status, secrets="", databases=""):
         "FAKE_STATUS": status,
         "FAKE_SECRETS": secrets,
         "FAKE_DATABASES": databases,
+        **extra_env,
     }
     result = subprocess.run(
         ["bash", "deploy/flyio/deploy.sh", "--env", "staging"],
@@ -204,15 +205,36 @@ SET_UP = (
 def test_flyio_deploy_script_can_be_run_again(generate, tmp_path):
     """A run that dies after `apps create` is repaired by the next one, a finished app keeps
     its secrets, and a failing `fly status` stops the run instead of rotating the secret key."""
-    project = generate(**FLY)
+    project = generate(**FLY, use_sentry=True, use_stripe=True, stripe_mode="basic")
+    # other projects' databases, listed from every org the user belongs to
+    look_alikes = "coffee-test-project-db coffee-test-project-redis test-project-db-old"
 
-    calls, code = _run_fly_deploy(project, tmp_path, "missing")
+    calls, code = _run_fly_deploy(
+        project,
+        tmp_path,
+        "missing",
+        "",
+        look_alikes,
+        SENTRY_DSN="https://dsn",
+        STRIPE_LIVE_PUBLIC_KEY="pk",
+        STRIPE_LIVE_SECRET_KEY="sk",
+        STRIPE_WEBHOOK_SECRET="wh",
+    )
     assert code == 0
     assert any(c.startswith("apps create test-project") for c in calls)
-    assert any(c.startswith("secrets set DJANGO_SECRET_KEY=") for c in calls)
+    # all in one call: a later separate call that failed would never be retried
+    secret_calls = [c for c in calls if "DJANGO_SECRET_KEY=" in c]
+    assert len(secret_calls) == 1
+    for name in ("SENTRY_DSN=", "STRIPE_LIVE_SECRET_KEY=", "STRIPE_WEBHOOK_SECRET="):
+        assert name in secret_calls[0], name
+    assert not [
+        c
+        for c in calls
+        if c.startswith("secrets set") and c not in secret_calls and "REDIS_URL=" not in c
+    ]
 
     # the app exists, nothing else does: fly status succeeds for an app with no Machines
-    calls, code = _run_fly_deploy(project, tmp_path, "ok")
+    calls, code = _run_fly_deploy(project, tmp_path, "ok", "", look_alikes)
     assert code == 0
     assert not any(c.startswith("apps create") for c in calls)
     for step in ("postgres create", "postgres attach", "redis create", "secrets set REDIS_URL="):
@@ -248,6 +270,13 @@ def test_flyio_preview_setup_can_be_retried(generate):
     assert 'SECRETS=$(flyctl secrets list --app "$APP_NAME")' in run
     for secret in ("DATABASE_URL", "REDIS_URL", "DJANGO_SECRET_KEY"):
         assert f'if ! grep -qw {secret} <<<"$SECRETS"; then' in run, secret
+    # an exact name match, since grep -w also finds coffee-shop-pr-5-db for shop-pr-5-db
+    assert 'grep -qw "$APP_NAME' not in run
+    for kind in ("db", "redis"):
+        assert f'awk -v name="$APP_NAME-{kind}" \'$1 == name' in run, kind
+    # create prints the superuser password and the Redis URL, and Actions logs can be public
+    assert "--volume-size 1 > /dev/null" in run  # the end of postgres create
+    assert "--no-replicas > /dev/null" in run  # the end of redis create
 
 
 def test_flyio_backups_use_commands_that_work_on_the_cluster(generate):
@@ -260,6 +289,8 @@ def test_flyio_backups_use_commands_that_work_on_the_cluster(generate):
     docs = (Path(__file__).parent.parent / "docs/deployment/flyio.md").read_text()
     assert "redis attach" not in docs
     assert "Plan: Free" not in docs
+    # neither exists in current flyctl: `postgres status` prints help and exits 1
+    assert not [line for line in commands if "postgres status" in line or "--command" in line]
 
 
 def test_flyio_rollback_skips_a_failed_scale_and_says_when_it_cannot_run(generate):

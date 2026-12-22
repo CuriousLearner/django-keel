@@ -78,7 +78,8 @@ setup_postgres() {
 
     local databases
     databases=$(fly postgres list)
-    if grep -qw "$APP_NAME-db" <<<"$databases"; then
+    # Exact match on the name column: the list covers every org, and grep -w treats - as a boundary
+    if awk -v name="$APP_NAME-db" '$1 == name {found=1} END {exit !found}' <<<"$databases"; then
         print_status "Database already exists"
     else
         print_status "Creating new PostgreSQL database..."
@@ -106,7 +107,7 @@ setup_redis() {
 
     local databases
     databases=$(fly redis list)
-    if grep -qw "$APP_NAME-redis" <<<"$databases"; then
+    if awk -v name="$APP_NAME-redis" '$1 == name {found=1} END {exit !found}' <<<"$databases"; then
         print_status "Redis already exists"
     else
         print_status "Creating new Redis instance..."
@@ -137,49 +138,48 @@ set_secrets() {
         DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
     fi
 
-    # Set required secrets
-    fly secrets set \
-        DJANGO_SECRET_KEY="$DJANGO_SECRET_KEY" \
-        DJANGO_SETTINGS_MODULE="config.settings.prod" \
-        DEBUG="False" \
-        DJANGO_ALLOWED_HOSTS="$APP_NAME.fly.dev" \
-        --app "$APP_NAME"
+    # One fly secrets set call: main() skips this function once DJANGO_SECRET_KEY exists,
+    # so a later call that failed would never be retried
+    local secrets=(
+        DJANGO_SECRET_KEY="$DJANGO_SECRET_KEY"
+        DJANGO_SETTINGS_MODULE="config.settings.prod"
+        DEBUG="False"
+        DJANGO_ALLOWED_HOSTS="$APP_NAME.fly.dev"
+    )
 
     {% if use_sentry -%}
-    # Set Sentry DSN if provided
     if [ -n "${SENTRY_DSN:-}" ]; then
-        fly secrets set SENTRY_DSN="$SENTRY_DSN" --app "$APP_NAME"
+        secrets+=(SENTRY_DSN="$SENTRY_DSN")
     fi
     {% endif %}
 
     {% if media_storage == 'aws-s3' -%}
-    # Set AWS credentials if provided
     if [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
-        fly secrets set \
-            AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
-            AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
-            AWS_STORAGE_BUCKET_NAME="${AWS_STORAGE_BUCKET_NAME:-$APP_NAME-media}" \
-            AWS_S3_REGION_NAME="${AWS_S3_REGION_NAME:-us-east-1}" \
-            --app "$APP_NAME"
+        secrets+=(
+            AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID"
+            AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY"
+            AWS_STORAGE_BUCKET_NAME="${AWS_STORAGE_BUCKET_NAME:-$APP_NAME-media}"
+            AWS_S3_REGION_NAME="${AWS_S3_REGION_NAME:-us-east-1}"
+        )
     fi
     {% endif %}
 
     {% if use_stripe -%}
-    # Set Stripe keys if provided
     if [ -n "${STRIPE_LIVE_PUBLIC_KEY:-}" ] && [ -n "${STRIPE_LIVE_SECRET_KEY:-}" ]; then
-        fly secrets set \
-            STRIPE_LIVE_PUBLIC_KEY="$STRIPE_LIVE_PUBLIC_KEY" \
-            STRIPE_LIVE_SECRET_KEY="$STRIPE_LIVE_SECRET_KEY" \
-            STRIPE_LIVE_MODE="True" \
-            --app "$APP_NAME"
+        secrets+=(
+            STRIPE_LIVE_PUBLIC_KEY="$STRIPE_LIVE_PUBLIC_KEY"
+            STRIPE_LIVE_SECRET_KEY="$STRIPE_LIVE_SECRET_KEY"
+            STRIPE_LIVE_MODE="True"
+        )
         {%- if stripe_mode == 'basic' %}
-
         if [ -n "${STRIPE_WEBHOOK_SECRET:-}" ]; then
-            fly secrets set STRIPE_WEBHOOK_SECRET="$STRIPE_WEBHOOK_SECRET" --app "$APP_NAME"
+            secrets+=(STRIPE_WEBHOOK_SECRET="$STRIPE_WEBHOOK_SECRET")
         fi
         {%- endif %}
     fi
     {% endif %}
+
+    fly secrets set "${secrets[@]}" --app "$APP_NAME"
 
     print_status "Secrets configured successfully"
 }
