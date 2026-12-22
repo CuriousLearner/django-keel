@@ -62,7 +62,7 @@ ecs/
    - Session and CSRF cookies stay HTTPS-only, so sign-in needs the custom domain
 
 2. **HTTPS with Custom Domain (Production)**
-   - Set `domain_name = "example.com"`, `allowed_hosts = "example.com,www.example.com"` and `create_dns_zone = true` in terraform.tfvars
+   - Set `domain_name = "example.com"`, `allowed_hosts = "example.com,www.example.com"` and `create_dns_zone = true` in `terraform.tfvars` (`<environment>.tfvars` with `deploy.sh`)
    - Terraform creates Route53 hosted zone and ACM certificate
    - HTTP traffic automatically redirects to HTTPS
    - Update your domain's nameservers to point to Route53 [while Terraform waits for the certificate](#route53-setup-optional)
@@ -228,22 +228,30 @@ Options:
 ./deploy/ecs/deploy.sh --environment production --region eu-west-1
 ```
 
-Each environment has its own Terraform state and variables: the script works in the Terraform workspace named after the environment and reads `<environment>.tfvars`. When you run `terraform` by hand, it starts in the default workspace, where it finds none of that environment's resources or outputs. Select the environment's workspace first, and give `plan`, `apply` and `destroy` its variables file:
+Each environment has its own Terraform state and variables: the script works in the Terraform workspace named after the environment and reads `<environment>.tfvars`. When you run `terraform` by hand, it starts in the default workspace, where it finds none of that environment's resources or outputs. Put `TF_WORKSPACE=<environment>` in front of each command, and give `plan`, `apply` and `destroy` the environment's variables file:
 
 ```bash
 cd deploy/ecs/terraform
-terraform workspace select production
-terraform plan -var-file=production.tfvars
+TF_WORKSPACE=production terraform plan -var-file=production.tfvars
 ```
 
 An environment that was applied from the default workspace (by hand, as in Option 2) has to be moved before the script can manage it:
 
 ```bash
 cd deploy/ecs/terraform
+terraform workspace select default
 terraform state pull > default.tfstate
 terraform workspace new production
 terraform state push default.tfstate
 mv terraform.tfvars production.tfvars
+terraform plan -var-file=production.tfvars
+```
+
+When the plan shows no changes, empty the default workspace. It still has a copy of the state, and `terraform destroy` there would delete the environment you moved:
+
+```bash
+terraform workspace select default
+terraform state list | tr '\n' '\0' | xargs -0 terraform state rm
 ```
 
 ## Architecture
@@ -312,7 +320,7 @@ The ECS task definition includes:
 - **Health Check**: `/health/alive/` endpoint
 - **Logging**: CloudWatch Logs
 
-Every deploy registers a new task definition revision with the image it ships, so Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: the GitHub Actions workflow builds on the newest revision, and `deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages. After a `terraform apply` by hand, the `update-service` commands in [step 4](#4-migrate-and-start-the-services) do that.
+Every deploy registers a new task definition revision with the image it ships, so Terraform sets a service's task definition only when it creates the service. A change to a task definition in Terraform (CPU, memory, environment, secrets) reaches the running service with the next deploy: the GitHub Actions workflow builds on the newest revision, and `deploy.sh` (options 1 and 4) moves each service to the revision Terraform manages. After a `terraform apply` by hand, the `update-service` commands in [step 4](#4-migrate-and-start-the-services) do that, with your environment's name in place of `production`.
 
 ### Auto Scaling
 
@@ -361,7 +369,7 @@ Media uploads go to the bucket in `terraform/storage.tf`, which blocks public ac
 
 If using a custom domain, Terraform can manage your DNS:
 
-**1. Configure domain in terraform.tfvars:**
+**1. Configure the domain in `terraform.tfvars` (`<environment>.tfvars` with `deploy.sh`). Replace the lines that are already there:**
 ```hcl
 domain_name      = "example.com"
 allowed_hosts    = "example.com,www.example.com"
@@ -374,7 +382,7 @@ create_dns_zone  = true
 - A records pointing to your ALB (apex and www)
 - Certificate validation records
 
-**3. Update your domain registrar while Terraform runs.** Terraform waits until AWS has issued the certificate, and that needs the new zone's nameservers at your registrar. Look them up in another terminal, with the zone ID that Terraform prints for `aws_route53_zone.main`:
+**3. Update your domain registrar while Terraform runs.** Terraform waits until AWS has issued the certificate, and that needs the new zone's nameservers at your registrar. Look them up in another terminal, with the zone ID that Terraform prints for `aws_route53_zone.main`. Before you change them, copy the domain's other records, such as MX, into the new zone, or they stop working:
 ```bash
 # Get the nameservers of the new zone
 aws route53 get-hosted-zone --id <zone-id> --query DelegationSet.NameServers --output text
@@ -385,13 +393,15 @@ aws route53 get-hosted-zone --id <zone-id> --query DelegationSet.NameServers --o
 # ns-789.awsdns-78.org
 # ns-012.awsdns-01.co.uk
 ```
-Before you change the nameservers, copy the domain's other records, such as MX, into the new zone, or they stop working. If Terraform times out before the certificate is issued, run it again.
+If Terraform times out before the certificate is issued, run it again.
 
 **4. Certificate validation:**
 - Automatic when using Route53 (Terraform creates validation records)
 - Manual if using external DNS (add CNAME records from ACM console)
 
-**5. Access your application:**
+**5. Update services that were already running.** Terraform leaves them on their old settings, so the app answers `400` on the new domain. Choose option 4 of `deploy.sh`, or run the `update-service` commands in [step 4](#4-migrate-and-start-the-services) of the manual deployment.
+
+**6. Access your application:**
 - `https://example.com` - Apex domain
 - `https://www.example.com` - WWW subdomain
 - Both automatically redirect HTTP → HTTPS
@@ -408,7 +418,7 @@ create_dns_zone  = false  # Don't create Route53 zone
 
 With these settings, the first run of Terraform stops with an error at the HTTPS listener, because the load balancer takes only an issued certificate. Then:
 1. Add the validation records from the ACM console at your DNS provider, and wait until the console shows the certificate as issued.
-2. Run Terraform again.
+2. Run Terraform again, and update services that were already running, as in step 5 above.
 3. Point the domain at the ALB's DNS name with CNAME records (ALIAS or ANAME for the apex domain). `terraform output alb_dns_name` shows the name, in [the environment's workspace](#environment-specific-deployments).
 
 ## Migrations
@@ -641,7 +651,7 @@ To destroy all resources of an environment that `deploy.sh` manages, run the scr
 
 ```bash
 cd deploy/ecs/terraform
-terraform destroy
+TF_WORKSPACE=default terraform destroy
 ```
 
 ## Resources

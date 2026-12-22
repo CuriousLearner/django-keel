@@ -22,7 +22,7 @@ AWS ECS Fargate provides serverless container deployment with:
 
 ## Quick Start
 
-You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, runs Terraform, builds and pushes the image, runs the migrations and starts the services for you. The steps below show the manual flow. Before you run a `terraform` command from this page on an environment the script manages, select its workspace, as "Environment-Specific Deployments" in the generated `deploy/ecs/README.md` shows.
+You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, runs Terraform, builds and pushes the image, runs the migrations and starts the services for you. The steps below show the manual flow. Before you run a `terraform` command from this page on an environment the script manages, put its workspace in front, as "Environment-Specific Deployments" in the generated `deploy/ecs/README.md` shows.
 
 ### 1. Configure Terraform Variables
 
@@ -285,11 +285,11 @@ Terraform creates alarms for:
 
 ## Custom Domain
 
-HTTPS is only available with a custom domain. Without one, the app is served over plain HTTP on the ALB's DNS name: Terraform adds that host to `DJANGO_ALLOWED_HOSTS` and turns off Django's HTTPS redirect. Production session and CSRF cookies are HTTPS-only, so sign-in needs the custom domain. Set it in tfvars:
+HTTPS is only available with a custom domain. Without one, the app is served over plain HTTP on the ALB's DNS name: Terraform adds that host to `DJANGO_ALLOWED_HOSTS` and turns off Django's HTTPS redirect. Production session and CSRF cookies are HTTPS-only, so sign-in needs the custom domain. Set it in `terraform.tfvars` (`<environment>.tfvars` with `deploy.sh`), and replace the lines that are already there:
 
 ```hcl
-# terraform.tfvars
 domain_name     = "yourdomain.com"
+allowed_hosts   = "yourdomain.com,www.yourdomain.com"
 create_dns_zone = true   # Let Terraform manage a Route53 hosted zone
 ```
 
