@@ -256,7 +256,7 @@ apply_to_fly() {
     source "$ENV_FILE"
 
     # Check if app exists
-    if ! fly apps list | grep -q "^$APP_NAME"; then
+    if ! fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_error "App $APP_NAME does not exist. Run deploy.sh first."
     fi
 
@@ -318,7 +318,7 @@ show_config() {
     echo ""
 
     # Check if app exists
-    if fly apps list | grep -q "^$APP_NAME"; then
+    if fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_status "Remote secrets (Fly.io):"
         fly secrets list --app "$APP_NAME"
     else

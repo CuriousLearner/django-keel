@@ -158,10 +158,11 @@ jobs:
       - name: Setup Fly.io CLI
         uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
 
-      - name: Backup database
+      - name: Record the running release
+        id: previous
         run: |
-          # Create database backup before deployment
-          flyctl postgres backup create --app {{ project_slug_dns }}-db
+          # Image of the newest release that finished deploying, for the rollback step
+          echo "image=$(flyctl releases --app {{ project_slug_dns }} --json | jq -r '[.[] | select(.Status == "complete")][0].ImageRef // empty')" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to Production
         run: |
@@ -189,17 +190,16 @@ jobs:
       - name: Scale production
         if: success()
         run: |
-          # Ensure minimum production capacity
-          flyctl scale count 2 --app {{ project_slug_dns }}
-
-          # Set autoscaling
-          flyctl autoscale set min=2 max=10 --app {{ project_slug_dns }}
+          # Two web Machines; fly.toml's auto_stop_machines and auto_start_machines scale within them
+          flyctl scale count 2 --yes --app {{ project_slug_dns }}
 
       - name: Rollback on failure
-        if: failure()
+        if: failure() && steps.previous.outputs.image != ''
+        env:
+          PREVIOUS_IMAGE: {% raw %}${{ steps.previous.outputs.image }}{% endraw %}
         run: |
-          echo "Deployment failed, initiating rollback..."
-          flyctl deploy --app {{ project_slug_dns }} --image-label stable
+          echo "Deployment failed, redeploying $PREVIOUS_IMAGE..."
+          flyctl deploy --app {{ project_slug_dns }} --config fly.toml --image "$PREVIOUS_IMAGE" --strategy immediate
 
       {% if use_sentry -%}
       - name: Create Sentry release
@@ -282,6 +282,19 @@ jobs:
             # Attach database
             flyctl postgres attach {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}-db \
               --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}
+            {%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+
+            # Redis{% if background_tasks in ['celery', 'both'] %}, also the Celery broker{% endif %}, as deploy/flyio/deploy.sh sets it up
+            flyctl redis create \
+              --name {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}-redis \
+              --org personal \
+              --region iad \
+              --no-replicas
+            REDIS_URL=$(flyctl redis status {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}-redis | awk '/Private URL/ {print $NF}')
+            [ -n "$REDIS_URL" ] || { echo "Could not read the Redis URL"; exit 1; }
+            flyctl secrets set REDIS_URL="$REDIS_URL"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="$REDIS_URL"{% endif %} \
+              --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}
+            {%- endif %}
 
             # Set basic secrets
             flyctl secrets set \
@@ -365,6 +378,11 @@ jobs:
 
           # Delete database (Fly Postgres clusters are apps)
           flyctl apps destroy $APP_NAME-db --yes || true
+          {%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+
+          # Delete Redis
+          flyctl redis destroy "$APP_NAME-redis" --yes || true
+          {%- endif %}
 
       - name: Comment on PR
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

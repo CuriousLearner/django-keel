@@ -59,13 +59,11 @@ chmod +x deploy/flyio/*.sh
 
 The script will:
 1. Check dependencies and authentication
-2. Create the Fly.io app if needed
-3. Set up PostgreSQL database
-4. Configure Redis (if enabled)
-5. Set all required secrets
-6. Deploy the application
-7. Configure autoscaling (production only)
-8. Set up custom domain (if provided)
+2. On the first run only, create the Fly.io app, set up PostgreSQL, configure Redis
+   (if enabled) and set the required secrets; later runs keep the existing secrets
+3. Deploy the application
+4. Scale the web process to 2 Machines (production only)
+5. Set up custom domain (if provided)
 
 ### Option 2: Interactive Setup
 
@@ -256,10 +254,11 @@ fly scale count 3
 
 # Scale with regions
 fly scale count 3 --region iad,lhr,syd
-
-# Auto-scale (experimental)
-fly autoscale set min=2 max=10
 ```
+
+`fly.toml` sets `auto_stop_machines` and `auto_start_machines`, so Fly stops idle web
+Machines and starts them again on traffic, keeping at least `min_machines_running`. The
+count above is the ceiling.
 
 ## Monitoring
 
@@ -403,7 +402,7 @@ fly auth token
 
 The workflow gives `FLY_API_TOKEN` only to the deploy jobs and the preview steps that run
 `flyctl`; the test job, which runs the pull request's code, never sees it. Preview deploys
-create apps and Postgres clusters, so the token needs access to your organization.
+create apps and Postgres clusters{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis databases{% endif %}, so the token needs access to your organization.
 
 ### Features
 
@@ -412,10 +411,11 @@ The GitHub Actions workflow provides:
 - **Automated Testing**: Runs tests on pull requests
 - **Staging Deployment**: Auto-deploy to staging on merge to main
 - **Production Deployment**: Deploy to production on merge to production branch
-- **Preview Environments**: Creates preview apps for each pull request
+- **Preview Environments**: Creates a preview app for each pull request, with its own
+  Postgres{% if cache == 'redis' or background_tasks in ['celery', 'both'] %} and Redis{% endif %}
 - **Automatic Cleanup**: Removes preview apps when PRs are closed
-- **Database Backups**: Creates backups before production deployments
-- **Rollback on Failure**: Automatic rollback if deployment fails
+- **Rollback on Failure**: Redeploys the previous release's image if the production deploy
+  or its checks fail. Migrations that already ran are not reverted.
 - **Deployment Notifications**: Status updates on commits
 
 ### Deployment Workflow
@@ -427,9 +427,8 @@ graph LR
 
     Main[Merge to Main] --> Staging[Deploy Staging]
 
-    Prod[Merge to Production] --> Backup[Backup DB]
-    Backup --> Deploy[Deploy Production]
-    Deploy --> Scale[Auto-scale]
+    Prod[Merge to Production] --> Deploy[Deploy Production]
+    Deploy --> Scale[Scale to 2 Machines]
 ```
 
 ## Health Monitoring

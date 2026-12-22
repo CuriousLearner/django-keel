@@ -56,7 +56,7 @@ check_auth() {
 check_app_exists() {
     print_status "Checking if app exists..."
 
-    if fly apps list | grep -q "^$APP_NAME"; then
+    if fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_status "App '$APP_NAME' already exists"
         return 0
     else
@@ -108,8 +108,7 @@ setup_redis() {
         fly redis create \
             --name "$APP_NAME-redis" \
             --region "$REGION" \
-            --no-replicas \
-            --plan "Free"
+            --no-replicas
 
         # Get the Redis URL (the "Private URL" row of the status table) and set it as a secret
         REDIS_URL=$(fly redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')
@@ -192,16 +191,13 @@ deploy_app() {
     print_status "Deployment complete"
 }
 
-setup_autoscaling() {
-    print_status "Configuring autoscaling..."
+setup_scaling() {
+    print_status "Scaling the web process to 2 Machines..."
 
-    if [ "$ENVIRONMENT" = "production" ]; then
-        fly autoscale set min=2 max=10 --app "$APP_NAME"
-    else
-        fly autoscale set min=1 max=3 --app "$APP_NAME"
-    fi
+    # fly.toml's auto_stop_machines and auto_start_machines scale within this count
+    fly scale count 2 --yes --app "$APP_NAME"
 
-    print_status "Autoscaling configured"
+    print_status "Scaling configured"
 }
 
 setup_custom_domain() {
@@ -263,7 +259,7 @@ main() {
     deploy_app
 
     if [ "$ENVIRONMENT" = "production" ]; then
-        setup_autoscaling
+        setup_scaling
     fi
 
     setup_custom_domain
