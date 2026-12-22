@@ -9,6 +9,9 @@ from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 {% else -%}
+{% if use_teams -%}
+from django.db import transaction
+{% endif -%}
 from django.dispatch import receiver
 from djstripe.signals import WEBHOOK_SIGNALS
 from djstripe.models import Event, Subscription, Customer
@@ -252,6 +255,15 @@ def handle_checkout_session_completed(sender, event, **kwargs):
             # Update team with subscription details
             team.stripe_subscription_id = session["subscription"]
             team.save()
+
+            # The seat signal skips an unlinked team, so catch members who joined during checkout.
+            from .utils import update_subscription_quantity
+
+            transaction.on_commit(
+                lambda: update_subscription_quantity(
+                    team.stripe_subscription_id, team.get_member_count()
+                )
+            )
 
             logger.info(f"Linked subscription to team: {team.name}")
         # A Subscription dj-stripe hasn't synced yet raises instead: the webhook

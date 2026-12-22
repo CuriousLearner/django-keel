@@ -144,6 +144,23 @@ class TestTeamCheckout:
         with pytest.raises(Subscription.DoesNotExist):
             handle_checkout_session_completed(sender=None, event=SimpleNamespace(data={"object": session}))
 
+    def test_linking_the_team_syncs_members_who_joined_during_checkout(
+        self, team, team_member, django_capture_on_commit_callbacks
+    ):
+        customer = Customer.objects.create(id="cus_test", subscriber=team.owner, livemode=False)
+        Subscription.objects.create(
+            id="sub_test", customer=customer, livemode=False, stripe_data={"status": "active"}
+        )
+        session = {"id": "cs_test", "subscription": "sub_test", "metadata": {"team_id": str(team.pk)}}
+
+        with (
+            patch("apps.billing.utils.update_subscription_quantity") as update,
+            django_capture_on_commit_callbacks(execute=True),
+        ):
+            handle_checkout_session_completed(sender=None, event=SimpleNamespace(data={"object": session}))
+
+        update.assert_called_once_with("sub_test", 2)
+
     @pytest.mark.parametrize(
         "status", ["active", "trialing", "past_due", "unpaid", "incomplete", "paused"]
     )

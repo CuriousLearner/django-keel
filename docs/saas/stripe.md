@@ -655,10 +655,17 @@ def test_subscription_created_webhook():
 ### Integration Tests
 
 ```python
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+
 @pytest.mark.django_db
 class TestStripeIntegration:
-    def test_full_subscription_flow(self, client, user):
+    def test_full_subscription_flow(self, client, user, settings):
         """Test complete subscription flow."""
+        # Checkout accepts only an offered price (advanced mode: an active PlanConfiguration)
+        settings.STRIPE_PRICING_PLANS = [{"name": "Pro", "price_id": "price_test_123"}]
         client.force_login(user)
 
         # 1. Visit pricing page
@@ -666,8 +673,10 @@ class TestStripeIntegration:
         assert response.status_code == 200
 
         # 2. Create checkout session
-        response = client.post("/billing/checkout/", {"price_id": "price_test_123"})
-        assert response.status_code == 302  # Redirect to Stripe
+        session = MagicMock(url="https://checkout.stripe.com/c/pay/cs_test")
+        with patch("apps.billing.views.create_checkout_session", return_value=session):
+            response = client.post("/billing/checkout/", {"price_id": "price_test_123"})
+        assert response.url == session.url  # Redirect to Stripe, not back to pricing
 
         # 3. Simulate webhook (subscription created)
         # ... webhook handling ...
