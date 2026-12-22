@@ -25,10 +25,30 @@ _tasks:
   - command: "npm install --package-lock-only --prefix frontend || true"
     when: "{{ _copier_operation == 'copy' and frontend == 'htmx-tailwind' and frontend_bundling == 'vite' }}"
 
+# JWT alone is refused for new projects that need a login (see auth_backend). Projects that already
+# use it keep their answers on `copier update` and get this warning instead.
+_message_after_update: &jwt_alone_warning |-
+  {% if auth_backend == 'jwt' and needs_session_login -%}
+  WARNING: this project uses auth_backend=jwt with teams, billing or GraphQL. JWT alone has no login page for teams and billing, and GraphQL does not accept JWTs, so copier refuses this for new projects. Your answers were kept.
+  See https://django-keel.readthedocs.io/en/latest/features/authentication/#jwt-on-its-own
+  {%- endif %}
+_message_after_copy: *jwt_alone_warning
+
 # Metadata
 _metadata:
   license: "MIT"
   author: "Django Keel Contributors"
+
+# Whether this run creates a project. New restrictions apply only then, because copier swaps a
+# stored answer it refuses for the default without a word. Updates always run with overwrite on,
+# and a recopy finds the answers file. `copier copy --overwrite` and copier 9.6, whose questions
+# can't see _copier_conf, count as existing projects. Not a prompt (when: false).
+is_new_project:
+  type: bool
+  default: "{{ _copier_conf is defined and not _copier_conf.overwrite and not (_copier_conf.dst_path ~ '/.copier-answers.yml') | replace('[', '[[]') | fileglob }}"
+  when: false
+  # Copier validates a hidden value only when `--data` sets it, which could undo the exemption
+  validator: Set by the template
 
 # Project Basics
 project_name:
@@ -198,25 +218,6 @@ use_channels:
   help: Include Django Channels for WebSockets?
   default: false
 
-# Auth
-auth_backend:
-  type: str
-  help: Authentication backend
-  choices:
-    django-allauth: allauth
-    JWT: jwt
-    Both: both
-  default: "allauth"
-
-use_2fa:
-  type: bool
-  help: Include 2FA (TOTP)?
-  # 2FA is allauth's MFA. The validator also refuses `--data use_2fa=true` with JWT only,
-  # which copier would otherwise apply even though the question is skipped.
-  when: "{{ auth_backend in ['allauth', 'both'] }}"
-  validator: "{% if use_2fa and auth_backend == 'jwt' %}2FA requires django-allauth (auth_backend allauth or both){% endif %}"
-  default: false
-
 # Observability
 observability_level:
   type: str
@@ -301,6 +302,34 @@ stripe_mode:
     Basic (Stripe API): basic
     Advanced (dj-stripe): advanced
   default: "advanced"
+
+# What JWT alone can't serve: team and billing pages need a login page, and GraphQL reads the
+# Django session. Not a prompt (when: false).
+needs_session_login:
+  type: bool
+  default: "{{ use_teams or use_stripe or api_style in ['graphql-strawberry', 'both'] }}"
+  when: false
+
+# Auth. Asked after the features above, so that JWT can be refused at the prompt.
+auth_backend:
+  type: str
+  help: Authentication backend
+  choices:
+    django-allauth: allauth
+    JWT:
+      value: jwt
+      validator: "{% if is_new_project and needs_session_login %}JWT alone has no login page for teams or billing, and GraphQL does not accept JWTs; choose allauth or both{% endif %}"
+    Both: both
+  default: "allauth"
+
+use_2fa:
+  type: bool
+  help: Include 2FA (TOTP)?
+  # 2FA is allauth's MFA. The validator also refuses `--data use_2fa=true` with JWT only,
+  # which copier would otherwise apply even though the question is skipped.
+  when: "{{ auth_backend in ['allauth', 'both'] }}"
+  validator: "{% if use_2fa and auth_backend == 'jwt' %}2FA requires django-allauth (auth_backend allauth or both){% endif %}"
+  default: false
 
 use_search:
   type: str

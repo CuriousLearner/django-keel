@@ -2,6 +2,8 @@
 
 import json
 import py_compile
+import shutil
+import subprocess
 import tomllib
 
 import pytest
@@ -521,6 +523,73 @@ def test_jwt_configuration(generate):
     settings = project / "config/settings/base.py"
     content = settings.read_text()
     assert "simplejwt" in content or "SIMPLE_JWT" in content
+
+
+@pytest.mark.parametrize(
+    "needs_login",
+    [
+        {"use_teams": True},
+        {"use_stripe": True},
+        {"api_style": "graphql-strawberry"},
+        {"api_style": "both"},
+    ],
+)
+def test_jwt_alone_refused_for_new_projects_that_need_a_login(generate, temp_dir, needs_login):
+    """Team and billing pages need a login page, and GraphQL does not accept JWTs."""
+    with pytest.raises(ValueError, match="JWT alone has no login page"):
+        generate(auth_backend="jwt", **needs_login)
+    assert not (temp_dir / "test_project").exists()
+
+
+def test_existing_projects_keep_jwt_alone_and_are_warned(
+    template_dir, tmp_path, copier_answers, capsys
+):
+    """Copier swaps a refused stored answer for the default, so refusing it for an existing
+    project would silently move it to allauth."""
+    from copier import run_copy, run_recopy, run_update
+
+    def commit_all(repo):
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for args in (["init"], ["add", "-A"], ["-c", "commit.gpgsign=false", "commit", "-m", "x"]):
+            subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True)
+
+    # The real questions, with only the answers file to render
+    template = tmp_path / "template"
+    (template / "template").mkdir(parents=True)
+    shutil.copy(template_dir / "copier.yml", template)
+    shutil.copy(template_dir / "template/.copier-answers.yml.jinja", template / "template")
+    commit_all(template)
+
+    project = tmp_path / "project"
+    # overwrite skips the refusal, which stands in for a project generated before it existed
+    answers = {**copier_answers, "auth_backend": "jwt", "use_teams": True}
+    run_copy(
+        str(template),
+        str(project),
+        data=answers,
+        vcs_ref="HEAD",
+        defaults=True,
+        unsafe=True,
+        overwrite=True,
+        skip_tasks=True,
+    )
+    commit_all(project)
+    capsys.readouterr()
+
+    run_update(
+        str(project), vcs_ref="HEAD", defaults=True, unsafe=True, overwrite=True, skip_tasks=True
+    )
+
+    saved = yaml.safe_load((project / ".copier-answers.yml").read_text())
+    assert (saved["auth_backend"], saved["use_teams"]) == ("jwt", True)
+    assert "WARNING: this project uses auth_backend=jwt" in capsys.readouterr().err
+
+    # Unlike an update, a recopy runs without overwrite
+    run_recopy(str(project), vcs_ref="HEAD", defaults=True, unsafe=True, skip_tasks=True)
+
+    saved = yaml.safe_load((project / ".copier-answers.yml").read_text())
+    assert (saved["auth_backend"], saved["use_teams"]) == ("jwt", True)
+    assert "WARNING: this project uses auth_backend=jwt" in capsys.readouterr().err
 
 
 def test_both_auth_backends(generate):
