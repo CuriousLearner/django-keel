@@ -16,6 +16,10 @@ Build **SaaS applications**, **API backends**, **web apps**, or **internal tools
 
 Django Keel is a comprehensive Copier template that adapts to your needs—whether you're building a multi-tenant SaaS with billing, a simple API backend, a traditional web app, or an internal corporate tool. One template, infinite possibilities.
 
+![Generating a project with Django Keel: answering each prompt, then the same project from a single command](assets/demo.gif)
+
+_Generating a project two ways: answering each prompt, or passing everything in one command. See the [Quick Start](#-quick-start) below._
+
 **Choose your project type and get smart defaults. Or customize everything yourself.**
 
 ## 🚢 What is a "Keel"?

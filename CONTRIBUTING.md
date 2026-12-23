@@ -117,6 +117,11 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 Because copier checks out the latest release tag by default, pass `--vcs-ref=HEAD` when generating from a local checkout to test your working copy, as the commands in this guide and CI do.
 
+### README Demo
+
+To update the demo, run `asciinema rec --overwrite assets/demo.cast`, run both `copier copy --trust gh:CuriousLearner/django-keel` commands (prompted, then `--data ... --defaults`) against the latest release, and `ls` the generated project before you exit.
+Then render it with `agg assets/demo.cast assets/demo.gif`.
+
 ### Dependencies and GitHub Actions
 
 - Pin every `uses:` in `.github/workflows/` and `template/.github/workflows/` to a full commit SHA with a `# vX.Y.Z` comment naming the release (`gh api repos/<owner>/<repo>/git/ref/tags/<tag>`; dereference annotated tags with `git/tags/<sha>`). Dependabot keeps this repository's pins current; update the template's pins by hand.
