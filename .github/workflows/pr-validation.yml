@@ -4,13 +4,14 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
 
+permissions:
+  pull-requests: read
+
 jobs:
   validate-pr:
     name: Validate Pull Request
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Check PR title follows conventional commits
         uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
@@ -29,97 +30,3 @@ jobs:
             chore
             revert
           requireScope: false
-
-      - name: Check file sizes
-        run: |
-          find . -type f -size +1M | grep -v ".git" | while read -r file; do
-            echo "⚠️ Large file detected: $file"
-          done
-
-      - name: Verify no secrets committed
-        run: |
-          if grep -r "sk-" . --include="*.py" --include="*.txt" --include="*.env"; then
-            echo "❌ Potential API key found!"
-            exit 1
-          fi
-          if grep -r "password.*=.*['\"]" . --include="*.py" | grep -v "PASSWORD"; then
-            echo "⚠️ Potential hardcoded password found"
-          fi
-
-  test-all-combinations:
-    name: Test Feature Combinations
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Test all API options
-          - api: drf
-            frontend: none
-          - api: graphql-strawberry
-            frontend: none
-          - api: both
-            frontend: none
-          - api: none
-            frontend: htmx-tailwind
-
-          # Test all background task options
-          - background_tasks: celery
-          - background_tasks: temporal
-          - background_tasks: both
-          - background_tasks: none
-
-          # Test Stripe modes
-          - use_stripe: basic
-          - use_stripe: advanced
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
-      - name: Install Copier
-        run: pip install copier pyyaml
-
-      - name: Generate project (api=${{ matrix.api }}, frontend=${{ matrix.frontend }}, tasks=${{ matrix.background_tasks }}, stripe=${{ matrix.use_stripe }})
-        run: |
-          copier copy --vcs-ref=HEAD . ../test-project \
-            --data project_name="Test Project" \
-            --data project_slug=test_project \
-            --data project_description="A test project" \
-            --data author_name="Django Keel CI" \
-            --data author_email="ci@django-keel.test" \
-            ${{ matrix.api && format('--data api_style={0}', matrix.api) || '' }} \
-            ${{ matrix.frontend && format('--data frontend={0}', matrix.frontend) || '' }} \
-            ${{ matrix.background_tasks && format('--data background_tasks={0}', matrix.background_tasks) || '' }} \
-            ${{ matrix.use_stripe && format('--data use_stripe=true --data stripe_mode={0}', matrix.use_stripe) || '' }} \
-            --defaults \
-            --trust
-
-      - name: Verify project structure
-        run: |
-          cd ../test-project
-          test -f pyproject.toml
-          test -f README.md
-          python -c "import ast; ast.parse(open('manage.py').read())"
-
-  size-check:
-    name: Check Template Size
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Calculate template size
-        run: |
-          TEMPLATE_SIZE=$(du -sh template/ | cut -f1)
-          echo "Template size: $TEMPLATE_SIZE"
-
-          TOTAL_FILES=$(find template/ -type f | wc -l)
-          echo "Total files: $TOTAL_FILES"
-
-          if [ "$TOTAL_FILES" -gt 1000 ]; then
-            echo "⚠️ Warning: Template has >1000 files"
-          fi

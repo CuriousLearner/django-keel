@@ -10,12 +10,12 @@ Render is a modern Platform-as-a-Service (PaaS) that provides:
 - **Auto-deploy** - Deploy on every git push
 - **Managed services** - PostgreSQL, Redis included
 - **Automatic HTTPS** - Free SSL certificates
-- **Free tier** - Great for MVPs and side projects
+- **Free tier** - [Limited instances](https://render.com/docs/free) for trying things out, not for production
 - **Web service + Workers** - Run web and Celery in one project
 
 ## Prerequisites
 
-- Render account (free tier available)
+- Render account with a payment method; the generated Blueprint uses paid plans for the web service, the Celery worker and the database ([pricing](https://render.com/pricing))
 - GitHub repository with your Django Keel project
 - `render` selected in `deployment_targets` during generation
 
@@ -42,17 +42,15 @@ services:
     branch: main
     buildCommand: "./deploy/render/build.sh"
     preDeployCommand: "./release.sh"
-    startCommand: "gunicorn config.wsgi:application"
-    healthCheckPath: /health/
+    startCommand: "gunicorn config.wsgi:application"  # daphne with Channels
+    healthCheckPath: /health/alive/
     envVars:
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.prod
-      - key: PYTHON_VERSION
-        value: "3.14"
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DEBUG
-        value: False
+        value: "False"
       - key: DATABASE_URL
         fromDatabase:
           name: your_project-db
@@ -67,6 +65,7 @@ services:
     name: your_project-redis
     plan: free
     maxmemoryPolicy: noeviction
+    ipAllowList: []  # Only allow internal connections
 
   # Included automatically when Celery is enabled
   - type: worker
@@ -75,30 +74,34 @@ services:
     plan: starter
     buildCommand: "./deploy/render/build.sh"
     startCommand: "celery -A config worker -l info"
+    envVars:
+      - key: DJANGO_SECRET_KEY
+        fromService:  # Same secret key as the web service
+          name: your_project
+          type: web
+          envVarKey: DJANGO_SECRET_KEY
 
 databases:
   - name: your_project-db
     databaseName: your_project
-    plan: free
+    plan: 0.1c-256mb  # Smallest paid plan; free databases expire after 30 days
 ```
 
 ### 3. Add Environment Variables
 
-In Render Dashboard → Environment:
+Render generates `DJANGO_SECRET_KEY` and prompts for the secrets the Blueprint marks `sync: false` when you create it. The Celery worker reads the same settings as the web service, so it asks for its own copy of each prompted secret.
 
 ```bash
 # Required
-DJANGO_SECRET_KEY=your-secret-key-here
 DJANGO_ALLOWED_HOSTS=your-app.onrender.com
 
-# Optional (if using these features)
+# Optional, if you use these features
 AWS_ACCESS_KEY_ID=your-aws-key
 AWS_SECRET_ACCESS_KEY=your-aws-secret
-AWS_STORAGE_BUCKET_NAME=your-bucket
 
 SENTRY_DSN=your-sentry-dsn
-STRIPE_TEST_PUBLIC_KEY=pk_test_...
-STRIPE_TEST_SECRET_KEY=sk_test_...
+STRIPE_LIVE_PUBLIC_KEY=pk_live_...
+STRIPE_LIVE_SECRET_KEY=sk_live_...
 ```
 
 ### 4. Deploy
@@ -107,10 +110,9 @@ Click "Apply" - Render will:
 
 1. Provision PostgreSQL database
 2. Provision Redis instance
-3. Build your application
-4. Run migrations
-5. Collect static files
-6. Deploy your application
+3. Build your application (dependencies, the Vite bundle if enabled, `collectstatic`)
+4. Run migrations in the pre-deploy command (`./release.sh`)
+5. Deploy your application
 
 Your app will be live at `https://your-project.onrender.com`
 
@@ -129,7 +131,7 @@ your-project/
 
 ## Build Process
 
-The `deploy/render/build.sh` script handles (uv projects):
+The `deploy/render/build.sh` script handles (uv projects with the Vite frontend):
 
 ```bash
 #!/usr/bin/env bash
@@ -139,14 +141,15 @@ set -o errexit
 pip install uv
 uv sync --frozen
 
+# Build the Vite bundle into static/dist, which is gitignored
+npm ci --prefix frontend
+npm run build --prefix frontend
+
 # Collect static files
 python manage.py collectstatic --noinput
-
-# Run migrations
-python manage.py migrate --noinput
 ```
 
-The blueprint also runs `./release.sh` as `preDeployCommand` before each deploy goes live.
+The blueprint runs `./release.sh` as `preDeployCommand` before each deploy goes live; it applies migrations once per deploy. Render reads the Python version from `.python-version`, since its `PYTHON_VERSION` variable needs a full `x.y.z` version.
 
 ## Background Workers
 
@@ -160,7 +163,7 @@ For scheduled tasks, add a beat worker alongside it in `render.yaml`:
     runtime: python
     plan: starter
     buildCommand: "./deploy/render/build.sh"
-    startCommand: "celery -A config beat -l info"
+    startCommand: "celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler"
     envVars:
       # Same env vars as the worker service
 ```
@@ -178,23 +181,21 @@ For scheduled tasks, add a beat worker alongside it in `render.yaml`:
 
 ## Database Backups
 
-Render automatically backs up PostgreSQL databases on paid plans:
+Render continuously backs up paid PostgreSQL databases for point-in-time recovery:
 
-- **Starter Plan**: Daily backups (7 days retention)
-- **Standard Plan**: Daily backups (30 days retention)
-- **Pro Plan**: Daily backups + point-in-time recovery
+- **Hobby workspace**: the past 3 days
+- **Pro workspace or higher**: the past 7 days
+
+Logical backups you trigger from the dashboard are kept for 7 days. Free databases have no backups of any kind.
 
 ### Manual Backup
 
+Open your database's **Recovery** page in the dashboard and click **Create export**. The finished export appears there with a download link.
+
+You can also run `pg_dump` from your machine. The Blueprint blocks external connections, so first add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. The next Blueprint sync removes the address again. Use `pg_dump` 18 or newer, because it refuses a server newer than itself:
+
 ```bash
-# Install Render CLI
-brew install render
-
-# Backup database
-render db backup your-project-db
-
-# Download backup
-render db backup download your-project-db backup-id
+pg_dump --dbname="<external-database-url>" -n public --no-owner > backup.sql
 ```
 
 ## Monitoring
@@ -202,8 +203,14 @@ render db backup download your-project-db backup-id
 ### Logs
 
 ```bash
-# View logs via CLI
-render logs your-project
+# Install the Render CLI and log in
+brew install render
+render login
+```
+
+```bash
+# View logs via CLI, with the ID of your service
+render logs --resources srv-abc123 --tail
 
 # Or in dashboard
 # Dashboard → Your Service → Logs
@@ -270,7 +277,7 @@ Deploy staging separately from production.
 ### Build Fails
 
 **Error: "ModuleNotFoundError"**
-- Check `pyproject.toml` includes all dependencies and `uv.lock` is committed
+- Check `pyproject.toml` includes all dependencies and `uv.lock` (or `poetry.lock`) is committed
 - Verify Python version matches (default: 3.14)
 
 **Error: "collectstatic failed"**
@@ -280,10 +287,7 @@ Deploy staging separately from production.
 ### Database Connection Issues
 
 **Error: "could not connect to server"**
-```bash
-# Verify DATABASE_URL is set correctly
-render env your-project | grep DATABASE_URL
-```
+- Check `DATABASE_URL` under Dashboard → Your Service → Environment
 
 ### Memory Issues
 
@@ -295,10 +299,15 @@ render env your-project | grep DATABASE_URL
 ### Migration Issues
 
 **Error: "relation already exists"**
+
+To start over, download an [export](#manual-backup) first. Render keeps no backups of a deleted database.
+
 ```bash
-# Reset database (WARNING: deletes all data)
-render db reset your-project-db
+# WARNING: deletes the database, all its data and its backups
+render pg delete your_project-db --confirm
 ```
+
+Then click **Manual sync** on your Blueprint's page. Render recreates the missing database.
 
 For production, use `--fake` migrations:
 ```bash
@@ -309,9 +318,9 @@ python manage.py migrate --fake app_name migration_name
 
 ### Free Tier Usage
 
-- **Web Service**: 750 hours/month (1 instance)
-- **PostgreSQL**: 90 days free, then $7/month
-- **Redis**: 90 days free, then $10/month
+- **Web Service**: 750 free instance hours per workspace each month
+- **PostgreSQL**: expires 30 days after creation and is deleted, with its data, 14 days later unless upgraded; no backups
+- **Redis (Key Value)**: no persistence, so a restart loses its data
 
 ### Tips
 
@@ -328,9 +337,10 @@ Before going live:
 - [ ] Configure `DJANGO_ALLOWED_HOSTS` with your custom domain
 - [ ] Set strong `DJANGO_SECRET_KEY`
 - [ ] Enable Sentry for error tracking
-- [ ] Set up database backups (Standard plan or higher)
+- [ ] Confirm the point-in-time recovery window is enough (3 days on a Hobby workspace, 7 on Pro or higher)
 - [ ] Configure custom domain with SSL
 - [ ] Test Celery workers are processing tasks
+- [ ] Set the `EMAIL_*` variables; without an SMTP server, sign-up and team invitations fail (see "Deployment" in the generated `README.md`)
 - [ ] Review security headers in `config/settings/prod.py`
 - [ ] Set up monitoring alerts
 - [ ] Document deployment process for your team
@@ -339,23 +349,23 @@ Before going live:
 
 | Feature | Render | Heroku | Railway |
 |---------|--------|--------|---------|
-| **Free Tier** | 750 hrs/month | No free tier | $5 trial credit |
+| **Free Tier** | [Limited](https://render.com/docs/free) | No free tier | [Limited](https://railway.com/pricing) |
 | **Setup** | `render.yaml` | `Procfile` | Railway UI |
-| **Database** | Included | Add-on ($5+) | Included |
-| **Redis** | Included | Add-on ($15+) | Included |
+| **Database** | Separate plan, free for 30 days | Add-on ($5+) | Billed by usage |
+| **Redis** | Separate plan, free without persistence | Add-on ($3+) | Billed by usage |
 | **Auto-deploy** | ✅ Yes | ✅ Yes | ✅ Yes |
 | **Custom Domains** | ✅ Free SSL | ✅ Free SSL | ✅ Free SSL |
-| **Pricing** | $7+/month | $5-$25+/month | $5+/month |
+| **Pricing** | [Per service](https://render.com/pricing) | [Per dyno and add-on](https://www.heroku.com/pricing/) | [Plan plus usage](https://railway.com/pricing) |
 
 ## Best Practices
 
 1. **Use Infrastructure as Code** - Keep `render.yaml` in version control
 2. **Separate Staging/Production** - Use different Render services
 3. **Monitor Resource Usage** - Upgrade before hitting limits
-4. **Automate Backups** - Use Render CLI for automated backups
+4. **Automate Backups** - Upload `pg_dump` exports to S3 from a [cron job](https://render.com/docs/backup-postgresql-to-s3)
 5. **Review Logs Regularly** - Set up log aggregation (Papertrail, Logtail)
 6. **Use Environment Groups** - Share env vars across services
-7. **Health Checks** - Render uses `/health/` endpoint automatically
+7. **Health Checks** - Render uses the `/health/alive/` endpoint automatically
 
 ## Further Reading
 

@@ -10,11 +10,12 @@ pip install uv
 uv sync --frozen
 {% else -%}
 # Install dependencies
-pip install -r requirements.txt
+poetry install --without dev --no-root
 {% endif -%}
-
-# Collect static files
+{% if frontend == 'htmx-tailwind' and frontend_bundling == 'vite' %}
+# Build the Vite bundle into static/dist, which is gitignored
+npm ci --prefix frontend
+npm run build --prefix frontend
+{% endif %}
+# Collect static files (migrations run in the pre-deploy command, ./release.sh)
 python manage.py collectstatic --noinput
-
-# Run migrations
-python manage.py migrate --noinput

@@ -1,4 +1,12 @@
 """Tests for teams views."""
+{% if auth_backend in ['allauth', 'both'] -%}
+import html
+import re
+{% endif -%}
+{% if use_stripe and stripe_mode == 'advanced' -%}
+from unittest.mock import call, patch
+
+{% endif -%}
 import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -225,6 +233,44 @@ class TestTeamInvitationViews:
             email="newmember@example.com"
         ).exists()
 
+    def test_create_invitation_refuses_owner_role(self, client, user, team):
+        """Admins can't invite an owner; that role only comes from creating the team."""
+        TeamMember.objects.create(team=team, user=user, role="admin")
+        client.force_login(user)
+
+        response = client.post(
+            reverse("teams:invite", kwargs={"team_slug": team.slug}),
+            {"email": "newowner@example.com", "role": "owner"},
+        )
+
+        assert response.status_code == 200
+        assert "role" in response.context["form"].errors
+        assert not TeamInvitation.objects.filter(email="newowner@example.com").exists()
+
+    def test_create_invitation_matches_email_case_insensitively(self, client, user, team, team_owner):
+        """Members and pending invitations are found whatever the email's case."""
+        TeamMember.objects.create(team=team, user=user, role="member")
+        TeamInvitation.objects.create(team=team, email="pending@example.com", invited_by=team_owner)
+        client.force_login(team_owner)
+        url = reverse("teams:invite", kwargs={"team_slug": team.slug})
+
+        for email in ("USER@example.com", "Pending@Example.com"):
+            response = client.post(url, {"email": email, "role": "member"})
+            assert "email" in response.context["form"].errors
+
+        assert TeamInvitation.objects.filter(team=team).count() == 1
+
+    def test_accept_owner_invitation_refused(self, client, user, team, team_owner):
+        """An owner invitation created before the forms dropped that role can't be accepted."""
+        invitation = TeamInvitation.objects.create(
+            team=team, email=user.email, role="owner", invited_by=team_owner
+        )
+
+        client.force_login(user)
+        client.get(reverse("teams:invitation_accept", kwargs={"token": invitation.token}))
+
+        assert not team.has_member(user)
+
     def test_accept_invitation(self, client, user, team, team_owner):
         """Test accepting invitation."""
         invitation = TeamInvitation.objects.create(
@@ -247,6 +293,33 @@ class TestTeamInvitationViews:
             team=team,
             user=user
         ).exists()
+
+{%- if auth_backend in ['allauth', 'both'] %}
+
+    def test_invitee_without_an_account_joins_after_signing_up(
+        self, client, team, team_owner, mailoutbox
+    ):
+        """Signing up and confirming the address leads back to the invitation."""
+        invitation = TeamInvitation.objects.create(
+            team=team, email="new@example.com", invited_by=team_owner
+        )
+        accept_url = reverse("teams:invitation_accept", kwargs={"token": invitation.token})
+        password = "a-Long-pass-9931"
+
+        login_page = client.get(accept_url, follow=True).content.decode()
+        (signup_url,) = re.findall(r'href="(/accounts/signup/[^"]*)"', login_page)
+        client.post(
+            html.unescape(signup_url),
+            {"email": invitation.email, "password1": password, "password2": password},
+        )
+        confirm_url = re.search(r"/accounts/confirm-email/\S+", mailoutbox[-1].body).group()
+        response = client.post(confirm_url)
+
+        assert response.url == accept_url
+        client.get(accept_url)
+        assert team.has_member(User.objects.get(email=invitation.email))
+
+{%- endif %}
 
     def test_accept_invitation_for_deleted_team(self, client, user, team, team_owner):
         """A soft-deleted team's pending invitations can no longer be accepted."""
@@ -290,6 +363,35 @@ class TestTeamInvitationViews:
             user=user
         ).exists()
 
+    def test_accept_invitation_email_case_insensitive(self, client, user, team, team_owner):
+        """The invitation matches the account email regardless of case."""
+        invitation = TeamInvitation.objects.create(
+            team=team, email="User@Example.com", invited_by=team_owner
+        )
+
+        client.force_login(user)
+        client.get(reverse("teams:invitation_accept", kwargs={"token": invitation.token}))
+
+        assert team.has_member(user)
+
+    def test_accept_invitation_after_removal(self, client, user, team, team_owner):
+        """A removed member can accept a new invitation and rejoin with its role."""
+        TeamInvitation.objects.create(team=team, email=user.email, invited_by=team_owner).accept(user)
+        TeamMember.objects.filter(team=team, user=user).update(is_active=False)
+        invitation = TeamInvitation.objects.create(
+            team=team, email=user.email, role="admin", invited_by=team_owner
+        )
+
+        client.force_login(user)
+        response = client.get(
+            reverse("teams:invitation_accept", kwargs={"token": invitation.token})
+        )
+
+        assert response.status_code == 302
+        member = TeamMember.objects.get(team=team, user=user)
+        assert member.is_active is True
+        assert member.role == "admin"
+
     def test_decline_invitation(self, client, user, team, team_owner):
         """Test declining invitation."""
         invitation = TeamInvitation.objects.create(
@@ -307,6 +409,22 @@ class TestTeamInvitationViews:
 
         assert response.status_code == 302
 
+        invitation.refresh_from_db()
+        assert invitation.status == "declined"
+
+    def test_decline_second_invitation(self, client, user, team, team_owner):
+        """An address can decline a team's invitation more than once."""
+        TeamInvitation.objects.create(team=team, email=user.email, invited_by=team_owner).decline()
+        invitation = TeamInvitation.objects.create(
+            team=team, email=user.email, invited_by=team_owner
+        )
+
+        client.force_login(user)
+        response = client.post(
+            reverse("teams:invitation_decline", kwargs={"token": invitation.token})
+        )
+
+        assert response.status_code == 302
         invitation.refresh_from_db()
         assert invitation.status == "declined"
 
@@ -379,6 +497,21 @@ class TestTeamMemberViews:
         owner_member.refresh_from_db()
         assert owner_member.is_active is True  # Still active
 
+    def test_admin_cannot_make_self_owner(self, client, user, team):
+        """The member form doesn't offer the owner role, so an admin can't take over the team."""
+        admin = TeamMember.objects.create(team=team, user=user, role="admin")
+        client.force_login(user)
+
+        response = client.post(
+            reverse("teams:member_update", kwargs={"team_slug": team.slug, "member_id": admin.id}),
+            {"role": "owner"},
+        )
+
+        assert response.status_code == 200
+        admin.refresh_from_db()
+        assert admin.role == "admin"
+        assert client.get(reverse("teams:delete", kwargs={"team_slug": team.slug})).status_code == 403
+
     def test_leave_team(self, client, user, team):
         """Test leaving a team."""
         member = TeamMember.objects.create(
@@ -440,3 +573,165 @@ class TestTeamDeleteView:
         assert response["Location"] == reverse("teams:list")
         team.refresh_from_db()
         assert team.is_active is False
+{% if use_stripe and stripe_mode == 'advanced' %}
+
+def subscribe(team, status="active"):
+    from djstripe.models import Customer, Subscription
+
+    customer = Customer.objects.create(id="cus_test", subscriber=team.owner, livemode=False)
+    Subscription.objects.create(
+        id="sub_test", customer=customer, livemode=False, stripe_data={"status": status}
+    )
+    team.stripe_subscription_id = "sub_test"
+    team.save()
+
+
+@pytest.mark.django_db
+@patch("apps.billing.utils.update_subscription_quantity")
+class TestSeatCountSync:
+    """Membership changes sync the Stripe seat count once the request commits."""
+
+    @pytest.fixture
+    def member(self, team, user):
+        """A member of a team with a Stripe subscription."""
+        member = TeamMember.objects.create(team=team, user=user, role="member")
+        subscribe(team)
+        return member
+
+    def test_accept_adds_seat(
+        self, update, client, team, team_owner, member, django_capture_on_commit_callbacks
+    ):
+        invitee = User.objects.create_user(email="invitee@example.com", password="testpass123")
+        invitation = TeamInvitation.objects.create(
+            team=team, email=invitee.email, invited_by=team_owner
+        )
+        client.force_login(invitee)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            client.get(reverse("teams:invitation_accept", kwargs={"token": invitation.token}))
+            update.assert_not_called()
+
+        update.assert_called_once_with("sub_test", 3)
+
+    def test_remove_member_drops_seat(
+        self, update, client, team, team_owner, member, django_capture_on_commit_callbacks
+    ):
+        client.force_login(team_owner)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            client.post(
+                reverse(
+                    "teams:member_remove",
+                    kwargs={"team_slug": team.slug, "member_id": member.id},
+                )
+            )
+            update.assert_not_called()
+
+        update.assert_called_once_with("sub_test", 1)
+
+    def test_leave_drops_seat(
+        self, update, client, user, team, member, django_capture_on_commit_callbacks
+    ):
+        client.force_login(user)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            client.post(reverse("teams:leave", kwargs={"team_slug": team.slug}))
+            update.assert_not_called()
+
+        update.assert_called_once_with("sub_test", 1)
+
+    def test_account_deletion_drops_seat(
+        self, update, user, member, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            user.delete()
+            update.assert_not_called()
+
+        update.assert_called_once_with("sub_test", 1)
+
+    def test_deleted_team_drops_every_seat(
+        self, update, team, member, django_capture_on_commit_callbacks
+    ):
+        """The Django admin deletes the row, so there is no team left to load again."""
+        with django_capture_on_commit_callbacks(execute=True):
+            team.delete()
+
+        update.assert_called_with("sub_test", 0)
+
+    @pytest.mark.parametrize(("joins", "sent"), [(True, [2, 3]), (False, [3, 2])])
+    def test_change_during_the_update_is_sent_too(
+        self, update, team, member, joins, sent, django_capture_on_commit_callbacks
+    ):
+        late = User.objects.create_user(email="late@example.com", password="testpass123")
+        other = TeamMember.objects.create(team=team, user=late, is_active=not joins)
+        # Like a change in another request, a queryset update sends no signal here.
+        update.side_effect = lambda *args: TeamMember.objects.filter(pk=other.pk).update(is_active=joins)
+
+        with django_capture_on_commit_callbacks(execute=True):
+            member.save()
+
+        assert update.call_args_list == [call("sub_test", seats) for seats in sent]
+
+    def test_member_who_joins_while_checkout_links_the_team_gets_a_seat(
+        self, update, team, user, django_capture_on_commit_callbacks
+    ):
+        with django_capture_on_commit_callbacks(execute=True):
+            TeamMember.objects.create(team=team, user=user)
+            # The webhook links the team in another request, so `team` here doesn't know.
+            subscribe(Team.objects.get(pk=team.pk))
+
+        update.assert_called_once_with("sub_test", 2)
+
+    def test_test_subscription_gets_no_update_in_live_mode(
+        self, update, member, settings, django_capture_on_commit_callbacks
+    ):
+        """Live keys can't change it, so Stripe would refuse every update."""
+        settings.STRIPE_LIVE_MODE = True
+        with django_capture_on_commit_callbacks(execute=True):
+            member.save()
+
+        update.assert_not_called()
+
+
+@pytest.mark.django_db
+@patch("stripe.Subscription.cancel")
+class TestTeamDeleteCancelsSubscription:
+    """Deleting a team cancels its subscription in Stripe first, so it stops billing."""
+
+    def delete(self, client, team):
+        client.force_login(team.owner)
+        return client.post(reverse("teams:delete", kwargs={"team_slug": team.slug}))
+
+    def test_live_subscription_is_canceled_and_team_deleted(self, cancel, client, team):
+        subscribe(team)
+        response = self.delete(client, team)
+
+        assert cancel.call_args.args == ("sub_test",)
+        assert response["Location"] == reverse("teams:list")
+        team.refresh_from_db()
+        assert team.is_active is False
+
+    @pytest.mark.parametrize("status", [None, "canceled"])
+    def test_team_without_live_subscription_deletes_without_stripe(
+        self, cancel, client, team, status
+    ):
+        if status:
+            subscribe(team, status)
+        response = self.delete(client, team)
+
+        cancel.assert_not_called()
+        assert response["Location"] == reverse("teams:list")
+        team.refresh_from_db()
+        assert team.is_active is False
+
+    def test_failed_cancel_keeps_the_team(self, cancel, client, team):
+        import stripe
+
+        cancel.side_effect = stripe.APIConnectionError("Stripe is unreachable")
+        subscribe(team)
+        response = self.delete(client, team)
+
+        assert response["Location"] == reverse("teams:detail", kwargs={"team_slug": team.slug})
+        team.refresh_from_db()
+        assert team.is_active is True
+{% endif -%}

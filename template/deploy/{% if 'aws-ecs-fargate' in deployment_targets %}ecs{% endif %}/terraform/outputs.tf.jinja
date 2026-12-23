@@ -1,8 +1,8 @@
 # Terraform Outputs
 
 output "alb_url" {
-  description = "URL of the Application Load Balancer"
-  value       = "https://${aws_lb.main.dns_name}"
+  description = "URL the application is served on (HTTPS needs a custom domain)"
+  value       = var.domain_name != "" ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"
 }
 
 output "alb_dns_name" {
@@ -23,6 +23,20 @@ output "ecs_cluster_name" {
 output "ecs_service_name" {
   description = "Name of the ECS service"
   value       = aws_ecs_service.app.name
+}
+
+# Each service's task definition family carries the service's name
+output "ecs_task_definitions" {
+  description = "ARN of the task definition Terraform manages for each ECS service, by service name"
+  value = {
+    for definition in concat(
+      [aws_ecs_task_definition.app],
+{%- if background_tasks in ['celery', 'both'] %}
+      aws_ecs_task_definition.celery_worker,
+      aws_ecs_task_definition.celery_beat,
+{%- endif %}
+    ) : definition.family => definition.arn
+  }
 }
 
 output "ecs_migrate_task_definition" {
@@ -46,7 +60,7 @@ output "media_bucket_name" {
   value       = var.create_s3_buckets ? aws_s3_bucket.media[0].id : null
 }
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 output "redis_endpoint" {
   description = "Redis endpoint"
   value       = var.enable_redis ? aws_elasticache_cluster.redis[0].cache_nodes[0].address : null
@@ -75,7 +89,7 @@ output "cloudwatch_log_group" {
 
 output "domain_nameservers" {
   description = "Nameservers for the domain (if Route53 zone created)"
-  value       = var.create_dns_zone ? aws_route53_zone.main[0].name_servers : null
+  value       = one(aws_route53_zone.main[*].name_servers) # null without a zone
 }
 
 output "deployment_instructions" {
@@ -83,19 +97,24 @@ output "deployment_instructions" {
   value = <<-EOT
     Deployment Instructions:
 
-    1. Build and push Docker image:
+    1. Build and push Docker image, from the project root:
        aws ecr get-login-password --region ${var.aws_region} | docker login --username AWS --password-stdin ${aws_ecr_repository.app.repository_url}
-       docker build -t ${var.project_name} .
+       docker build --platform linux/amd64 -t ${var.project_name} .
        docker tag ${var.project_name}:latest ${aws_ecr_repository.app.repository_url}:latest
        docker push ${aws_ecr_repository.app.repository_url}:latest
 
-    2. Update ECS service:
-       aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${aws_ecs_service.app.name} --force-new-deployment
+    2. Run the migrations, as in "Manual Execution" in deploy/ecs/README.md
 
-    3. Access the application:
-       ${var.domain_name != "" ? "https://${var.domain_name}" : "https://${aws_lb.main.dns_name}"}
+    3. Update the ECS services:
+       aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${aws_ecs_service.app.name} --task-definition ${aws_ecs_task_definition.app.family} --force-new-deployment
+{%- if background_tasks in ['celery', 'both'] %}
+       ${join("\n   ", [for name in concat(aws_ecs_service.celery_worker[*].name, aws_ecs_service.celery_beat[*].name) : "aws ecs update-service --cluster ${aws_ecs_cluster.main.name} --service ${name} --task-definition ${name} --force-new-deployment"])}
+{%- endif %}
 
-    4. View logs:
+    4. Access the application:
+       ${var.domain_name != "" ? "https://${var.domain_name}" : "http://${aws_lb.main.dns_name}"}
+
+    5. View logs:
        aws logs tail /ecs/${local.name_prefix} --follow
   EOT
 }

@@ -1,12 +1,18 @@
 """Stripe webhook handlers."""
 import logging
 {% if stripe_mode == 'basic' -%}
+from datetime import UTC, datetime
+
 import stripe
 from django.conf import settings
 from django.http import HttpResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 {% else -%}
+{% if use_teams -%}
+from django.conf import settings
+from django.db import transaction
+{% endif -%}
 from django.dispatch import receiver
 from djstripe.signals import WEBHOOK_SIGNALS
 from djstripe.models import Event, Subscription, Customer
@@ -33,21 +39,19 @@ def stripe_webhook(request):
         # Invalid payload
         logger.error("Invalid webhook payload")
         return HttpResponse(status=400)
-    except stripe.error.SignatureVerificationError:
+    except stripe.SignatureVerificationError:
         # Invalid signature
         logger.error("Invalid webhook signature")
         return HttpResponse(status=400)
 
-    # Handle the event
+    # Handler errors propagate as a 500, so Stripe retries the event.
     event_type = event["type"]
     data = event["data"]["object"]
 
     if event_type == "customer.subscription.created":
         handle_subscription_created(data)
-    elif event_type == "customer.subscription.updated":
+    elif event_type in ("customer.subscription.updated", "customer.subscription.deleted"):
         handle_subscription_updated(data)
-    elif event_type == "customer.subscription.deleted":
-        handle_subscription_deleted(data)
     elif event_type == "invoice.payment_succeeded":
         handle_invoice_payment_succeeded(data)
     elif event_type == "invoice.payment_failed":
@@ -60,67 +64,49 @@ def stripe_webhook(request):
 
 def handle_subscription_created(subscription):
     """Handle subscription.created event."""
-    from .models import StripeCustomer, Subscription as LocalSubscription
+    from .models import Subscription as LocalSubscription
 
-    try:
-        customer = StripeCustomer.objects.get(
-            stripe_customer_id=subscription["customer"]
+    if fields := subscription_fields(subscription):
+        # Never overwrite: an updated event handled at the same time may have stored newer state.
+        LocalSubscription.objects.get_or_create(
+            stripe_subscription_id=subscription["id"], defaults=fields
         )
-
-        LocalSubscription.objects.create(
-            customer=customer,
-            stripe_subscription_id=subscription["id"],
-            status=subscription["status"],
-            plan_name=subscription["items"]["data"][0]["price"]["nickname"] or "Default Plan",
-            current_period_start=subscription["current_period_start"],
-            current_period_end=subscription["current_period_end"],
-        )
-
         logger.info(f"Subscription created: {subscription['id']}")
-    except StripeCustomer.DoesNotExist:
-        logger.error(f"Customer not found: {subscription['customer']}")
-    except Exception as e:
-        logger.error(f"Error creating subscription: {e}")
 
 
 def handle_subscription_updated(subscription):
-    """Handle subscription.updated event."""
+    """Handle subscription.updated and subscription.deleted events."""
     from .models import Subscription as LocalSubscription
 
-    try:
-        local_subscription = LocalSubscription.objects.get(
-            stripe_subscription_id=subscription["id"]
+    if fields := subscription_fields(subscription):
+        LocalSubscription.objects.update_or_create(
+            stripe_subscription_id=subscription["id"], defaults=fields
         )
-
-        local_subscription.status = subscription["status"]
-        local_subscription.current_period_start = subscription["current_period_start"]
-        local_subscription.current_period_end = subscription["current_period_end"]
-        local_subscription.save()
-
         logger.info(f"Subscription updated: {subscription['id']}")
-    except LocalSubscription.DoesNotExist:
-        logger.error(f"Subscription not found: {subscription['id']}")
-    except Exception as e:
-        logger.error(f"Error updating subscription: {e}")
 
 
-def handle_subscription_deleted(subscription):
-    """Handle subscription.deleted event."""
-    from .models import Subscription as LocalSubscription
+def subscription_fields(subscription):
+    """Fetch the event's subscription as Subscription fields, or None if the customer isn't ours."""
+    from .models import StripeCustomer
 
     try:
-        local_subscription = LocalSubscription.objects.get(
-            stripe_subscription_id=subscription["id"]
-        )
+        customer = StripeCustomer.objects.get(stripe_customer_id=subscription["customer"])
+    except StripeCustomer.DoesNotExist:
+        # Retrying can't help, so acknowledge the event.
+        logger.error(f"Customer not found: {subscription['customer']}")
+        return None
 
-        local_subscription.status = "canceled"
-        local_subscription.save()
-
-        logger.info(f"Subscription canceled: {subscription['id']}")
-    except LocalSubscription.DoesNotExist:
-        logger.error(f"Subscription not found: {subscription['id']}")
-    except Exception as e:
-        logger.error(f"Error canceling subscription: {e}")
+    # Events can arrive late, twice or out of order, so store Stripe's current state.
+    current = stripe.Subscription.retrieve(subscription["id"], api_key=settings.STRIPE_SECRET_KEY)
+    # API versions since 2025-03-31 put the billing period on the subscription item.
+    item = current["items"]["data"][0]
+    return {
+        "customer": customer,
+        "status": current["status"],
+        "plan_name": item["price"]["nickname"] or "Default Plan",
+        "current_period_start": datetime.fromtimestamp(item["current_period_start"], tz=UTC),
+        "current_period_end": datetime.fromtimestamp(item["current_period_end"], tz=UTC),
+    }
 
 
 def handle_invoice_payment_succeeded(invoice):
@@ -168,8 +154,8 @@ def handle_subscription_updated(sender, event, **kwargs):
         # Update metadata if features changed
         if hasattr(djstripe_subscription, "subscription_metadata"):
             metadata = djstripe_subscription.subscription_metadata
-            # Update features based on plan
-            # This is where you'd sync plan features from PlanConfiguration
+            # Plan features and limits are read from PlanConfiguration on every check,
+            # so only per-subscription overrides belong in the metadata.
             metadata.save()
         {% if use_teams %}
 
@@ -190,15 +176,15 @@ def handle_subscription_deleted(sender, event, **kwargs):
     logger.info(f"Subscription deleted: {subscription['id']}")
 
 {% if use_teams %}
-    # Deactivate team if subscription is deleted
+    # Record the cancellation but keep the team: get_active_subscription() already
+    # stops granting paid access, and members keep the team and its data.
     try:
         djstripe_subscription = Subscription.objects.get(id=subscription["id"])
         if hasattr(djstripe_subscription, "subscription_metadata") and djstripe_subscription.subscription_metadata.team:
             team = djstripe_subscription.subscription_metadata.team
             team.subscription_status = "canceled"
-            team.is_active = False
             team.save()
-            logger.info(f"Deactivated team: {team.name}")
+            logger.info(f"Team subscription canceled: {team.name}")
     except Subscription.DoesNotExist:
         logger.error(f"Subscription not found: {subscription['id']}")
 {% endif %}
@@ -254,7 +240,10 @@ def handle_checkout_session_completed(sender, event, **kwargs):
 
     # Link subscription to user/team
 {% if use_teams %}
-    if session.get("metadata", {}).get("team_id"):
+    # A site that went live can still receive test checkouts, which must not replace its live link.
+    # A live checkout is real money, so it counts even if STRIPE_LIVE_MODE is wrong.
+    counts = event.livemode or not settings.STRIPE_LIVE_MODE
+    if session.get("metadata", {}).get("team_id") and counts:
         try:
             team = Team.objects.get(id=session["metadata"]["team_id"])
             subscription = Subscription.objects.get(id=session["subscription"])
@@ -271,8 +260,15 @@ def handle_checkout_session_completed(sender, event, **kwargs):
             team.stripe_subscription_id = session["subscription"]
             team.save()
 
+            # The seat signal skips an unlinked team, so catch members who joined during checkout.
+            from .utils import update_team_seats
+
+            transaction.on_commit(lambda: update_team_seats(team))
+
             logger.info(f"Linked subscription to team: {team.name}")
-        except (Team.DoesNotExist, Subscription.DoesNotExist) as e:
+        # A Subscription dj-stripe hasn't synced yet raises instead: the webhook
+        # then fails and Stripe retries it, so the link isn't lost.
+        except Team.DoesNotExist as e:
             logger.error(f"Error linking subscription to team: {e}")
 {% endif %}
 {% endif -%}

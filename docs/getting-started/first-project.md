@@ -16,7 +16,7 @@ Before you begin, ensure you have:
 ### 1. Run Copier
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-awesome-project
+copier copy --trust gh:CuriousLearner/django-keel my-awesome-project
 ```
 
 ### 2. Answer the Prompts
@@ -40,8 +40,6 @@ Copier will ask you a series of questions. Here's a recommended configuration fo
 🎤 Frontend approach? none
 🎤 Background task processing? none
 🎤 Include Django Channels for WebSockets? No
-🎤 Authentication backend? allauth
-🎤 Include 2FA (TOTP)? No
 🎤 Observability level? minimal
 🎤 Include Sentry error tracking? No
 🎤 Deployment targets? (leave the multi-select empty)
@@ -50,6 +48,8 @@ Copier will ask you a series of questions. Here's a recommended configuration fo
 🎤 Use SOPS for encrypted secrets? No
 🎤 Include Teams/Organizations (multi-tenancy)? No
 🎤 Include Stripe payment integration? No
+🎤 Authentication backend? allauth
+🎤 Include 2FA (TOTP)? No
 🎤 Search backend? none
 🎤 Enable internationalization? No
 🎤 CI/CD provider? github-actions
@@ -71,7 +71,7 @@ Your generated project will have the following structure:
 ```
 my-awesome-project/
 ├── apps/                      # Django applications
-│   ├── core/                 # Core app (health checks, utils)
+│   ├── core/                 # Core app (home page, feature flags)
 │   ├── users/                # Custom user model
 │   └── api/                  # API endpoints (DRF)
 ├── config/                    # Django configuration
@@ -176,7 +176,7 @@ Visit the following URLs to verify your setup:
 
 - **Application**: [http://localhost:8000](http://localhost:8000)
 - **Admin Panel**: [http://localhost:8000/admin/](http://localhost:8000/admin/)
-- **API Documentation**: [http://localhost:8000/api/schema/swagger/](http://localhost:8000/api/schema/swagger/)
+- **API Documentation**: [http://localhost:8000/api/docs/](http://localhost:8000/api/docs/)
 - **Mailpit** (email testing): [http://localhost:8025](http://localhost:8025)
 
 ## Run the Tests

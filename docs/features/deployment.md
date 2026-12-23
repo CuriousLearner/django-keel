@@ -8,8 +8,8 @@ Django Keel supports multiple deployment targets, from self-hosted Kubernetes to
 |----------|------|------------|------|----------|
 | **Kubernetes** | Self-hosted | High | Variable | Large-scale, enterprise |
 | **AWS ECS Fargate** | Managed containers | Medium | Pay-per-use | AWS ecosystem, scalable apps |
-| **Fly.io** | Global edge | Low | Free tier available | Global deployment, low latency |
-| **Render** | Platform-as-Service | Very Low | Free tier available | Quick deployment, hobby projects |
+| **Fly.io** | Global edge | Low | Pay-per-use ([pricing](https://docs.fly.io/about/pricing)) | Global deployment, low latency |
+| **Render** | Platform-as-Service | Very Low | Paid plan per service ([pricing](https://render.com/pricing)) | Quick deployment, hobby projects |
 | **AWS EC2 (Ansible)** | Self-hosted VMs | Medium | Variable | Full control, custom setup |
 | **Docker** | Containerized | Low | N/A | Any container platform |
 
@@ -56,7 +56,7 @@ terraform init
 terraform apply
 ```
 
-See [ECS Fargate Deployment](../deployment/ecs.md) for details.
+The new image repository is still empty. Continue with [Start the App](../deployment/ecs.md#5-start-the-app) in the ECS guide.
 
 ## Fly.io
 
@@ -66,21 +66,20 @@ See [ECS Fargate Deployment](../deployment/ecs.md) for details.
 - Automatic HTTPS and SSL
 - PostgreSQL included
 - Redis available
-- Free tier (3 VMs, 3GB DB, 160GB bandwidth)
+- Billed by usage, with a small monthly allowance on the [Free plan](https://docs.fly.io/about/free-plan), which has no Redis
 - Deploy with one command: `fly deploy`
 
 **When to use:**
 - Need global deployment
 - Want low latency worldwide
 - Quick deployment (minutes)
-- Starting small with free tier
+- Starting small and paying by usage
 - Mobile app backend
 
 **Quick start:**
 ```bash
-# fly.toml included when deployment_targets includes 'flyio'
-fly launch
-fly deploy
+# Deploy directory included when deployment_targets includes 'flyio'
+bash deploy/flyio/deploy.sh
 ```
 
 See [Fly.io Deployment](../deployment/flyio.md) for details.
@@ -93,14 +92,14 @@ See [Fly.io Deployment](../deployment/flyio.md) for details.
 - Automatic deploys on git push
 - PostgreSQL and Redis included
 - Automatic SSL certificates
-- Free tier available (spins down after 15 min)
+- [Free instances](https://render.com/docs/free) for trying things out; the generated Blueprint uses paid plans for the web service and the database
 - Zero configuration required
 
 **When to use:**
 - Hobby projects and MVPs
 - Want zero DevOps overhead
 - Auto-deploy from GitHub
-- Starting with free tier
+- Starting on small paid plans
 - Learning Django deployment
 
 **Quick start:**
@@ -153,8 +152,8 @@ See [Docker Deployment](../deployment/docker.md) for details.
 ### By Use Case
 
 **Hobby/Personal Project:**
-- Best: Render (free tier, auto-deploy)
-- Alternative: Fly.io (free tier, global edge)
+- Best: Render (small paid plans, auto-deploy)
+- Alternative: Fly.io (billed by usage, global edge)
 
 **Startup/MVP:**
 - Best: Fly.io (global, scalable)
@@ -190,21 +189,21 @@ See [Docker Deployment](../deployment/docker.md) for details.
 
 ### By Cost (Production)
 
-**Free Tier Available:**
-- Render (limited, spins down)
-- Fly.io (3 VMs, 3GB DB)
+**Limited Free Tier:**
+- Render ([limits](https://render.com/docs/free)): web services spin down when idle, and the database expires after 30 days
+- Fly.io ([limits](https://docs.fly.io/about/free-plan)): a small monthly usage allowance, without Redis
 
-**Low Cost ($10-50/month):**
-- Render Starter ($7/month)
-- Fly.io (small instance)
+**Low Cost:**
+- Render Starter ([pricing](https://render.com/pricing))
+- Fly.io (small instance, [pricing](https://docs.fly.io/about/pricing))
 - AWS ECS Fargate (small tasks)
 
-**Medium Cost ($50-200/month):**
+**Medium Cost:**
 - Fly.io (multiple regions)
 - ECS Fargate (multiple tasks)
 - AWS EC2 (small instances)
 
-**High Cost ($200+/month):**
+**High Cost:**
 - Kubernetes (multiple nodes)
 - ECS Fargate (large scale)
 - AWS EC2 (large instances)
@@ -224,7 +223,7 @@ deployment_targets:
 ```
 
 ```bash
-copier copy --data-file answers.yml gh:CuriousLearner/django-keel myproject
+copier copy --trust --data-file answers.yml gh:CuriousLearner/django-keel myproject
 ```
 
 Available options:
@@ -269,24 +268,28 @@ Each deployment target generates specific files:
 
 ### From Render to Fly.io
 
+First deploy the same commit to Fly.io with `bash deploy/flyio/deploy.sh`, which also creates the database. Then suspend the services on Render that write to the old database, because rows saved after the export are not copied.
+
+On Render, add your IP address under **Networking** on the database's **Info** page, which also shows the external URL. Use `pg_dump` 18 or newer:
+
 ```bash
 # Export database
-render db dump myproject-db > dump.sql
+pg_dump --dbname="<external-database-url>" -n public --no-owner --no-privileges --clean --if-exists > dump.sql
 
-# Import to Fly.io
-fly postgres connect
-psql < dump.sql
+# Import to Fly.io, and enter dump.sql when it asks for a path
+bash deploy/flyio/manage_db.sh restore
 ```
 
 ### From Fly.io to ECS
 
-```bash
-# Export from Fly.io
-fly postgres connect -a myproject-db
-pg_dump > dump.sql
+First deploy the same commit to ECS. The import replaces the rows that the ECS database already has. Rows saved on Fly.io after the backup are not copied, so do this while nobody uses the app.
 
-# Import to RDS
-psql -h <rds-endpoint> -U postgres < dump.sql
+```bash
+# Export from Fly.io to backups/
+bash deploy/flyio/manage_db.sh backup
+
+# Import to RDS, from a machine inside the VPC with the app security group
+gunzip -c backups/<backup-file>.sql.gz | psql -h <rds-endpoint> -U postgres -d myproject -v ON_ERROR_STOP=1 --single-transaction
 ```
 
 ### From Any Platform to Kubernetes
@@ -305,14 +308,18 @@ Use standard PostgreSQL dump/restore and update configurations.
 
 ### Static/Media Files
 
+WhiteNoise serves static files from the image on every target. For media uploads:
+
 - **Render/Fly.io**: Use S3 for media files
-- **ECS**: S3 for both static and media
+- **ECS**: S3 for media files
 - **Kubernetes**: S3 or GCS
+
+The S3, GCS and Azure backends upload without a public ACL and link to uploads with signed URLs that expire, so the bucket or container can stay private. On S3, set `AWS_S3_REGION_NAME` to the bucket's region: presigned URLs are signed for it. A second upload with a name already in use gets a new name instead of replacing the first file. Checking whether a name is taken needs `s3:ListBucket` and `s3:GetObject` on the bucket: without `s3:ListBucket`, S3 answers 403 rather than 404 for a free name and the upload fails. The ECS task role already has both.
 
 ### Database
 
 - **Development**: SQLite or Docker Postgres
-- **Staging/Production**: Managed PostgreSQL (RDS, Render DB, Fly Postgres)
+- **Staging/Production**: Managed PostgreSQL (RDS, Render DB, [Fly Managed Postgres](../deployment/flyio.md#database))
 
 ## Resources
 

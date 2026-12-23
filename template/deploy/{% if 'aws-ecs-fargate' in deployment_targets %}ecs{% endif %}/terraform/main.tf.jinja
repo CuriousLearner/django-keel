@@ -16,7 +16,7 @@ terraform {
 
   # Optional: Configure backend for state storage
   # backend "s3" {
-  #   bucket = "{{ project_slug }}-terraform-state"
+  #   bucket = "{{ project_slug_dns }}-terraform-state"
   #   key    = "ecs-fargate/terraform.tfstate"
   #   region = "us-east-1"
   # }
@@ -49,6 +49,10 @@ resource "random_id" "suffix" {
 # Local variables
 locals {
   name_prefix = "${var.project_name}-${var.environment}"
+
+  # name_prefix for names with a tight limit (IAM roles 64 characters, ElastiCache cluster
+  # ids 50, S3 buckets 63): a long project name is cut, a short one gives the same name
+  short_name_prefix = "${trimsuffix(substr(var.project_name, 0, 43 - length(var.environment)), "-")}-${var.environment}"
 
   # Common tags
   common_tags = {

@@ -108,6 +108,12 @@ class TestTeamModel:
         assert member.role == "admin"
         assert member.added_by == team_owner
 
+    def test_add_user_keeps_active_member_role(self, team, team_owner):
+        """Adding someone who is already a member leaves their role alone."""
+        team.add_user(team_owner, role="member")
+
+        assert TeamMember.objects.get(team=team, user=team_owner).role == "owner"
+
 
 @pytest.mark.django_db
 class TestTeamMemberModel:

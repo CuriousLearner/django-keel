@@ -1,53 +1,51 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-web
+  name: {{ project_slug_dns }}-web
   labels:
-    app: {{ project_slug | replace("_", "-") }}
+    app: {{ project_slug_dns }}
     component: web
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: {{ project_slug | replace("_", "-") }}
+      app: {{ project_slug_dns }}
       component: web
   template:
     metadata:
       labels:
-        app: {{ project_slug | replace("_", "-") }}
+        app: {{ project_slug_dns }}
         component: web
     spec:
-      initContainers:
-        - name: migrate
-          image: {{ project_slug | replace("_", "-") }}:latest
-          imagePullPolicy: Never
-          command: ["python", "manage.py", "migrate", "--noinput"]
-          envFrom:
-            - configMapRef:
-                name: {{ project_slug | replace("_", "-") }}-config
-            - secretRef:
-                name: {{ project_slug | replace("_", "-") }}-secrets
       containers:
         - name: web
-          image: {{ project_slug | replace("_", "-") }}:latest
-          imagePullPolicy: Never
+          image: {{ project_slug_dns }}:latest
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
               name: http
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ project_slug_dns }}-pg-app
+                  key: uri
           envFrom:
             - configMapRef:
-                name: {{ project_slug | replace("_", "-") }}-config
+                name: {{ project_slug_dns }}-config
             - secretRef:
-                name: {{ project_slug | replace("_", "-") }}-secrets
+                name: {{ project_slug_dns }}-secrets
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /health/alive/
               port: http
             initialDelaySeconds: 60
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /health/health/
               port: http
             initialDelaySeconds: 15
             periodSeconds: 10

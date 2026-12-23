@@ -6,7 +6,7 @@ on:
       - main
       - production
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
     inputs:
       environment:
@@ -18,18 +18,24 @@ on:
           - production
           - staging
 
+# FLY_API_TOKEN is set only on the jobs and steps that run flyctl, never where
+# repository code runs.
 env:
-  FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
   PYTHON_VERSION: '{{ python_version }}'
+
+permissions:
+  contents: read
 
 jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -71,10 +77,25 @@ jobs:
   deploy-staging:
     name: Deploy to Staging
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: |
+      (github.ref == 'refs/heads/main' && github.event_name == 'push') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'staging')
+    # Two deploys to one app would race, and the older commit could end up live
+    concurrency:
+      group: deploy-flyio-staging
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
+    # Notify deployment sets a commit status
+    permissions:
+      contents: read
+      statuses: write
+    env:
+      FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Fly.io CLI
         uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
@@ -82,9 +103,11 @@ jobs:
       - name: Deploy to Staging
         run: |
           flyctl deploy \
-            --app {{ project_slug }}-staging \
+            --app {{ project_slug_dns }}-staging \
             --config fly.toml \
-            --build-arg ENVIRONMENT=staging \
+            {%- if use_sentry %}
+            --build-arg SENTRY_RELEASE={% raw %}${{ github.sha }}{% endraw %} \
+            {%- endif %}
             --strategy rolling \
             --wait-timeout 300
 
@@ -94,10 +117,10 @@ jobs:
           sleep 30
 
           # Check health endpoint
-          curl -f https://{{ project_slug }}-staging.fly.dev/health/ || exit 1
+          curl -f https://{{ project_slug_dns }}-staging.fly.dev/health/health/ || exit 1
 
           # Run basic smoke tests
-          flyctl ssh console --app {{ project_slug }}-staging -C "python manage.py check --deploy"
+          flyctl ssh console --app {{ project_slug_dns }}-staging -C "python manage.py check --deploy"
 
       - name: Notify deployment
         if: always()
@@ -124,28 +147,55 @@ jobs:
     if: |
       (github.ref == 'refs/heads/production' && github.event_name == 'push') ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    # Two deploys to one app would race, and the older commit could end up live
+    concurrency:
+      group: deploy-flyio-production
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
+    # Notify deployment sets a commit status
+    permissions:
+      contents: read
+      statuses: write
 
     environment:
       name: production
-      url: https://{{ project_slug }}.fly.dev
+      url: https://{{ project_slug_dns }}.fly.dev
+
+    env:
+      FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
+      {%- if use_sentry %}
+      SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
+      {%- endif %}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          {%- if use_sentry %}
+          fetch-depth: 0  # the Sentry release step looks up the previous release's commit
+          {%- endif %}
 
       - name: Setup Fly.io CLI
         uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
 
-      - name: Backup database
+      - name: Record the running release
+        id: previous
         run: |
-          # Create database backup before deployment
-          flyctl postgres backup create --app {{ project_slug }}-db
+          # Image of the newest release that finished deploying, for the rollback step
+          IMAGE=$(flyctl releases --app {{ project_slug_dns }} --json | jq -r '[.[] | select(.Status == "complete")][0].ImageRef // empty') || IMAGE=""
+          if [ -z "$IMAGE" ]; then
+            echo "::warning::No completed release found, so a failed deploy will not be rolled back"
+          fi
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to Production
         run: |
           flyctl deploy \
-            --app {{ project_slug }} \
+            --app {{ project_slug_dns }} \
             --config fly.toml \
-            --build-arg ENVIRONMENT=production \
+            {%- if use_sentry %}
+            --build-arg SENTRY_RELEASE={% raw %}${{ github.sha }}{% endraw %} \
+            {%- endif %}
             --strategy canary \
             --wait-timeout 600
 
@@ -154,38 +204,32 @@ jobs:
           # Wait for deployment to stabilize
           sleep 60
 
-          # Check health endpoint
-          curl -f https://{{ project_slug }}.fly.dev/health/ || exit 1
-
-          # Run deployment checks
-          flyctl ssh console --app {{ project_slug }} -C "python manage.py check --deploy"
-
-          # Check migrations
-          flyctl ssh console --app {{ project_slug }} -C "python manage.py showmigrations --list | grep '\[X\]'"
-
-      - name: Scale production
-        if: success()
-        run: |
-          # Ensure minimum production capacity
-          flyctl scale count 2 --app {{ project_slug }}
-
-          # Set autoscaling
-          flyctl autoscale set min=2 max=10 --app {{ project_slug }}
+          # Check health endpoint; a failure rolls the release back, so retry network errors
+          curl -f --retry 5 --retry-all-errors https://{{ project_slug_dns }}.fly.dev/health/health/
 
       - name: Rollback on failure
-        if: failure()
+        if: failure() && steps.previous.outputs.image != ''
+        env:
+          PREVIOUS_IMAGE: {% raw %}${{ steps.previous.outputs.image }}{% endraw %}
         run: |
-          echo "Deployment failed, initiating rollback..."
-          flyctl deploy --app {{ project_slug }} --image-label stable
+          echo "Deployment failed, redeploying $PREVIOUS_IMAGE..."
+          flyctl deploy --app {{ project_slug_dns }} --config fly.toml --image "$PREVIOUS_IMAGE"
+
+      # After the rollback step: a dropped SSH connection must not undo a healthy release
+      - name: Check the release over SSH
+        run: |
+          flyctl ssh console --app {{ project_slug_dns }} -C "python manage.py check --deploy"
+
+          # Fail if a migration is unapplied
+          flyctl ssh console --app {{ project_slug_dns }} -C "python manage.py migrate --check"
 
       {% if use_sentry -%}
       - name: Create Sentry release
-        if: success()
+        if: success() && env.SENTRY_AUTH_TOKEN != ''
         uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
-          SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
           SENTRY_ORG: {% raw %}${{ secrets.SENTRY_ORG }}{% endraw %}
-          SENTRY_PROJECT: {{ project_slug }}
+          SENTRY_PROJECT: {{ project_slug | lower }}
         with:
           environment: production
           release: {% raw %}${{ github.sha }}{% endraw %}
@@ -213,14 +257,26 @@ jobs:
   preview:
     name: Deploy Preview
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    # Pull requests from forks and Dependabot can't read FLY_API_TOKEN
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    # The cleanup of a closed pull request waits for a preview that is still being created
+    concurrency:
+      group: flyio-preview-{% raw %}${{ github.event.number }}{% endraw %}
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
+    # Comment on PR writes to the pull request
+    permissions:
+      contents: read
+      pull-requests: write
 
     environment:
       name: preview-pr-{% raw %}${{ github.event.number }}{% endraw %}
-      url: https://{{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}.fly.dev
+      url: https://{{ project_slug_dns }}-pr-{% raw %}${{ github.event.number }}{% endraw %}.fly.dev
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Fly.io CLI
         uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
@@ -228,42 +284,73 @@ jobs:
       - name: Generate preview app name
         id: app-name
         run: |
-          echo "name={{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}" >> $GITHUB_OUTPUT
+          echo "name={{ project_slug_dns }}-pr-{% raw %}${{ github.event.number }}{% endraw %}" >> "$GITHUB_OUTPUT"
 
       - name: Create or update preview app
+        env:
+          FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
+          APP_NAME: {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}
         run: |
-          # Check if app exists
-          if flyctl apps list | grep -q "{% raw %}${{ steps.app-name.outputs.name }}{% endraw %}"; then
-            echo "Preview app exists, updating..."
-          else
+          # Each part checks what already exists, so a run that failed partway can be retried
+          if ! flyctl status --app "$APP_NAME" > /dev/null 2>&1; then
             echo "Creating new preview app..."
-            flyctl apps create {% raw %}${{ steps.app-name.outputs.name }}{% endraw %} --org personal
+            flyctl apps create "$APP_NAME" --org personal
+          fi
+          SECRETS=$(flyctl secrets list --app "$APP_NAME")
+          # Where the preview runs; flyctl writes fly.toml with single quotes
+          REGION=$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)
 
-            # Create small database for preview
+          # Small database for the preview
+          DATABASES=$(flyctl postgres list)
+          # Exact match on the name column: the list covers every org, and grep -w treats - as a boundary
+          if ! awk -v name="$APP_NAME-db" '$1 == name {found=1} END {exit !found}' <<<"$DATABASES"; then
+            # Its output includes the superuser password, which would land in the public log
             flyctl postgres create \
-              --name {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}-db \
+              --name "$APP_NAME-db" \
+              --org personal \
+              --region "$REGION" \
               --initial-cluster-size 1 \
               --vm-size shared-cpu-1x \
-              --volume-size 1
+              --volume-size 1 > /dev/null
+          fi
+          if ! grep -qw DATABASE_URL <<<"$SECRETS"; then
+            flyctl postgres attach "$APP_NAME-db" --app "$APP_NAME"
+          fi
+          {%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
 
-            # Attach database
-            flyctl postgres attach {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}-db \
-              --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}
+          # Redis{% if background_tasks in ['celery', 'both'] %}, also the Celery broker{% endif %}, as deploy/flyio/deploy.sh sets it up
+          REDIS_DATABASES=$(flyctl redis list)
+          if ! awk -v name="$APP_NAME-redis" '$1 == name {found=1} END {exit !found}' <<<"$REDIS_DATABASES"; then
+            # Its output includes the Redis URL and password
+            flyctl redis create \
+              --name "$APP_NAME-redis" \
+              --org personal \
+              --region "$REGION" \
+              --no-replicas > /dev/null
+          fi
+          if ! grep -qw REDIS_URL <<<"$SECRETS"; then
+            REDIS_URL=$(flyctl redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')
+            [ -n "$REDIS_URL" ] || { echo "Could not read the Redis URL"; exit 1; }
+            flyctl secrets set REDIS_URL="$REDIS_URL"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="$REDIS_URL"{% endif %} --app "$APP_NAME"
+          fi
+          {%- endif %}
 
-            # Set basic secrets
+          # Basic secrets, set once so a later run doesn't rotate the key
+          if ! grep -qw DJANGO_SECRET_KEY <<<"$SECRETS"; then
             flyctl secrets set \
-              DJANGO_SECRET_KEY="preview-{% raw %}${{ github.event.number }}{% endraw %}-{% raw %}${{ github.sha }}{% endraw %}" \
+              DJANGO_SECRET_KEY="$(openssl rand -hex 32)" \
               DEBUG=False \
-              ALLOWED_HOSTS="{% raw %}${{ steps.app-name.outputs.name }}{% endraw %}.fly.dev" \
-              --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %}
+              DJANGO_ALLOWED_HOSTS="$APP_NAME.fly.dev" \
+              --app "$APP_NAME"
           fi
 
       - name: Deploy preview
+        env:
+          FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
         run: |
           flyctl deploy \
             --app {% raw %}${{ steps.app-name.outputs.name }}{% endraw %} \
             --config fly.toml \
-            --build-arg ENVIRONMENT=preview \
             --strategy immediate
 
       - name: Comment on PR
@@ -310,7 +397,16 @@ jobs:
   cleanup-preview:
     name: Cleanup Preview
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    concurrency:
+      group: flyio-preview-{% raw %}${{ github.event.number }}{% endraw %}
+      cancel-in-progress: false
+    timeout-minutes: 60  # a step that hangs would hold up the next run for 6 hours
+    # Comment on PR writes to the pull request
+    permissions:
+      pull-requests: write
+    env:
+      FLY_API_TOKEN: {% raw %}${{ secrets.FLY_API_TOKEN }}{% endraw %}
 
     steps:
       - name: Setup Fly.io CLI
@@ -318,13 +414,32 @@ jobs:
 
       - name: Delete preview app
         run: |
-          APP_NAME="{{ project_slug }}-pr-{% raw %}${{ github.event.number }}{% endraw %}"
+          APP_NAME="{{ project_slug_dns }}-pr-{% raw %}${{ github.event.number }}{% endraw %}"
 
-          # Delete app
-          flyctl apps destroy $APP_NAME --yes || true
+          FAILED=0
 
-          # Delete database
-          flyctl postgres destroy $APP_NAME-db --yes || true
+          # Delete only what is listed, so a preview that is already gone doesn't fail the job
+          listed() { awk -v name="$1" '$1 == name {found=1} END {exit !found}' <<<"$2"; }
+
+          # The app and its database (Fly Postgres clusters are apps)
+          APPS=$(flyctl apps list) || FAILED=1
+          for name in "$APP_NAME" "$APP_NAME-db"; do
+            if listed "$name" "$APPS"; then
+              flyctl apps destroy "$name" --yes || FAILED=1
+            fi
+          done
+          {%- if cache == 'redis' or background_tasks in ['celery', 'both'] %}
+
+          REDIS_DATABASES=$(flyctl redis list) || FAILED=1
+          if listed "$APP_NAME-redis" "$REDIS_DATABASES"; then
+            flyctl redis destroy "$APP_NAME-redis" --yes || FAILED=1
+          fi
+          {%- endif %}
+
+          if [ "$FAILED" = 1 ]; then
+            echo "::error::Part of the preview could not be listed or deleted and may still be billed"
+            exit 1
+          fi
 
       - name: Comment on PR
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

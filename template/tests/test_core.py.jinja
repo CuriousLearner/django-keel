@@ -1,4 +1,11 @@
 """Tests for core application functionality."""
+import importlib
+import json
+import os
+import signal
+import subprocess
+import sys
+
 import pytest
 from django.urls import reverse
 
@@ -7,48 +14,39 @@ from django.urls import reverse
 
 
 @pytest.mark.django_db
-def test_health_check_endpoint(client):
-    """Test that health check endpoint returns healthy status."""
-    response = client.get(reverse("health-check"))
+@pytest.mark.parametrize("path", ["/health/alive/", "/health/health/"])
+@pytest.mark.parametrize("host", ["10.0.10.5:8000", "localhost:8000"])
+def test_health_probes_pass_over_http_with_any_host(client, settings, path, host):
+    """Load balancer and orchestrator probes use plain HTTP and the instance address as Host."""
+    settings.ALLOWED_HOSTS = ["example.com"]
+    settings.SECURE_SSL_REDIRECT = True
+
+    response = client.get(path, HTTP_HOST=host)
 
     assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "healthy"
+
+
+def test_liveness_probe_needs_no_database(client):
+    """A database outage must not restart every instance.
+
+    Without the django_db mark, any database access fails this test.
+    """
+    assert client.get("/health/alive/").status_code == 200
 
 
 @pytest.mark.django_db
-def test_readiness_check_endpoint(client):
-    """Test that readiness check endpoint works."""
-    response = client.get(reverse("readiness-check"))
+def test_other_pages_keep_host_and_https_checks(client, settings):
+    """Only the health URLs skip the ALLOWED_HOSTS check and the HTTPS redirect."""
+    settings.ALLOWED_HOSTS = ["example.com"]
+    settings.SECURE_SSL_REDIRECT = True
 
-    # May return 200 or 503 depending on database/cache availability
-    assert response.status_code in [200, 503]
-    data = response.json()
-    assert "ready" in data
-    assert "checks" in data
-
-
-@pytest.mark.django_db
-def test_health_check_has_correct_content_type(client):
-    """Test that health check returns JSON content type."""
-    response = client.get(reverse("health-check"))
-
-    assert response["Content-Type"] == "application/json"
+    assert client.get("/admin/login/", HTTP_HOST="10.0.10.5:8000").status_code == 400
+    response = client.get("/admin/login/", HTTP_HOST="example.com")
+    assert response.status_code == 301
+    assert response["Location"] == "https://example.com/admin/login/"
 
 
 # URL Resolution Tests
-
-
-@pytest.mark.django_db
-def test_core_urls_resolve():
-    """Test that core URLs can be resolved."""
-    # Health check should resolve
-    url = reverse("health-check")
-    assert url is not None
-
-    # Readiness check should resolve
-    url = reverse("readiness-check")
-    assert url is not None
 
 
 @pytest.mark.django_db
@@ -83,16 +81,19 @@ def test_base_template_exists():
 
 
 @pytest.mark.django_db
-def test_template_context_processors_work(client):
-    """Test that template context processors work."""
-    from django.test import RequestFactory
-    from django.template.context_processors import request
+def test_htmx_requests_send_the_csrf_token():
+    """htmx takes the CSRF token from base.html, since production's CSRF cookie is HttpOnly."""
+    import json
+    import re
 
-    factory = RequestFactory()
-    test_request = factory.get("/")
-    context = request(test_request)
+    from django.test import Client
 
-    assert "request" in context or context is not None
+    client = Client(enforce_csrf_checks=True)
+    page = client.get("/").content.decode()
+    headers = json.loads(re.search(r"<body[^>]*\shx-headers='([^']*)'", page).group(1))
+
+    assert client.post("/").status_code == 403
+    assert client.post("/", headers=headers).status_code == 200
 {% endif -%}
 
 
@@ -127,15 +128,83 @@ def test_whitenoise_middleware_loaded():
 {% endif -%}
 
 
+{% if media_storage == 'aws-s3' -%}
+def test_media_files_are_private():
+    """Uploads send no ACL, so the bucket keeps them private, and their URLs are
+    presigned with SigV4, which every S3 bucket accepts."""
+    from storages.backends.s3boto3 import S3Boto3Storage
+
+    storage = S3Boto3Storage(access_key="test", secret_key="test", bucket_name="media")
+
+    assert "ACL" not in storage._get_write_parameters("avatar.png")
+    assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.s3boto3 import S3Boto3Storage
+
+    storage = S3Boto3Storage(bucket_name="media")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
+{% elif media_storage == 'gcp-gcs' -%}
+def test_media_files_are_private():
+    """Uploads get no ACL, so the bucket keeps them private, and their URLs are signed."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from google.oauth2 import service_account
+    from storages.backends.gcloud import GoogleCloudStorage
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    credentials = service_account.Credentials.from_service_account_info(
+        {
+            "client_email": "media@test.iam.gserviceaccount.com",
+            "private_key": pem,
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }
+    )
+    storage = GoogleCloudStorage(bucket_name="media", project_id="test", credentials=credentials)
+
+    assert storage.default_acl is None
+    assert "X-Goog-Signature=" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.gcloud import GoogleCloudStorage
+
+    storage = GoogleCloudStorage(bucket_name="media")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
+{% elif media_storage == 'azure-storage' -%}
+def test_media_files_are_private():
+    """Media URLs carry an expiring SAS signature, so the container can stay private."""
+    from storages.backends.azure_storage import AzureStorage
+
+    storage = AzureStorage(account_name="test", account_key="dGVzdA==")
+
+    assert "sig=" in storage.url("avatar.png")
+
+
+def test_same_name_upload_gets_a_new_name(monkeypatch):
+    """A second upload with a taken name is renamed instead of replacing the first file."""
+    from storages.backends.azure_storage import AzureStorage
+
+    storage = AzureStorage(account_name="test", account_key="dGVzdA==")
+    monkeypatch.setattr(storage, "exists", lambda name: name == "avatar.png")
+
+    assert storage.get_available_name("avatar.png") != "avatar.png"
+{% endif -%}
+
+
 # Settings Tests
-
-
-@pytest.mark.django_db
-def test_debug_setting_exists():
-    """Test that DEBUG setting exists."""
-    from django.conf import settings
-
-    assert hasattr(settings, "DEBUG")
 
 
 @pytest.mark.django_db
@@ -166,6 +235,163 @@ def test_custom_user_model_configured():
     from django.conf import settings
 
     assert settings.AUTH_USER_MODEL == "users.User"
+
+
+@pytest.mark.parametrize("name", ["DJANGO_SECRET_KEY", "DATABASE_URL"])
+def test_prod_settings_require_secret_key_and_database(monkeypatch, name):
+    """Production refuses base.py's fallbacks: a public dev key and SQLite."""
+    import importlib
+
+    from django.core.exceptions import ImproperlyConfigured
+
+    monkeypatch.setenv("DJANGO_SECRET_KEY", "test-secret-key")
+    monkeypatch.setenv("DATABASE_URL", "postgres://localhost/test")
+    monkeypatch.delenv(name)
+    with pytest.raises(ImproperlyConfigured, match=name):
+        importlib.import_module("config.settings.prod")
+
+
+@pytest.fixture(scope="module")
+def prod_settings():
+    """Start production settings with the .env.example values and return the ones tests check."""
+    from django.conf import settings
+
+    names = ["ALLAUTH_TRUSTED_PROXY_COUNT", "ALLAUTH_TRUSTED_CLIENT_IP_HEADER", "REST_FRAMEWORK"]
+    # A subprocess keeps production's Sentry and tracing setup out of this test run
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json, sys, django, environ; environ.Env.read_env('.env.example');"
+            " django.setup(); from django.conf import settings as s;"
+            " print(json.dumps({n: getattr(s, n) for n in sys.argv[1:] if hasattr(s, n)}))",
+            *names,
+        ],
+        cwd=settings.BASE_DIR,
+        env={"PATH": os.environ["PATH"], "DJANGO_SETTINGS_MODULE": "config.settings.prod"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.splitlines()[-1])
+
+
+def test_prod_settings_start_with_env_example_values(prod_settings):
+    """A project that copies .env.example to .env still starts on production settings."""
+{% if use_stripe %}
+
+
+def test_tests_never_use_a_real_stripe_key(pytestconfig):
+    """With a live key in .env, a call that a test forgot to mock would reach real customers."""
+    from django.conf import settings
+
+    # In the dev container .env selects the dev settings, which use its keys; only --ds beats that.
+    assert "--ds=config.settings.test" in pytestconfig.getini("addopts")
+
+    loaded = subprocess.check_output(
+        [
+            sys.executable,
+            "-c",
+            "from config.settings import test; print({k: v for k, v in vars(test).items() if 'STRIPE' in k})",
+        ],
+        cwd=settings.BASE_DIR,
+        env={
+            "PATH": os.environ["PATH"],
+            "STRIPE_LIVE_MODE": "True",
+            "STRIPE_LIVE_SECRET_KEY": "sk_live_real",
+            "STRIPE_TEST_SECRET_KEY": "sk_test_real",
+        },
+        text=True,
+    )
+    assert "'STRIPE_LIVE_MODE': False" in loaded
+    assert "real" not in loaded
+{% endif %}
+{% if use_stripe and stripe_mode == 'advanced' %}
+
+
+@pytest.mark.parametrize(
+    ("setting", "key", "mode"),
+    [
+        # On ECS a live key lands in STRIPE_TEST_SECRET_KEY while `stripe_live_mode` is unset.
+        ("False", "sk_live_real", "True"),
+        # Fly.io and Render always set the live variables, also to try the site with a test key.
+        ("True", "sk_test_trial", "False"),
+        ("True", "", "True"),
+    ],
+)
+def test_stripe_key_decides_the_mode(setting, key, mode):
+    from django.conf import settings
+
+    loaded = subprocess.check_output(
+        [sys.executable, "-c", "from config.settings.base import *; print(STRIPE_LIVE_MODE)"],
+        cwd=settings.BASE_DIR,
+        env={
+            "PATH": os.environ["PATH"],
+            "STRIPE_LIVE_MODE": setting,
+            "STRIPE_LIVE_SECRET_KEY": key,
+            "STRIPE_TEST_SECRET_KEY": key,
+        },
+        text=True,
+    )
+    assert loaded.strip() == mode
+{% endif %}
+{% if auth_backend in ['allauth', 'both'] %}
+
+
+@pytest.mark.django_db
+def test_failed_logins_from_one_client_do_not_lock_out_others(
+    client, settings, prod_settings, verified_user
+):
+    """Behind the proxy, allauth counts failed logins per forwarded client, not per proxy."""
+    for name in ("ALLAUTH_TRUSTED_PROXY_COUNT", "ALLAUTH_TRUSTED_CLIENT_IP_HEADER"):
+        if name in prod_settings:
+            setattr(settings, name, prod_settings[name])
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+    def log_in(email, password, **headers):
+        return client.post(
+            reverse("account_login"), {"login": email, "password": password}, headers=headers
+        )
+
+    # The proxy appends the attacker's real address after whatever the attacker sent
+    for i in range(11):
+        response = log_in(
+            f"nobody{i}@example.com", "wrong", x_forwarded_for=f"10.0.0.{i}, 198.51.100.7"
+        )
+    assert "Too many failed login attempts" in response.content.decode()
+
+    # Another client, and a request with no X-Forwarded-For at all, still log in
+    response = log_in(verified_user.email, "testpass123", x_forwarded_for="203.0.113.9")
+    assert response.status_code == 302
+    client.logout()
+    assert log_in(verified_user.email, "testpass123").status_code == 302
+{% endif %}
+{% if api_style in ['drf', 'both'] or (auth_backend in ['jwt', 'both'] and api_style != 'none') %}
+
+
+@pytest.mark.django_db
+def test_anonymous_api_throttle_counts_forwarded_client(client, settings, prod_settings):
+    """A client cannot dodge the anonymous throttle by varying its own X-Forwarded-For value."""
+    settings.REST_FRAMEWORK = prod_settings.get("REST_FRAMEWORK", {})
+    settings.CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
+    statuses = [
+{% if auth_backend in ['jwt', 'both'] -%}
+        client.post(
+            "/api/auth/token/",
+            {},
+            content_type="application/json",
+            headers={"x-forwarded-for": f"10.0.0.{i}, 198.51.100.7"},
+        ).status_code
+{% else -%}
+        client.get("/api/docs/", headers={"x-forwarded-for": f"10.0.0.{i}, 198.51.100.7"}).status_code
+{% endif -%}
+        for i in range(101)
+    ]
+    # The anonymous rate is 100 an hour
+    assert statuses[-1] == 429
+{% endif %}
 
 
 # Middleware Tests
@@ -255,7 +481,6 @@ def test_i18n_enabled():
     from django.conf import settings
 
     assert settings.USE_I18N is True
-    assert settings.USE_L10N is True or not hasattr(settings, "USE_L10N")
 
 
 @pytest.mark.django_db
@@ -303,10 +528,15 @@ def test_404_page_handling(client):
     assert response.status_code == 404
 
 
-@pytest.mark.django_db
-def test_500_error_handling():
-    """Test that server errors can be handled."""
-    from django.conf import settings
+# Shutdown Tests
 
-    # In production, custom error handlers should be configured
-    assert hasattr(settings, "DEBUG")
+
+@pytest.mark.parametrize("module", ["config.wsgi", "config.asgi"])
+def test_app_import_leaves_shutdown_signals_to_server(module, monkeypatch):
+    """Importing the app must leave SIGTERM/SIGINT to the server's graceful shutdown."""
+    handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+    monkeypatch.delitem(sys.modules, module, raising=False)
+    importlib.import_module(module)
+    # signal.signal() returns the handler it replaces, so this also restores the originals
+    installed = {sig: signal.signal(sig, handler) for sig, handler in handlers.items()}
+    assert installed == handlers

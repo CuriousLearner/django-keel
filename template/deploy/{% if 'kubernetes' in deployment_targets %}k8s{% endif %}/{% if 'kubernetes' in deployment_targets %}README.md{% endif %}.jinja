@@ -33,7 +33,18 @@ kubectl wait --for=condition=ready --timeout=90s pod -l app.kubernetes.io/name=c
 If the operator pod fails to start (especially on some local Kubernetes setups), you can:
 1. Check the operator logs: `kubectl logs -n cnpg-system deployment/cnpg-controller-manager`
 2. Try restarting: `kubectl delete pod -n cnpg-system --all`
-3. As a workaround for local development, you can temporarily modify the configmap to use SQLite or connect to an external PostgreSQL instance
+3. As a workaround for local development, you can create the `{{ project_slug_dns }}-pg-app` Secret yourself, with a `uri` key pointing at an external PostgreSQL instance
+
+### Create the App Secret
+
+The manifests read `DJANGO_SECRET_KEY` from a `{{ project_slug_dns }}-secrets` Secret that they don't create, so `kubectl apply -k` never overwrites it. Create it once per namespace. For Helm, skip this command: the one in [Using Helm](#using-helm) creates the same Secret with `DATABASE_URL` included.
+
+```bash
+kubectl create secret generic {{ project_slug_dns }}-secrets \
+  --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')"
+```
+
+Add any other secret your settings read, such as `EMAIL_HOST_PASSWORD`, with more `--from-literal` flags. The Kustomize manifests read `DATABASE_URL` from the `{{ project_slug_dns }}-pg-app` Secret that CloudNativePG generates.
 
 ## Quick Deploy
 
@@ -56,8 +67,28 @@ kubectl apply -k kustomize/base
 
 ### Using Helm
 
+Every pod of the chart, including the migrate hook that runs before anything else is installed, reads the `{{ project_slug_dns }}-config` ConfigMap and the `{{ project_slug_dns }}-secrets` Secret, and the chart creates neither. The chart runs no database either, so create the Secret with your PostgreSQL `DATABASE_URL`, and the ConfigMap with the same production settings as `kustomize/base/configmap.yaml`. In `DJANGO_ALLOWED_HOSTS`, replace `{{ project_slug_dns }}.example.com` with your ingress host and keep the Service name; Django answers 400 to any other host{% if cache == 'redis' or background_tasks in ['celery', 'both'] %}. The chart doesn't run Redis, so point the Redis URLs at yours{% endif %}:
+
 ```bash
-helm install {{ project_slug }} ./helm/{{ project_slug }}
+kubectl create secret generic {{ project_slug_dns }}-secrets \
+  --from-literal=DJANGO_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+  --from-literal=DATABASE_URL=postgres://USER:PASSWORD@HOST:5432/DBNAME
+kubectl create configmap {{ project_slug_dns }}-config \
+  --from-literal=DEBUG=False \
+  --from-literal=DJANGO_SETTINGS_MODULE=config.settings.prod \
+  --from-literal=DJANGO_ALLOWED_HOSTS={{ project_slug_dns }}.example.com,{{ project_slug_dns }} \
+{%- if cache == 'redis' %}
+  --from-literal=REDIS_URL=redis://your-redis-host:6379/0 \
+{%- endif %}
+{%- if background_tasks in ['celery', 'both'] %}
+  --from-literal=CELERY_BROKER_URL=redis://your-redis-host:6379/1 \
+{%- endif %}
+  --from-literal=EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend \
+  --from-literal=EMAIL_HOST=smtp.example.com \
+  --from-literal=EMAIL_PORT=587 \
+  --from-literal=EMAIL_USE_TLS=True \
+  --from-literal=UV_NO_CACHE=1
+helm install {{ project_slug_dns }} ./helm/{{ project_slug }}
 ```
 
 ## Verify Deployment
@@ -75,13 +106,13 @@ kubectl get svc
 View logs:
 ```bash
 # Web application
-kubectl logs -f deployment/{{ project_slug }}-web
+kubectl logs -f deployment/{{ project_slug_dns }}-web
 
 # Celery worker
-kubectl logs -f deployment/{{ project_slug }}-celery-worker
+kubectl logs -f deployment/{{ project_slug_dns }}-celery-worker
 
 # PostgreSQL
-kubectl logs -f {{ project_slug }}-pg-1
+kubectl logs -f {{ project_slug_dns }}-pg-1
 ```
 
 ## Local Development with Minikube
@@ -94,19 +125,19 @@ minikube start
 2. Build image in minikube's Docker daemon:
 ```bash
 eval $(minikube docker-env)
-docker build -t {{ project_slug }}:latest .
+docker build -t {{ project_slug_dns }}:latest .
 ```
 
-3. Install CloudNativePG operator (see Prerequisites above)
+3. Install the CloudNativePG operator and create the app Secret (see Prerequisites above)
 
-4. Deploy:
+4. Deploy. Port-forwarding serves plain HTTP on localhost, so first set `SECURE_SSL_REDIRECT: "False"` and `DJANGO_ALLOWED_HOSTS: "localhost"` in `kustomize/base/configmap.yaml`:
 ```bash
 kubectl apply -k kustomize/overlays/dev
 ```
 
 5. Access the application:
 ```bash
-kubectl port-forward svc/{{ project_slug }}-web 8000:8000
+kubectl port-forward svc/{{ project_slug_dns }}-web 8000:80
 ```
 
 Then visit http://localhost:8000
@@ -115,14 +146,11 @@ Then visit http://localhost:8000
 
 ### Environment Variables
 
-Edit `kustomize/base/configmap.yaml` to modify environment variables.
+Edit `kustomize/base/configmap.yaml` to modify environment variables. With Helm, edit the `{{ project_slug_dns }}-config` ConfigMap instead (`kubectl edit configmap {{ project_slug_dns }}-config`) and restart the pods.
 
 ### Secrets
 
-Edit `kustomize/base/secret.yaml` to update secret values. Make sure to base64 encode values:
-```bash
-echo -n "your-secret-value" | base64
-```
+Secrets are not part of the manifests: see [Create the App Secret](#create-the-app-secret).
 
 ### Replicas
 
@@ -143,20 +171,20 @@ kubectl describe pod <pod-name>
 Check logs:
 ```bash
 kubectl logs <pod-name>
-# For init containers
-kubectl logs <pod-name> -c migrate
+# Migrations
+kubectl logs job/{{ project_slug_dns }}-migrate
 ```
 
 ### Database Connection Issues
 
 Ensure PostgreSQL pod is running:
 ```bash
-kubectl get pods | grep {{ project_slug }}-pg
+kubectl get pods | grep {{ project_slug_dns }}-pg
 ```
 
 Check PostgreSQL logs:
 ```bash
-kubectl logs {{ project_slug }}-pg-1
+kubectl logs {{ project_slug_dns }}-pg-1
 ```
 
 ### Image Pull Errors
@@ -164,7 +192,7 @@ kubectl logs {{ project_slug }}-pg-1
 For local development with minikube, ensure you've built the image in minikube's Docker daemon:
 ```bash
 eval $(minikube docker-env)
-docker build -t {{ project_slug }}:latest .
+docker build -t {{ project_slug_dns }}:latest .
 ```
 
 See individual directories for detailed documentation.

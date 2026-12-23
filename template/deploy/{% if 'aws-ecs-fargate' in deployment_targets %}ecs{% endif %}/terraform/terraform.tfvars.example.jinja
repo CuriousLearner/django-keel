@@ -2,7 +2,7 @@
 # Copy this file to terraform.tfvars and update with your values
 
 # Project Configuration
-project_name = "{{ project_slug }}"
+project_name = "{{ project_slug_dns }}"
 environment  = "production"
 aws_region   = "us-east-1"
 
@@ -14,9 +14,10 @@ container_cpu    = 512   # 256, 512, 1024, 2048, 4096
 container_memory = 1024  # Must be compatible with CPU
 
 # Django Configuration
-django_secret_key = "<generate-with-python-manage.py>"
+# Make one with: python3 -c 'import secrets; print(secrets.token_urlsafe(50))'
+django_secret_key = "<secret-key>"
 django_debug      = false
-allowed_hosts     = "{{ project_slug }}.example.com"
+allowed_hosts     = "{{ project_slug_dns }}.example.com"
 
 # Auto-scaling Configuration
 desired_count = 2
@@ -30,7 +31,7 @@ db_allocated_storage        = 20
 db_backup_retention_period  = 7
 db_deletion_protection      = true
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 # Redis Configuration
 enable_redis    = true
 redis_node_type = "cache.t3.micro"
@@ -51,6 +52,10 @@ sentry_dsn = "https://xxx@xxx.ingest.sentry.io/xxx"
 # Stripe Configuration
 stripe_secret_key      = "sk_test_xxx"
 stripe_publishable_key = "pk_test_xxx"
+{%- if stripe_mode == 'basic' %}
+stripe_webhook_secret  = "whsec_xxx"
+{%- endif %}
+stripe_live_mode       = false  # true for sk_live_/pk_live_ keys
 {% endif %}
 
 # S3 Storage

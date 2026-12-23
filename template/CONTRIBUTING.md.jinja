@@ -19,7 +19,7 @@ Thank you for your interest in contributing! This document provides guidelines a
 
 1. Fork and clone the repository
    ```bash
-   git clone https://github.com/YOUR_USERNAME/{{ project_slug }}.git
+   git clone <your-fork-url> {{ project_slug }}
    cd {{ project_slug }}
    ```
 
@@ -133,7 +133,7 @@ Commit types:
 git push origin feature/your-feature-name
 ```
 
-Then create a Pull Request on GitHub with:
+Then open a pull request with:
 - Clear title describing the change
 - Description of what changed and why
 - Link to any related issues
@@ -261,8 +261,10 @@ Include:
 ## Questions?
 
 - Check the [documentation](docs/)
-- Search existing [issues](https://github.com/{{ author_name }}/{{ project_slug }}/issues)
-- Ask in [discussions](https://github.com/{{ author_name }}/{{ project_slug }}/discussions)
+{%- if git_repository_url.startswith('http') %}
+- Search existing [issues]({{ git_repository_url.removesuffix('.git') }}/issues)
+- Ask in [discussions]({{ git_repository_url.removesuffix('.git') }}/discussions)
+{%- endif %}
 
 ## Code of Conduct
 

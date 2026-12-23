@@ -71,7 +71,7 @@ Before diving in, here's what's **included by default**, **optional**, or **plan
 | **Docker + Compose**                   | ✅ Included | Local development                        |
 | **pytest + coverage**                  | ✅ Included | Coverage reported to Codecov in CI       |
 | **ruff + ty**                          | ✅ Included | Code quality enforced                    |
-| **Health/readiness endpoints**         | ✅ Included | `/health/` and `/ready/`                 |
+| **Health/readiness endpoints**         | ✅ Included | `/health/alive/` and `/health/health/`   |
 
 ### API & Frontend
 
@@ -108,7 +108,7 @@ Before diving in, here's what's **included by default**, **optional**, or **plan
 | **Multi-tenant teams (RBAC)** | 📦 Optional | Enable with `use_teams: true`                       |
 | **Stripe (basic)**            | 📦 Optional | `use_stripe: true` + `stripe_mode: basic`           |
 | **Stripe (dj-stripe)**        | 📦 Optional | `use_stripe: true` + `stripe_mode: advanced`        |
-| **2FA (TOTP)**                | 📦 Optional | Enable with `use_2fa: true`                         |
+| **2FA (TOTP)**                | 📦 Optional | `use_2fa: true` + `auth_backend: allauth` or `both` |
 
 ### Additional Features
 
@@ -175,8 +175,8 @@ background_tasks: celery # Or: temporal, both, none (**celery by default**)
 use_channels: false # WebSockets disabled
 
 # Authentication
-auth_backend: allauth # Or: jwt, both
-use_2fa: false # Two-factor authentication disabled
+auth_backend: allauth # Or: jwt (not with teams, Stripe or GraphQL), both
+use_2fa: false # Two-factor authentication disabled (asked only when auth_backend is allauth or both)
 
 # Observability
 observability_level: standard # Or: minimal, full
@@ -258,27 +258,19 @@ _src_path: gh:CuriousLearner/django-keel
 
 ### Updating Your Project
 
+Commit your work first, because Copier refuses to update a project with uncommitted changes.
+
 ```bash
 cd your-project
 
-# Create a backup branch before updating
-git switch -c pre-update
-
-# Run update
-copier update
-
-# If issues arise, you can rollback
-git reset --hard
+# Update on a separate branch
+git switch -c template-update
+copier update --trust
 ```
 
-`copier update` moves your project to the latest release tag; pass `--vcs-ref=vX.Y.Z` to pick a specific release.
+`copier update` moves your project to the latest release tag; pass `--vcs-ref=vX.Y.Z` to pick a specific release. It asks the questions again with your current answers filled in, then merges the template's changes into your files. Where both changed the same lines, it leaves Git conflict markers for you to resolve.
 
-Copier will:
-
-1. Show you a diff of changes
-2. Let you selectively accept/reject changes
-3. Preserve your customizations
-4. Handle merge conflicts intelligently
+The [installation guide](https://django-keel.readthedocs.io/en/latest/getting-started/installation/#update-an-existing-project) explains what to do before you commit an update, how to undo one, and how to update a project generated before 0.2.0, which needs a small repair first.
 
 ### Breaking Changes
 
@@ -302,7 +294,7 @@ The template's CI generates a project for every supported combination of Python 
 On every commit, the template repo's CI runs:
 
 - ✅ Template test suite (pytest) on Python 3.12/3.13/3.14/3.15
-- ✅ Project generation for all project types (saas, api, web-app, internal-tool) with structure checks, a scan for unrendered Jinja syntax, and each generated project's own lint and test suite
+- ✅ Project generation for all project types (saas, api, web-app, internal-tool), for a project with every option enabled and for one with the alternative choices (Poetry, GraphQL only, Temporal, no cache, CDN frontend, basic Stripe), with structure checks, a scan for unrendered Jinja syntax, and each generated project's own lint and test suite
 - ✅ Production Docker images for representative configurations, booted with production settings and checked for the health endpoint, security headers, HTTPS redirect and static files
 - ✅ Project generation for every Python + Django version combination with version pin checks
 - ✅ Code quality on the template repo (ruff, ty)
@@ -338,7 +330,7 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
 
 - django-allauth with email verification
 - JWT authentication (SimpleJWT)
-- 2FA support (TOTP)
+- 2FA with allauth's MFA (TOTP and recovery codes), required on the admin login too
 - Security hardening (HSTS, SSL redirect, secure cookies; CSP via django-csp with `security_profile: strict`)
 - SOPS config scaffold for encrypted secrets (optional)
 
@@ -390,7 +382,7 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
   - Application Load Balancer with auto-scaling
   - Multi-AZ high availability
   - Terraform infrastructure-as-code
-  - `deploy.sh` helper script and a GitHub Actions deploy workflow (`deploy-ecs.yml`) using OIDC — no long-lived AWS keys
+  - `deploy.sh` helper script and a GitHub Actions deploy workflow (`deploy-ecs.yml`) that signs in to AWS with access keys stored as repository secrets
 
 - **Fly.io** (Global edge):
 
@@ -410,10 +402,9 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
 
 - **AWS EC2 (Ansible)** (Full control):
 
-  - Ubuntu 24.04 playbooks
+  - Playbooks for an Ubuntu release that packages your Python version
   - Caddy reverse proxy with auto-HTTPS
   - Systemd services
-  - Zero-downtime deploys (socket activation/rolling restart)
 
 - **Docker** (Universal):
   - Multi-stage optimized builds
@@ -460,14 +451,14 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
   - Usage limit checking
   - Class-based view mixins
 - **User Impersonation** - Admin support tools
-  - Staff can impersonate users for debugging
+  - Superusers can impersonate users for debugging
   - Full audit logging
   - Security checks built-in
 - **Feature Flags** - A/B testing with django-waffle
   - Flags, switches, and samples
   - User/group-based targeting
   - Gradual rollouts
-  - `python manage.py init_feature_flags` seeds default flags/switches/samples
+  - `python manage.py init_feature_flags` seeds default flags and switches
 
 ### 📦 Additional Features
 
@@ -495,17 +486,19 @@ Generated projects get their own CI workflow that lints, tests, builds the Docke
 
 ```bash
 # Using copier
-copier copy gh:CuriousLearner/django-keel your-project-name
+copier copy --trust gh:CuriousLearner/django-keel your-project-name
 
 # Follow the interactive prompts
 ```
+
+Copier needs `--trust` because the template runs a few commands after it writes the project. See [what they are and how to run them yourself](https://django-keel.readthedocs.io/en/latest/getting-started/installation/#generate-a-project).
 
 ### What Gets Generated
 
 ```
 your-project/
 ├── apps/                      # Django applications
-│   ├── core/                 # Core functionality (health checks, feature flags, etc.)
+│   ├── core/                 # Core functionality (feature flags, etc.)
 │   ├── users/                # Custom user model
 │   ├── api/                  # API endpoints (if selected)
 │   ├── teams/                # Multi-tenant teams (if selected)
@@ -566,7 +559,7 @@ Visit:
 
 - Application: http://localhost:8000
 - Admin: http://localhost:8000/admin/
-- API Docs: http://localhost:8000/api/schema/swagger/ _(only when `api_style` is `drf` or `both`)_
+- API Docs: http://localhost:8000/api/docs/ _(only when `api_style` is `drf` or `both`)_
 - Mailpit: http://localhost:8025 (email testing)
 
 ## 🧪 Testing
@@ -749,7 +742,7 @@ When the template is updated, you can pull in changes:
 
 ```bash
 cd your-project
-copier update
+copier update --trust
 ```
 
 Copier will intelligently merge changes, respecting your modifications.

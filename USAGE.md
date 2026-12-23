@@ -23,7 +23,7 @@ pipx install copier
 ### 2. Generate Your Project
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-awesome-project
+copier copy --trust gh:CuriousLearner/django-keel my-awesome-project
 ```
 
 You'll be asked a series of questions. Here's an example session:
@@ -46,8 +46,6 @@ You'll be asked a series of questions. Here's an example session:
 🎤 Frontend asset bundling? vite
 🎤 Background task processing? celery
 🎤 Include Django Channels for WebSockets? No
-🎤 Authentication backend? allauth
-🎤 Include 2FA (TOTP)? No
 🎤 Observability level? standard
 🎤 Include Sentry error tracking? Yes
 🎤 Deployment targets? kubernetes
@@ -56,6 +54,8 @@ You'll be asked a series of questions. Here's an example session:
 🎤 Use SOPS for encrypted secrets? No
 🎤 Include Teams/Organizations (multi-tenancy)? No
 🎤 Include Stripe payment integration? No
+🎤 Authentication backend? allauth
+🎤 Include 2FA (TOTP)? No
 🎤 Search backend? none
 🎤 Enable internationalization? No
 🎤 CI/CD provider? github-actions
@@ -119,14 +119,14 @@ Sentry is a separate toggle (`use_sentry`, enabled by default), independent of t
 - **`kubernetes`**: K8s setup with Helm + Kustomize
 - **`render`**: Render.com blueprint + build script
 - **`flyio`**: Fly.io config, helper scripts, and deploy workflow
-- **`aws-ecs-fargate`**: ECS Fargate via Terraform + deploy workflow (OIDC)
+- **`aws-ecs-fargate`**: ECS Fargate via Terraform + deploy workflow (AWS access keys in repository secrets)
 - **`aws-ec2-ansible`**: EC2 deployment via Ansible
 - **`docker`**: Docker Compose only
 
 This is a multiselect. On the CLI, pass multiple targets as a YAML list:
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-project \
+copier copy --trust gh:CuriousLearner/django-keel my-project \
   --data deployment_targets='["kubernetes","aws-ec2-ansible"]'
 ```
 
@@ -242,7 +242,7 @@ docker push your-registry/my-project:v1.0.0
 ```bash
 cd deploy/k8s/helm/my_project
 
-# Install
+# Install, after creating the Secret and ConfigMap as shown in deploy/k8s/README.md
 helm install my-project . -f values.yaml
 
 # Upgrade
@@ -285,21 +285,17 @@ ansible-playbook -i inventory playbooks/deploy.yml
 When the django-keel template is updated, you can merge changes:
 
 ```bash
-# Check for updates
-copier update --pretend
+# Check for a newer release (Copier 9.13 or later)
+copier check-update
 
 # Apply updates
-copier update
+copier update --trust
 
 # Update to specific version
-copier update --vcs-ref=v1.2.0
+copier update --trust --vcs-ref=v1.2.0
 ```
 
-Copier will:
-1. Show you what will change
-2. Ask for confirmation
-3. Intelligently merge changes
-4. Respect your custom modifications
+Commit your work first, because Copier refuses to update a project with uncommitted changes. It asks the questions again with your current answers filled in, then merges the template's changes into your files. See [Update an existing project](docs/getting-started/installation.md#update-an-existing-project) for what to do before you commit an update, how to undo one, and how to update a project generated before 0.2.0.
 
 ### Handling Conflicts
 
@@ -360,7 +356,7 @@ just migrate
 1. Create serializer in `apps/api/serializers.py`
 2. Create viewset in `apps/api/views.py`
 3. Register in router in `apps/api/urls.py`
-4. View auto-generated docs at `/api/schema/swagger/`
+4. View auto-generated docs at `/api/docs/`
 
 ### Background Task (Celery)
 

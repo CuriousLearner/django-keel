@@ -1,5 +1,35 @@
 # Render Blueprint for {{ project_name }}
 # https://render.com/docs/blueprint-spec
+{#- Settings the web service and the Celery worker both read. Environment groups
+    can't hold `sync: false` secrets, so each service declares its own copy. #}
+{%- set shared_env %}
+{%- if use_sentry %}
+      - key: SENTRY_DSN
+        sync: false
+{%- endif %}
+{%- if media_storage == 'aws-s3' %}
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AWS_STORAGE_BUCKET_NAME
+        value: {{ project_slug_dns }}-media
+      - key: AWS_S3_REGION_NAME
+        value: us-east-1
+{%- endif %}
+{%- if use_stripe %}
+      - key: STRIPE_LIVE_PUBLIC_KEY
+        sync: false
+      - key: STRIPE_LIVE_SECRET_KEY
+        sync: false
+      - key: STRIPE_LIVE_MODE
+        value: "True"
+{%- if stripe_mode == 'basic' %}
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+{%- endif %}
+{%- endif %}
+{% endset %}
 
 services:
   - type: web
@@ -10,16 +40,14 @@ services:
     branch: main
     buildCommand: "./deploy/render/build.sh"
     preDeployCommand: "./release.sh"
-    startCommand: "gunicorn config.wsgi:application"
+    startCommand: "{% if use_channels %}daphne -b 0.0.0.0 -p $PORT config.asgi:application{% else %}gunicorn config.wsgi:application{% endif %}"
     envVars:
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.prod
-      - key: PYTHON_VERSION
-        value: {{ python_version }}
       - key: DJANGO_SECRET_KEY
         generateValue: true
       - key: DEBUG
-        value: False
+        value: "False"
       - key: DJANGO_ALLOWED_HOSTS
         sync: false  # Set in Render dashboard
       - key: DATABASE_URL
@@ -40,22 +68,8 @@ services:
           type: redis
           property: connectionString
 {% endif %}
-{% if use_sentry %}
-      - key: SENTRY_DSN
-        sync: false
-{% endif %}
-{% if media_storage == 'aws-s3' %}
-      - key: AWS_ACCESS_KEY_ID
-        sync: false
-      - key: AWS_SECRET_ACCESS_KEY
-        sync: false
-      - key: AWS_STORAGE_BUCKET_NAME
-        value: {{ project_slug }}-media
-      - key: AWS_S3_REGION_NAME
-        value: us-east-1
-{% endif %}
-
-    healthCheckPath: /health/
+{{ shared_env }}
+    healthCheckPath: /health/alive/
 {% if cache == 'redis' or background_tasks in ['celery', 'both'] %}
 
   - type: redis
@@ -63,6 +77,7 @@ services:
     plan: free  # free, starter, standard, pro
     region: oregon
     maxmemoryPolicy: noeviction
+    ipAllowList: []  # Only allow internal connections
 {% endif %}
 {% if background_tasks in ['celery', 'both'] %}
 
@@ -76,6 +91,11 @@ services:
     envVars:
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.prod
+      - key: DJANGO_SECRET_KEY
+        fromService:
+          name: {{ project_slug }}
+          type: web
+          envVarKey: DJANGO_SECRET_KEY
       - key: DATABASE_URL
         fromDatabase:
           name: {{ project_slug }}-db
@@ -90,11 +110,12 @@ services:
           name: {{ project_slug }}-redis
           type: redis
           property: connectionString
+{{ shared_env }}
 {% endif %}
 
 databases:
   - name: {{ project_slug }}-db
     databaseName: {{ project_slug }}
-    plan: free  # free, starter, standard, pro
+    plan: 0.1c-256mb  # Smallest paid plan; free databases expire after 30 days
     region: oregon
     ipAllowList: []  # Allow from web service

@@ -1,6 +1,4 @@
 """GraphQL schema."""
-from typing import cast
-
 import strawberry
 import strawberry_django
 from strawberry import auto
@@ -19,19 +17,8 @@ class UserType:
 
 @strawberry.type
 class Query:
-    users: list[UserType] = strawberry_django.field()
-    user: UserType = strawberry_django.field()
+    # Anonymous requests reach every field, so fields that return private data must check the user.
+    me: UserType = strawberry_django.auth.current_user()
 
 
-@strawberry.type
-class Mutation:
-    @strawberry.mutation
-    def update_user_name(self, id: int, first_name: str, last_name: str) -> UserType:
-        user = User.objects.get(pk=id)
-        user.first_name = first_name
-        user.last_name = last_name
-        user.save()
-        return cast(UserType, user)
-
-
-schema = strawberry.Schema(query=Query, mutation=Mutation)
+schema = strawberry.Schema(query=Query)

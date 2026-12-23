@@ -1,5 +1,16 @@
 """Production settings."""
+from django.core.exceptions import ImproperlyConfigured
+
 from .base import *  # noqa: F403, F401
+
+# base.py falls back to a public dev key and SQLite so dev and tests run without env;
+# the explicit default skips those fallbacks, also behind a $VAR reference
+{% if cache == 'none' and background_tasks in ['celery', 'both'] -%}
+# No Redis cache here: the Celery broker must be provided explicitly, not the localhost default
+{% endif -%}
+for name in ("DJANGO_SECRET_KEY", "DATABASE_URL"{% if cache == 'none' and background_tasks in ['celery', 'both'] %}, "CELERY_BROKER_URL"{% endif %}):
+    if not env.str(name, default=""):  # noqa: F405
+        raise ImproperlyConfigured(f"Set the {name} environment variable")
 
 DEBUG = False
 
@@ -10,7 +21,6 @@ SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=31536000)  # noqa: 
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool("SECURE_HSTS_INCLUDE_SUBDOMAINS", default=True)  # noqa: F405
 SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=True)  # noqa: F405
 SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_BROWSER_XSS_FILTER = True
 X_FRAME_OPTIONS = "DENY"
 
 # Session security
@@ -22,6 +32,19 @@ SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = True
 CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = "Lax"
+
+{% if auth_backend in ['allauth', 'both'] or api_style != 'none' -%}
+# Client address for rate limits: the number of proxies that append to X-Forwarded-For.
+# Raise it when another proxy or CDN sits in front of the load balancer.
+TRUSTED_PROXY_COUNT = env.int("TRUSTED_PROXY_COUNT", default=1)  # noqa: F405
+{% endif -%}
+{% if auth_backend in ['allauth', 'both'] -%}
+ALLAUTH_TRUSTED_PROXY_COUNT = TRUSTED_PROXY_COUNT
+ALLAUTH_TRUSTED_CLIENT_IP_HEADER = env("TRUSTED_CLIENT_IP_HEADER", default=None)  # noqa: F405
+{% endif -%}
+{% if api_style in ['drf', 'both'] or (auth_backend in ['jwt', 'both'] and api_style != 'none') -%}
+REST_FRAMEWORK["NUM_PROXIES"] = TRUSTED_PROXY_COUNT  # noqa: F405
+{% endif %}
 
 {% if security_profile == 'strict' -%}
 # Content Security Policy (django-csp 4.x)
@@ -49,9 +72,11 @@ CONTENT_SECURITY_POLICY = {
 }
 {% endif %}
 
+{% if not use_channels -%}
 # Database connection pooling
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=600)  # noqa: F405
 
+{% endif -%}
 {% if observability_level != 'minimal' -%}
 # Logging - JSON format for production
 LOGGING = {  # noqa: F405
@@ -168,8 +193,11 @@ otlp_exporter = OTLPSpanExporter(
 span_processor = BatchSpanProcessor(otlp_exporter)
 tracer_provider.add_span_processor(span_processor)
 
-# Auto-instrument
-DjangoInstrumentor().instrument()
+# Auto-instrument. Tracing starts after MetricsMiddleware because tracing checks
+# the Host header, which rejects Prometheus scrapes that reach each pod by IP
+DjangoInstrumentor().instrument(
+    middleware_position=MIDDLEWARE.index("apps.core.metrics.MetricsMiddleware") + 1,  # noqa: F405
+)
 PsycopgInstrumentor().instrument()
 {% if background_tasks in ['celery', 'both'] -%}
 CeleryInstrumentor().instrument()

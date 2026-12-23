@@ -58,7 +58,7 @@ body:
       label: Steps to Reproduce
       description: Detailed steps to reproduce the behavior
       value: |
-        1. Run `copier copy gh:CuriousLearner/django-keel my-project`
+        1. Run `copier copy --trust gh:CuriousLearner/django-keel my-project`
         2. Answer prompts with: [list your selections]
         3. Run `cd my-project && docker compose up`
         4. See error...

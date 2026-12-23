@@ -33,12 +33,20 @@ spec:
               protocol: TCP
           livenessProbe:
             httpGet:
-              path: /health/
+              path: /health/alive/
               port: http
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /health/
+              path: /health/health/
               port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
 {%- endraw %}

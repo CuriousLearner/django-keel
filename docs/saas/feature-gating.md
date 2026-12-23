@@ -60,7 +60,7 @@ def premium_feature(request):
 def another_view(request): ...
 ```
 
-**Parameters:** `redirect_url` (default `/billing/subscribe/`), `message`, `ajax_response` (return a JSON 403 instead of redirecting).
+**Parameters:** `redirect_url` (default: the pricing page, `billing:pricing`), `message`, `ajax_response` (return a JSON 403 instead of redirecting).
 
 **Behavior:**
 
@@ -86,7 +86,7 @@ def api_dashboard(request):
 def analytics_view(request): ...
 ```
 
-**Parameters:** `feature_key`, `redirect_url` (default `/billing/upgrade/`), `message`, `ajax_response`.
+**Parameters:** `feature_key`, `redirect_url` (default: the pricing page), `message`, `ajax_response`.
 
 ### @plan_required(*plan_slugs)
 
@@ -124,9 +124,9 @@ def api_endpoint(request):
     return JsonResponse({"data": "response"})
 ```
 
-**Parameters:** `metric`, `redirect_url` (default `/billing/upgrade/`), `message`, `ajax_response` (returns JSON with status 429 when over limit).
+**Parameters:** `metric`, `redirect_url` (default: the pricing page), `message`, `ajax_response` (returns JSON with status 429 when over limit).
 
-Limits come from the subscription's `SubscriptionMetadata.usage_limits` JSON. The decorator only checks the limit - it does not record usage. Call `record_usage()` yourself (see [Usage Tracking](#usage-tracking)).
+Limits come from the plan's `PlanConfiguration.limits`, overridden per metric by `SubscriptionMetadata.usage_limits`, and are compared with the usage `record_usage()` has counted. A metric with no limit, or `None`, is unlimited; a limit of `0` allows no usage. The decorator only checks the limit - it does not record usage. Call `record_usage()` yourself (see [Usage Tracking](#usage-tracking)).
 
 ## Class-Based Views
 
@@ -142,7 +142,7 @@ from django.views.generic import TemplateView
 class PremiumDashboard(SubscriptionRequiredMixin, TemplateView):
     template_name = "dashboard.html"
     # Optional overrides:
-    # subscription_redirect_url = "/billing/subscribe/"
+    # subscription_redirect_url = reverse_lazy("billing:pricing")
     # subscription_message = "..."
 ```
 
@@ -218,7 +218,7 @@ Note the semantics: `check_usage_limit(user, metric)` returns `True` when the us
 from apps.billing.utils import get_active_subscription, get_subscription_features
 
 subscription = get_active_subscription(request.user)
-features = get_subscription_features(subscription)  # dict from PlanConfiguration.features
+features = get_subscription_features(subscription)  # plan features with per-subscription overrides
 ```
 
 ## API (DRF) Integration
@@ -285,9 +285,9 @@ PlanConfiguration.objects.create(
 )
 ```
 
-Create one `PlanConfiguration` per Stripe product - via the Django admin, a data migration, or a setup script. `@plan_required()` matches against `slug`, and `check_feature_access()` / `get_subscription_features()` read `features`.
+Create one `PlanConfiguration` per Stripe product - via the Django admin, a data migration, or a setup script. A subscription's plan is the `PlanConfiguration` for the product of the price it is billed at. `@plan_required()` matches against `slug`, `check_feature_access()` / `get_subscription_features()` read `features`, and `check_usage_limit()` reads `limits`.
 
-Per-subscription overrides live in `SubscriptionMetadata` (`features`, `usage_limits`, `current_usage` JSON fields), which `check_feature_access()` and `check_usage_limit()` consult first when present.
+Per-subscription overrides live in `SubscriptionMetadata`: a key in its `features` or `usage_limits` replaces the plan's value for that key, and every other key comes from the plan. Its `current_usage` holds the usage counted against the limits.
 
 ## Usage Tracking
 
@@ -302,7 +302,7 @@ subscription = get_active_subscription(request.user)
 record_usage(subscription, metric="api_calls", quantity=1)
 ```
 
-`record_usage(subscription, metric, quantity)` creates a `UsageRecord` row.
+`record_usage(subscription, metric, quantity)` creates a `UsageRecord` row and adds `quantity` to the subscription's `current_usage`, locking the metadata row so concurrent calls don't lose updates. Nothing resets `current_usage`; clear it when a new billing period starts if your limits are per period.
 
 ### Usage Model
 

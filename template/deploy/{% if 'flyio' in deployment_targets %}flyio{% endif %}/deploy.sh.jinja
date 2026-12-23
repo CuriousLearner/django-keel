@@ -4,6 +4,9 @@ set -euo pipefail
 # Fly.io Deployment Script for {{ project_name }}
 # This script handles the complete deployment process to Fly.io
 
+# fly.toml and the Dockerfile are in the project directory
+cd "$(dirname "$0")/../.."
+
 # Color output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -11,8 +14,11 @@ YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
 # Configuration
-APP_NAME="{{ project_slug }}"
-REGION="${FLY_REGION:-iad}"  # Default to Washington D.C.
+APP_NAME="{{ project_slug_dns }}"
+# Where every `fly deploy` runs the app; flyctl writes fly.toml with single quotes
+REGION=$(awk -F"[\"']" '/^primary_region/ {print $2}' fly.toml)
+# flyctl reads this too, and then shows the migration output of that region only
+unset FLY_REGION
 ENVIRONMENT="${ENVIRONMENT:-production}"
 
 # Functions
@@ -36,8 +42,8 @@ check_dependencies() {
         print_error "Fly CLI not found. Please install: https://fly.io/docs/hands-on/install-flyctl/"
     fi
 
-    if ! command -v python &> /dev/null; then
-        print_error "Python not found. Please install Python {{ python_version }}"
+    if ! command -v python3 &> /dev/null; then
+        print_error "python3 not found. Please install Python {{ python_version }}"
     fi
 
     print_status "All dependencies found"
@@ -56,7 +62,7 @@ check_auth() {
 check_app_exists() {
     print_status "Checking if app exists..."
 
-    if fly apps list | grep -q "^$APP_NAME"; then
+    if fly status --app "$APP_NAME" > /dev/null 2>&1; then
         print_status "App '$APP_NAME' already exists"
         return 0
     else
@@ -68,7 +74,7 @@ check_app_exists() {
 create_app() {
     print_status "Creating Fly.io app..."
 
-    fly apps create "$APP_NAME" --org personal || true
+    fly apps create "$APP_NAME" --org personal
 
     print_status "App created successfully"
 }
@@ -76,8 +82,16 @@ create_app() {
 setup_postgres() {
     print_status "Setting up PostgreSQL database..."
 
-    # Check if database already exists
-    if fly postgres list | grep -q "$APP_NAME-db"; then
+    # Before looking for the cluster: the app may use a database hosted elsewhere
+    if grep -qw DATABASE_URL <<<"$SECRETS"; then
+        print_status "DATABASE_URL already set"
+        return
+    fi
+
+    local databases
+    databases=$(fly postgres list)
+    # Exact match on the name column: the list covers every org, and grep -w treats - as a boundary
+    if awk -v name="$APP_NAME-db" '$1 == name {found=1} END {exit !found}' <<<"$databases"; then
         print_status "Database already exists"
     else
         print_status "Creating new PostgreSQL database..."
@@ -87,34 +101,45 @@ setup_postgres() {
             --initial-cluster-size 1 \
             --volume-size 1 \
             --vm-size shared-cpu-1x
-
-        # Attach database to app
-        print_status "Attaching database to app..."
-        fly postgres attach "$APP_NAME-db" --app "$APP_NAME"
     fi
+
+    print_status "Attaching database to app..."
+    fly postgres attach "$APP_NAME-db" --app "$APP_NAME"
 
     print_status "PostgreSQL setup complete"
 }
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 setup_redis() {
     print_status "Setting up Redis..."
 
-    # Check if Redis already exists
-    if fly redis list | grep -q "$APP_NAME-redis"; then
+    if grep -qw REDIS_URL <<<"$SECRETS"; then
+        print_status "REDIS_URL already set"
+        {%- if background_tasks in ['celery', 'both'] %}
+        if ! grep -qw CELERY_BROKER_URL <<<"$SECRETS"; then
+            print_warning "CELERY_BROKER_URL is not set, so Celery looks for Redis on localhost. Set it with:"
+            print_warning "  fly secrets set CELERY_BROKER_URL=<redis url> --app $APP_NAME"
+        fi
+        {%- endif %}
+        return
+    fi
+
+    local databases
+    databases=$(fly redis list)
+    if awk -v name="$APP_NAME-redis" '$1 == name {found=1} END {exit !found}' <<<"$databases"; then
         print_status "Redis already exists"
     else
         print_status "Creating new Redis instance..."
         fly redis create \
             --name "$APP_NAME-redis" \
             --region "$REGION" \
-            --no-replicas \
-            --plan "Free"
-
-        # Get Redis URL and set it as secret
-        REDIS_URL=$(fly redis status "$APP_NAME-redis" --json | jq -r '.url')
-        fly secrets set REDIS_URL="$REDIS_URL" --app "$APP_NAME"
+            --no-replicas
     fi
+
+    # Get the Redis URL (the "Private URL" row of the status table) and set it as a secret
+    REDIS_URL=$(fly redis status "$APP_NAME-redis" | awk '/Private URL/ {print $NF}')
+    [ -n "$REDIS_URL" ] || print_error "Could not read the Redis URL from 'fly redis status $APP_NAME-redis'"
+    fly secrets set REDIS_URL="$REDIS_URL"{% if background_tasks in ['celery', 'both'] %} CELERY_BROKER_URL="$REDIS_URL"{% endif %} --app "$APP_NAME"
 
     print_status "Redis setup complete"
 }
@@ -125,50 +150,51 @@ set_secrets() {
 
     # Generate Django secret key if not provided
     if [ -z "${DJANGO_SECRET_KEY:-}" ]; then
-        DJANGO_SECRET_KEY=$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+        DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')
     fi
 
-    # Set required secrets
-    fly secrets set \
-        DJANGO_SECRET_KEY="$DJANGO_SECRET_KEY" \
-        DJANGO_SETTINGS_MODULE="config.settings.prod" \
-        DEBUG="False" \
-        DJANGO_ALLOWED_HOSTS="$APP_NAME.fly.dev" \
-        --app "$APP_NAME"
+    # One fly secrets set call: main() skips this function once DJANGO_SECRET_KEY exists,
+    # so a later call that failed would never be retried
+    local secrets=(
+        DJANGO_SECRET_KEY="$DJANGO_SECRET_KEY"
+        DJANGO_SETTINGS_MODULE="config.settings.prod"
+        DEBUG="False"
+        DJANGO_ALLOWED_HOSTS="$APP_NAME.fly.dev"
+    )
 
     {% if use_sentry -%}
-    # Set Sentry DSN if provided
     if [ -n "${SENTRY_DSN:-}" ]; then
-        fly secrets set SENTRY_DSN="$SENTRY_DSN" --app "$APP_NAME"
+        secrets+=(SENTRY_DSN="$SENTRY_DSN" SENTRY_ENVIRONMENT="$ENVIRONMENT")
     fi
     {% endif %}
 
     {% if media_storage == 'aws-s3' -%}
-    # Set AWS credentials if provided
     if [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
-        fly secrets set \
-            AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
-            AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
-            AWS_STORAGE_BUCKET_NAME="${AWS_STORAGE_BUCKET_NAME:-$APP_NAME-media}" \
-            AWS_S3_REGION_NAME="${AWS_S3_REGION_NAME:-us-east-1}" \
-            --app "$APP_NAME"
+        secrets+=(
+            AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID"
+            AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY"
+            AWS_STORAGE_BUCKET_NAME="${AWS_STORAGE_BUCKET_NAME:-$APP_NAME-media}"
+            AWS_S3_REGION_NAME="${AWS_S3_REGION_NAME:-us-east-1}"
+        )
     fi
     {% endif %}
 
     {% if use_stripe -%}
-    # Set Stripe keys if provided
     if [ -n "${STRIPE_LIVE_PUBLIC_KEY:-}" ] && [ -n "${STRIPE_LIVE_SECRET_KEY:-}" ]; then
-        fly secrets set \
-            STRIPE_LIVE_PUBLIC_KEY="$STRIPE_LIVE_PUBLIC_KEY" \
-            STRIPE_LIVE_SECRET_KEY="$STRIPE_LIVE_SECRET_KEY" \
-            STRIPE_LIVE_MODE="True" \
-            --app "$APP_NAME"
-
+        secrets+=(
+            STRIPE_LIVE_PUBLIC_KEY="$STRIPE_LIVE_PUBLIC_KEY"
+            STRIPE_LIVE_SECRET_KEY="$STRIPE_LIVE_SECRET_KEY"
+            STRIPE_LIVE_MODE="True"
+        )
+        {%- if stripe_mode == 'basic' %}
         if [ -n "${STRIPE_WEBHOOK_SECRET:-}" ]; then
-            fly secrets set {% if stripe_mode == 'advanced' %}DJSTRIPE_WEBHOOK_SECRET{% else %}STRIPE_WEBHOOK_SECRET{% endif %}="$STRIPE_WEBHOOK_SECRET" --app "$APP_NAME"
+            secrets+=(STRIPE_WEBHOOK_SECRET="$STRIPE_WEBHOOK_SECRET")
         fi
+        {%- endif %}
     fi
     {% endif %}
+
+    fly secrets set "${secrets[@]}" --app "$APP_NAME"
 
     print_status "Secrets configured successfully"
 }
@@ -181,32 +207,22 @@ deploy_app() {
 
     # Deploy the app
     if [ "$ENVIRONMENT" = "production" ]; then
-        fly deploy --strategy rolling --wait-timeout 300
+        fly deploy --app "$APP_NAME" --strategy rolling --wait-timeout 300
     else
-        fly deploy --wait-timeout 300
+        fly deploy --app "$APP_NAME" --wait-timeout 300
     fi
 
     print_status "Deployment complete"
-}
-
-setup_autoscaling() {
-    print_status "Configuring autoscaling..."
-
-    if [ "$ENVIRONMENT" = "production" ]; then
-        fly autoscale set min=2 max=10 --app "$APP_NAME"
-    else
-        fly autoscale set min=1 max=3 --app "$APP_NAME"
-    fi
-
-    print_status "Autoscaling configured"
 }
 
 setup_custom_domain() {
     if [ -n "${CUSTOM_DOMAIN:-}" ]; then
         print_status "Setting up custom domain: $CUSTOM_DOMAIN"
 
-        # Add certificate for custom domain
-        fly certs add "$CUSTOM_DOMAIN" --app "$APP_NAME"
+        # Add certificate for custom domain; adding one that exists fails
+        if ! fly certs show "$CUSTOM_DOMAIN" --app "$APP_NAME" > /dev/null 2>&1; then
+            fly certs add "$CUSTOM_DOMAIN" --app "$APP_NAME"
+        fi
 
         # Update allowed hosts
         fly secrets set DJANGO_ALLOWED_HOSTS="$APP_NAME.fly.dev,$CUSTOM_DOMAIN,www.$CUSTOM_DOMAIN" --app "$APP_NAME"
@@ -248,20 +264,22 @@ main() {
     check_dependencies
     check_auth
 
+    # Every step checks what already exists, so a run that failed partway can be repeated
     if ! check_app_exists; then
         create_app
-        setup_postgres
-        {% if cache == 'redis' -%}
-        setup_redis
-        {% endif %}
+    fi
+    SECRETS=$(fly secrets list --app "$APP_NAME")
+    setup_postgres
+    {% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
+    setup_redis
+    {% endif %}
+    if grep -qw DJANGO_SECRET_KEY <<<"$SECRETS"; then
+        print_status "Secrets already set; change one with fly secrets set"
+    else
         set_secrets
     fi
 
     deploy_app
-
-    if [ "$ENVIRONMENT" = "production" ]; then
-        setup_autoscaling
-    fi
 
     setup_custom_domain
 
@@ -277,10 +295,6 @@ while [[ $# -gt 0 ]]; do
             APP_NAME="$2"
             shift 2
             ;;
-        --region)
-            REGION="$2"
-            shift 2
-            ;;
         --env|--environment)
             ENVIRONMENT="$2"
             shift 2
@@ -289,15 +303,19 @@ while [[ $# -gt 0 ]]; do
             CUSTOM_DOMAIN="$2"
             shift 2
             ;;
+        --region)
+            print_error "--region is gone. Everything is created in primary_region from fly.toml ($REGION). If the app already runs, just remove --region. Its Machines don't move, so leave fly.toml as it is."
+            ;;
         --help)
             echo "Usage: $0 [options]"
             echo ""
             echo "Options:"
             echo "  --app NAME           App name (default: $APP_NAME)"
-            echo "  --region REGION      Deployment region (default: $REGION)"
             echo "  --env ENVIRONMENT    Environment (production/staging, default: production)"
             echo "  --custom-domain DOMAIN  Custom domain to configure"
             echo "  --help               Show this help message"
+            echo ""
+            echo "Everything is created in primary_region from fly.toml: $REGION"
             exit 0
             ;;
         *)

@@ -5,6 +5,9 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.teams.models import Team, TeamInvitation, TeamMember
 
+# The owner role only comes from creating a team.
+ASSIGNABLE_ROLES = [choice for choice in TeamMember.ROLE_CHOICES if choice[0] != "owner"]
+
 
 class TeamCreateForm(forms.ModelForm):
     """Form for creating a new team."""
@@ -40,6 +43,8 @@ class TeamUpdateForm(forms.ModelForm):
 class TeamInvitationForm(forms.ModelForm):
     """Form for inviting users to team."""
 
+    role = forms.ChoiceField(label=_("Role"), choices=ASSIGNABLE_ROLES, initial="member")
+
     class Meta:
         model = TeamInvitation
         fields = ["email", "role"]
@@ -55,7 +60,7 @@ class TeamInvitationForm(forms.ModelForm):
         # Check if user is already a member
         if TeamMember.objects.filter(
             team=self.team,
-            user__email=email,
+            user__email__iexact=email,
             is_active=True,
         ).exists():
             raise forms.ValidationError(
@@ -65,7 +70,7 @@ class TeamInvitationForm(forms.ModelForm):
         # Check if there's a pending invitation
         if TeamInvitation.objects.filter(
             team=self.team,
-            email=email,
+            email__iexact=email,
             status="pending",
         ).exists():
             raise forms.ValidationError(
@@ -77,6 +82,8 @@ class TeamInvitationForm(forms.ModelForm):
 
 class TeamMemberUpdateForm(forms.ModelForm):
     """Form for updating team member role."""
+
+    role = forms.ChoiceField(label=_("Role"), choices=ASSIGNABLE_ROLES)
 
     class Meta:
         model = TeamMember

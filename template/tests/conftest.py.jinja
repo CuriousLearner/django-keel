@@ -117,17 +117,6 @@ def verified_user(db):
 {% endif -%}
 
 
-@pytest.fixture
-def staff_user(db):
-    """Create a staff user."""
-    from apps.users.models import User
-    return User.objects.create_user(
-        email="staff@example.com",
-        password="testpass123",
-        is_staff=True
-    )
-
-
 {% if use_teams -%}
 @pytest.fixture
 def team(db, user):
@@ -204,6 +193,14 @@ def subscription(db, stripe_customer):
         current_period_start=timezone.now(),
         current_period_end=timezone.now() + timedelta(days=30)
     )
+
+
+@pytest.fixture
+def plan_config(settings):
+    """List a plan on the pricing page."""
+    plan = {"name": "Pro Plan", "price_id": "price_test"}
+    settings.STRIPE_PRICING_PLANS = [plan]
+    return plan
 {% else -%}
 @pytest.fixture
 def stripe_customer(db, user):
@@ -251,6 +248,7 @@ def plan_config(db):
     )
 
     price = Price.objects.create(
+        id="price_test",
         product=product,
         currency="usd",
         active=True,

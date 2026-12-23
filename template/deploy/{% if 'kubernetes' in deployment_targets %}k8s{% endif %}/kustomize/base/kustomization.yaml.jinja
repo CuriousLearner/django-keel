@@ -7,7 +7,7 @@ resources:
   - deployment.yaml
   - service.yaml
   - configmap.yaml
-  - secret.yaml
+  - migrate-job.yaml
   - postgresql-cluster.yaml
 {% if cache == 'redis' or background_tasks in ['celery', 'both'] %}
   - redis.yaml
@@ -17,6 +17,6 @@ resources:
 {% endif %}
 
 images:
-  - name: {{ project_slug | replace("_", "-") }}
-    newName: {{ project_slug | replace("_", "-") }}
+  - name: {{ project_slug_dns }}
+    newName: {{ project_slug_dns }}
     newTag: latest

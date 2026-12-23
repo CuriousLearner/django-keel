@@ -1,4 +1,12 @@
 name: Deploy to AWS ECS Fargate
+{%- set backup_prefix = (project_slug_dns[:27] | trim('-')) ~ '-production-backup-' %}
+{#- The load balancer name that alb.tf gives for this project #}
+{%- macro alb_name(environment) %}
+{%- set project = project_slug_dns[:27 - environment | length] %}
+{%- if (project ~ '-').startswith('internal-') %}alb-{{ project }}-{{ environment }}
+{%- else %}{{ project }}-{{ environment }}-alb
+{%- endif %}
+{%- endmacro %}
 
 on:
   push:
@@ -20,11 +28,13 @@ on:
 
 env:
   AWS_REGION: us-east-1
-  ECR_REPOSITORY: {{ project_slug }}
+  # Terraform names each environment's ECR repository <project_name>-<environment>. A manual
+  # run deploys the environment it was given, a push to production deploys production and a
+  # push to main deploys staging.
+  ECR_REPOSITORY: {{ project_slug_dns }}-{% raw %}${{ github.event.inputs.environment || github.ref == 'refs/heads/production' && 'production' || 'staging' }}{% endraw %}
   PYTHON_VERSION: '{{ python_version }}'
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
@@ -35,6 +45,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -83,6 +95,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -118,22 +132,31 @@ jobs:
             {% raw %}${{ steps.image.outputs.image }}{% endraw %}
             {% raw %}${{ steps.image.outputs.registry }}{% endraw %}/{% raw %}${{ env.ECR_REPOSITORY }}{% endraw %}:latest
             {% raw %}${{ steps.image.outputs.registry }}{% endraw %}/{% raw %}${{ env.ECR_REPOSITORY }}{% endraw %}:{% raw %}${{ github.ref_name }}{% endraw %}
+          {%- if use_sentry %}
+          build-args: SENTRY_RELEASE={% raw %}${{ github.sha }}{% endraw %}
+          {%- endif %}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          build-args: |
-            ENVIRONMENT={% raw %}${{ github.ref == 'refs/heads/production' && 'production' || 'staging' }}{% endraw %}
 
   deploy-staging:
     name: Deploy to Staging
     runs-on: ubuntu-latest
     needs: build-and-push
-    if: github.ref == 'refs/heads/main'
+    if: github.event.inputs.environment == 'staging' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    env:
+      NAME_PREFIX: {{ project_slug_dns }}-staging
+    # Two deploys to one environment would race on its task definitions and services
+    concurrency:
+      group: deploy-ecs-staging
+      cancel-in-progress: false
     environment:
       name: staging
-      url: https://{{ project_slug }}-staging.{% raw %}${{ env.AWS_REGION }}{% endraw %}.elb.amazonaws.com
+      url: {% raw %}${{ steps.smoke.outputs.url }}{% endraw %}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -142,26 +165,35 @@ jobs:
           aws-secret-access-key: {% raw %}${{ secrets.AWS_SECRET_ACCESS_KEY }}{% endraw %}
           aws-region: {% raw %}${{ env.AWS_REGION }}{% endraw %}
 
-      - name: Update ECS task definition
+      - name: Register task definitions with the new image
         id: task-def
         run: |
-          # Download current task definition
-          aws ecs describe-task-definition \
-            --task-definition {{ project_slug }}-staging-app \
-            --query taskDefinition > task-definition.json
+          # Every service runs the app image, and each service's task definition family is named after it
+          for family in app{% if background_tasks in ['celery', 'both'] %} celery-worker celery-beat{% endif %}; do
+            aws ecs describe-task-definition \
+              --task-definition "$NAME_PREFIX-$family" \
+              --query taskDefinition > "$family-task-definition.json"
 
-          # Update image
-          jq '.containerDefinitions[0].image = "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}"' task-definition.json > updated-task-definition.json
+            # Swap in the new image and drop the read-only fields register-task-definition rejects
+            jq --arg image "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}" \
+              '.containerDefinitions[0].image = $image | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt, .deleteRequestedAt)' \
+              "$family-task-definition.json" > updated-task-definition.json
 
-          # Register new task definition
-          aws ecs register-task-definition --cli-input-json file://updated-task-definition.json
+            TASK_DEF=$(aws ecs register-task-definition \
+              --cli-input-json file://updated-task-definition.json \
+              --query 'taskDefinition.taskDefinitionArn' \
+              --output text)
+            echo "$family=$TASK_DEF" >> "$GITHUB_OUTPUT"
+          done
+          echo "container=$(jq -r '.containerDefinitions[0].name' app-task-definition.json)" >> "$GITHUB_OUTPUT"
 
       - name: Run database migrations
         run: |
-          # Run migration task and capture task ARN
+          # Migrate with the new task definition, so the new image's migrations run
           TASK_ARN=$(aws ecs run-task \
-            --cluster {{ project_slug }}-staging-cluster \
-            --task-definition {{ project_slug }}-staging-migrate \
+            --cluster "$NAME_PREFIX-cluster" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" \
+            --overrides '{"containerOverrides":[{"name":"{% raw %}${{ steps.task-def.outputs.container }}{% endraw %}","command":["python","manage.py","migrate","--noinput"]}]}' \
             --launch-type FARGATE \
             --network-configuration "awsvpcConfiguration={subnets=[{% raw %}${{ secrets.STAGING_SUBNET_IDS }}{% endraw %}],securityGroups=[{% raw %}${{ secrets.STAGING_SECURITY_GROUP_ID }}{% endraw %}],assignPublicIp=DISABLED}" \
             --query 'tasks[0].taskArn' \
@@ -170,12 +202,12 @@ jobs:
           # Wait for migration task to complete
           echo "Waiting for migration task $TASK_ARN to complete..."
           aws ecs wait tasks-stopped \
-            --cluster {{ project_slug }}-staging-cluster \
+            --cluster "$NAME_PREFIX-cluster" \
             --tasks "$TASK_ARN"
 
           # Check if task completed successfully
           EXIT_CODE=$(aws ecs describe-tasks \
-            --cluster {{ project_slug }}-staging-cluster \
+            --cluster "$NAME_PREFIX-cluster" \
             --tasks "$TASK_ARN" \
             --query 'tasks[0].containers[0].exitCode' \
             --output text)
@@ -189,31 +221,44 @@ jobs:
         id: deploy-staging
         run: |
           aws ecs update-service \
-            --cluster {{ project_slug }}-staging-cluster \
-            --service {{ project_slug }}-staging-app \
-            --force-new-deployment
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-app" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}"
 
-          # Wait for service to stabilize (with timeout)
+          # Wait for service to stabilize (the waiter gives up after 10 minutes)
           echo "Waiting for service to stabilize..."
           aws ecs wait services-stable \
-            --cluster {{ project_slug }}-staging-cluster \
-            --services {{ project_slug }}-staging-app \
-            --max-attempts 30
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-app"
+
+          # The deployment circuit breaker rolls a failed deployment back, and the
+          # service then turns stable on the previous task definition
+          RUNNING_TASK_DEF=$(aws ecs describe-services \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-app" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+          if [ "$RUNNING_TASK_DEF" != "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" ]; then
+            echo "Deployment rolled back: the service runs $RUNNING_TASK_DEF"
+            exit 1
+          fi
 
           echo "Service deployment completed"
 
       - name: Run smoke tests
+        id: smoke
         run: |
           # Get ALB URL
           ALB_URL=$(aws elbv2 describe-load-balancers \
-            --names {{ project_slug }}-staging-alb \
+            --names "{{ alb_name('staging') }}" \
             --query 'LoadBalancers[0].DNSName' \
             --output text)
+          echo "url=http://$ALB_URL" >> "$GITHUB_OUTPUT"
 
           # Wait for health endpoint to be ready (retry for up to 5 minutes)
           echo "Waiting for application to be ready..."
           for i in {1..30}; do
-            if curl -f -s -o /dev/null http://$ALB_URL/health/; then
+            if curl -f -s -o /dev/null "http://$ALB_URL/health/health/"; then
               echo "Application is healthy!"
               exit 0
             fi
@@ -223,20 +268,53 @@ jobs:
 
           echo "Application failed to become healthy after 5 minutes"
           exit 1
+{%- if background_tasks in ['celery', 'both'] %}
+
+      - name: Deploy Celery
+        run: |
+          # The workers follow once the web service is healthy on the new image
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-worker" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-worker }}{% endraw %}"
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-beat" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-beat }}{% endraw %}"
+
+          aws ecs wait services-stable \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-celery-worker" "$NAME_PREFIX-celery-beat"
+{%- endif %}
 
   deploy-production:
     name: Deploy to Production
     runs-on: ubuntu-latest
     needs: build-and-push
-    if: github.ref == 'refs/heads/production' || (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    if: github.event.inputs.environment == 'production' || (github.event_name == 'push' && github.ref == 'refs/heads/production')
     env:
       SLACK_WEBHOOK: {% raw %}${{ secrets.SLACK_WEBHOOK }}{% endraw %}
+{%- if use_sentry %}
+      # A step condition cannot read secrets; the token itself stays in the step that needs it
+      SENTRY_RELEASES: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN != '' }}{% endraw %}
+{%- endif %}
+      NAME_PREFIX: {{ project_slug_dns }}-production
+    # Two deploys to one environment would race on its task definitions and services
+    concurrency:
+      group: deploy-ecs-production
+      cancel-in-progress: false
     environment:
       name: production
-      url: https://{{ project_slug }}.{% raw %}${{ env.AWS_REGION }}{% endraw %}.elb.amazonaws.com
+      url: {% raw %}${{ steps.verify.outputs.url }}{% endraw %}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+{%- if use_sentry %}
+          # The Sentry release looks for the previous release's commit in the history
+          fetch-depth: 0
+{%- endif %}
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
@@ -247,32 +325,67 @@ jobs:
 
       - name: Create database backup
         run: |
-          # Create RDS snapshot before deployment
-          aws rds create-db-snapshot \
-            --db-instance-identifier {{ project_slug }}-production-postgres \
-            --db-snapshot-identifier {{ project_slug }}-production-backup-{% raw %}${{ github.sha }}{% endraw %}
+          # Terraform creates an Aurora cluster or an RDS instance (use_aurora_serverless).
+          # The snapshot is named after the run attempt, so a re-run of the same commit takes
+          # a new one. A cluster snapshot identifier allows 63 characters, so the slug is cut
+          # to leave room for run ids of up to 13 digits.
+          SNAPSHOT="{{ backup_prefix }}{% raw %}${{ github.run_id }}-${{ github.run_attempt }}{% endraw %}"
+          AURORA=$(aws rds describe-db-clusters \
+            --filters "Name=db-cluster-id,Values=$NAME_PREFIX-aurora" \
+            --query 'DBClusters[].DBClusterIdentifier' \
+            --output text)
+          # The migrations that follow must not start before the backup is complete
+          if [ -n "$AURORA" ]; then
+            aws rds create-db-cluster-snapshot \
+              --db-cluster-identifier "$NAME_PREFIX-aurora" \
+              --db-cluster-snapshot-identifier "$SNAPSHOT"
+            aws rds wait db-cluster-snapshot-available \
+              --db-cluster-snapshot-identifier "$SNAPSHOT"
+          else
+            aws rds create-db-snapshot \
+              --db-instance-identifier "$NAME_PREFIX-postgres" \
+              --db-snapshot-identifier "$SNAPSHOT"
+            aws rds wait db-snapshot-available \
+              --db-snapshot-identifier "$SNAPSHOT"
+          fi
 
-      - name: Update ECS task definition
+      - name: Register task definitions with the new image
         id: task-def
         run: |
-          # Download current task definition
-          aws ecs describe-task-definition \
-            --task-definition {{ project_slug }}-production-app \
-            --query taskDefinition > task-definition.json
+          # Every service runs the app image, and each service's task definition family is named after it
+          for family in app{% if background_tasks in ['celery', 'both'] %} celery-worker celery-beat{% endif %}; do
+            aws ecs describe-task-definition \
+              --task-definition "$NAME_PREFIX-$family" \
+              --query taskDefinition > "$family-task-definition.json"
 
-          # Update image
-          jq '.containerDefinitions[0].image = "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}"' task-definition.json > updated-task-definition.json
+            # Swap in the new image and drop the read-only fields register-task-definition rejects
+            jq --arg image "{% raw %}${{ needs.build-and-push.outputs.image }}{% endraw %}" \
+              '.containerDefinitions[0].image = $image | del(.taskDefinitionArn, .revision, .status, .requiresAttributes, .compatibilities, .registeredAt, .registeredBy, .deregisteredAt, .deleteRequestedAt)' \
+              "$family-task-definition.json" > updated-task-definition.json
 
-          # Register new task definition
-          NEW_TASK_DEF=$(aws ecs register-task-definition --cli-input-json file://updated-task-definition.json --query 'taskDefinition.taskDefinitionArn' --output text)
-          echo "task-def=$NEW_TASK_DEF" >> $GITHUB_OUTPUT
+            TASK_DEF=$(aws ecs register-task-definition \
+              --cli-input-json file://updated-task-definition.json \
+              --query 'taskDefinition.taskDefinitionArn' \
+              --output text)
+            echo "$family=$TASK_DEF" >> "$GITHUB_OUTPUT"
+          done
+          echo "container=$(jq -r '.containerDefinitions[0].name' app-task-definition.json)" >> "$GITHUB_OUTPUT"
+
+          # Remember the running task definition for the rollback step
+          PREV_TASK_DEF=$(aws ecs describe-services \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-app" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+          echo "prev-task-def=$PREV_TASK_DEF" >> "$GITHUB_OUTPUT"
 
       - name: Run database migrations
         run: |
-          # Run migration task and capture task ARN
+          # Migrate with the new task definition, so the new image's migrations run
           TASK_ARN=$(aws ecs run-task \
-            --cluster {{ project_slug }}-production-cluster \
-            --task-definition {{ project_slug }}-production-migrate \
+            --cluster "$NAME_PREFIX-cluster" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" \
+            --overrides '{"containerOverrides":[{"name":"{% raw %}${{ steps.task-def.outputs.container }}{% endraw %}","command":["python","manage.py","migrate","--noinput"]}]}' \
             --launch-type FARGATE \
             --network-configuration "awsvpcConfiguration={subnets=[{% raw %}${{ secrets.PRODUCTION_SUBNET_IDS }}{% endraw %}],securityGroups=[{% raw %}${{ secrets.PRODUCTION_SECURITY_GROUP_ID }}{% endraw %}],assignPublicIp=DISABLED}" \
             --query 'tasks[0].taskArn' \
@@ -281,12 +394,12 @@ jobs:
           # Wait for migration task to complete
           echo "Waiting for migration task $TASK_ARN to complete..."
           aws ecs wait tasks-stopped \
-            --cluster {{ project_slug }}-production-cluster \
+            --cluster "$NAME_PREFIX-cluster" \
             --tasks "$TASK_ARN"
 
           # Check if task completed successfully
           EXIT_CODE=$(aws ecs describe-tasks \
-            --cluster {{ project_slug }}-production-cluster \
+            --cluster "$NAME_PREFIX-cluster" \
             --tasks "$TASK_ARN" \
             --query 'tasks[0].containers[0].exitCode' \
             --output text)
@@ -300,35 +413,47 @@ jobs:
         run: |
           # Update service with new task definition
           aws ecs update-service \
-            --cluster {{ project_slug }}-production-cluster \
-            --service {{ project_slug }}-production-app \
-            --task-definition {% raw %}${{ steps.task-def.outputs.task-def }}{% endraw %} \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-app" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" \
             --deployment-configuration "maximumPercent=200,minimumHealthyPercent=100,deploymentCircuitBreaker={enable=true,rollback=true}"
 
-          # Wait for service to stabilize
+          # Wait for service to stabilize (the waiter gives up after 10 minutes)
           aws ecs wait services-stable \
-            --cluster {{ project_slug }}-production-cluster \
-            --services {{ project_slug }}-production-app \
-            --timeout 600
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-app"
 
       - name: Verify deployment
         id: verify
-        continue-on-error: true
         run: |
+          # The deployment circuit breaker rolls a failed deployment back, and the
+          # service then turns stable on the previous task definition
+          RUNNING_TASK_DEF=$(aws ecs describe-services \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-app" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+          if [ "$RUNNING_TASK_DEF" != "{% raw %}${{ steps.task-def.outputs.app }}{% endraw %}" ]; then
+            echo "Deployment rolled back: the service runs $RUNNING_TASK_DEF"
+            exit 1
+          fi
+
           # Get ALB URL
           ALB_URL=$(aws elbv2 describe-load-balancers \
-            --names {{ project_slug }}-production-alb \
+            --names "{{ alb_name('production') }}" \
             --query 'LoadBalancers[0].DNSName' \
             --output text)
+          echo "url=http://$ALB_URL" >> "$GITHUB_OUTPUT"
 
-          # Wait for health endpoint to be ready (retry for up to 5 minutes)
+          # Check over HTTP: the HTTPS listener only exists with a custom domain, and its
+          # certificate does not cover the ALB's own DNS name
           echo "Verifying application health..."
           for i in {1..30}; do
-            if curl -f -s -o /dev/null https://$ALB_URL/health/; then
+            if curl -f -s -o /dev/null "http://$ALB_URL/health/health/"; then
               echo "Application is healthy!"
               break
             fi
-            if [ $i -eq 30 ]; then
+            if [ "$i" -eq 30 ]; then
               echo "Application failed health check after 5 minutes"
               exit 1
             fi
@@ -338,8 +463,8 @@ jobs:
 
           # Check task count
           RUNNING_COUNT=$(aws ecs describe-services \
-            --cluster {{ project_slug }}-production-cluster \
-            --services {{ project_slug }}-production-app \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-app" \
             --query 'services[0].runningCount' \
             --output text)
 
@@ -349,50 +474,55 @@ jobs:
           fi
 
           echo "Deployment verified successfully: $RUNNING_COUNT tasks running and healthy"
+{%- if background_tasks in ['celery', 'both'] %}
+
+      - name: Deploy Celery
+        run: |
+          # The workers follow once the web service is verified on the new image
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-worker" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-worker }}{% endraw %}"
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-celery-beat" \
+            --task-definition "{% raw %}${{ steps.task-def.outputs.celery-beat }}{% endraw %}"
+
+          aws ecs wait services-stable \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-celery-worker" "$NAME_PREFIX-celery-beat"
+{%- endif %}
 
       - name: Rollback on failure
         if: failure() && steps.verify.outcome == 'failure'
         run: |
-          echo "Deployment verification failed. Rolling back to previous task definition..."
+          PREV_TASK_DEF="{% raw %}${{ steps.task-def.outputs.prev-task-def }}{% endraw %}"
+          echo "Deployment verification failed. Rolling back to $PREV_TASK_DEF..."
+          aws ecs update-service \
+            --cluster "$NAME_PREFIX-cluster" \
+            --service "$NAME_PREFIX-app" \
+            --task-definition "$PREV_TASK_DEF"
 
-          # Get previous task definition
-          PREV_TASK_DEF=$(aws ecs describe-services \
-            --cluster {{ project_slug }}-production-cluster \
-            --services {{ project_slug }}-production-app \
-            --query 'services[0].deployments[?status==`PRIMARY`] | [1].taskDefinition' \
-            --output text 2>/dev/null || echo "")
+          echo "Rollback initiated. Waiting for service to stabilize..."
+          aws ecs wait services-stable \
+            --cluster "$NAME_PREFIX-cluster" \
+            --services "$NAME_PREFIX-app"
 
-          if [ -n "$PREV_TASK_DEF" ] && [ "$PREV_TASK_DEF" != "None" ]; then
-            echo "Rolling back to task definition: $PREV_TASK_DEF"
-            aws ecs update-service \
-              --cluster {{ project_slug }}-production-cluster \
-              --service {{ project_slug }}-production-app \
-              --task-definition "$PREV_TASK_DEF" \
-              --force-new-deployment
-
-            echo "Rollback initiated. Waiting for service to stabilize..."
-            aws ecs wait services-stable \
-              --cluster {{ project_slug }}-production-cluster \
-              --services {{ project_slug }}-production-app \
-              --timeout 600
-
-            echo "Rollback completed"
-          else
-            echo "Warning: Could not find previous task definition for rollback"
-          fi
-
-          exit 1
+          echo "Rollback completed"
 
       {% if use_sentry -%}
       - name: Create Sentry release
+        if: env.SENTRY_RELEASES == 'true'
         uses: getsentry/action-release@83a53cd388fe80bdcb17f99958e3639774b6df01 # v3.9.2
         env:
           SENTRY_AUTH_TOKEN: {% raw %}${{ secrets.SENTRY_AUTH_TOKEN }}{% endraw %}
           SENTRY_ORG: {% raw %}${{ secrets.SENTRY_ORG }}{% endraw %}
-          SENTRY_PROJECT: {{ project_slug }}
+          SENTRY_PROJECT: {{ project_slug | lower }}
         with:
           environment: production
           release: {% raw %}${{ github.sha }}{% endraw %}
+          # A manual run can deploy a branch that lacks the previous release's commit
+          ignore_missing: true
       {% endif %}
 
       - name: Notify deployment
@@ -422,31 +552,74 @@ jobs:
           aws-region: {% raw %}${{ env.AWS_REGION }}{% endraw %}
 
       - name: Clean up old task definitions
+        env:
+          NAME_PREFIX: {{ project_slug_dns }}-{% raw %}${{ github.event.inputs.environment || github.ref == 'refs/heads/production' && 'production' || 'staging' }}{% endraw %}
         run: |
-          # List all task definitions
-          TASK_DEFS=$(aws ecs list-task-definitions \
-            --family-prefix {{ project_slug }} \
-            --sort DESC \
-            --query 'taskDefinitionArns[10:]' \
-            --output json)
-
-          # Deregister old task definitions (keep last 10)
-          if [ "$TASK_DEFS" != "[]" ]; then
-            echo "$TASK_DEFS" | jq -r '.[]' | while read -r task_def; do
-              aws ecs deregister-task-definition --task-definition "$task_def"
-            done
-          fi
+          # Keep the newest 10 revisions of each family the deploy registers, any older revision
+          # that a deployment of its service still runs, and Terraform's own, which deploy.sh
+          # moves the services to. Only a deploy's revisions run an image tagged with a commit.
+          for family in app{% if background_tasks in ['celery', 'both'] %} celery-worker celery-beat{% endif %}; do
+            IN_USE=$(aws ecs describe-services \
+              --cluster "$NAME_PREFIX-cluster" \
+              --services "$NAME_PREFIX-$family" \
+              --query 'services[].deployments[].taskDefinition' \
+              --output json)
+            aws ecs list-task-definitions \
+              --family-prefix "$NAME_PREFIX-$family" \
+              --sort DESC \
+              --query 'taskDefinitionArns[10:]' \
+              --output json \
+              | jq -r --argjson in_use "$IN_USE" '. - $in_use | .[]' \
+              | while read -r task_def; do
+                image=$(aws ecs describe-task-definition \
+                  --task-definition "$task_def" \
+                  --query 'taskDefinition.containerDefinitions[0].image' \
+                  --output text)
+                if [[ "$image" =~ :[0-9a-f]{40}$ ]]; then
+                  aws ecs deregister-task-definition --task-definition "$task_def" > /dev/null
+                fi
+              done
+          done
 
       - name: Clean up old DB snapshots
+        env:
+          NAME_PREFIX: {{ project_slug_dns }}-production
         run: |
           # Delete snapshots older than 30 days
           cutoff_date=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%S)
 
-          aws rds describe-db-snapshots \
-            --snapshot-type manual \
-            --query "DBSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBSnapshotIdentifier" \
-            --output json | jq -r '.[]' | while read -r snapshot; do
-            if [[ "$snapshot" == *"{{ project_slug }}"* ]]; then
-              aws rds delete-db-snapshot --db-snapshot-identifier "$snapshot"
-            fi
-          done
+          # Snapshots are listed per database, since another project's backups can share the
+          # name prefix, and a listing must name a database that exists
+          POSTGRES=$(aws rds describe-db-instances \
+            --filters "Name=db-instance-id,Values=$NAME_PREFIX-postgres" \
+            --query 'DBInstances[].DBInstanceIdentifier' \
+            --output text)
+          if [ -n "$POSTGRES" ]; then
+            aws rds describe-db-snapshots \
+              --db-instance-identifier "$NAME_PREFIX-postgres" \
+              --snapshot-type manual \
+              --query "DBSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBSnapshotIdentifier" \
+              --output json | jq -r '.[]' | while read -r snapshot; do
+              # Only the backups the production job creates, never other manual snapshots
+              if [[ "$snapshot" == "{{ backup_prefix }}"* ]]; then
+                aws rds delete-db-snapshot --db-snapshot-identifier "$snapshot"
+              fi
+            done
+          fi
+
+          # Aurora backups are cluster snapshots
+          AURORA=$(aws rds describe-db-clusters \
+            --filters "Name=db-cluster-id,Values=$NAME_PREFIX-aurora" \
+            --query 'DBClusters[].DBClusterIdentifier' \
+            --output text)
+          if [ -n "$AURORA" ]; then
+            aws rds describe-db-cluster-snapshots \
+              --db-cluster-identifier "$NAME_PREFIX-aurora" \
+              --snapshot-type manual \
+              --query "DBClusterSnapshots[?SnapshotCreateTime<'$cutoff_date'].DBClusterSnapshotIdentifier" \
+              --output json | jq -r '.[]' | while read -r snapshot; do
+              if [[ "$snapshot" == "{{ backup_prefix }}"* ]]; then
+                aws rds delete-db-cluster-snapshot --db-cluster-snapshot-identifier "$snapshot"
+              fi
+            done
+          fi

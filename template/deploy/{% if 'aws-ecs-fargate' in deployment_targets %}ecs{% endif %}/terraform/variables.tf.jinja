@@ -1,9 +1,9 @@
 # Input variables for ECS Fargate deployment
 
 variable "project_name" {
-  description = "Name of the project"
+  description = "Project name used in AWS resource names (lowercase letters, digits and hyphens)"
   type        = string
-  default     = "{{ project_slug }}"
+  default     = "{{ project_slug_dns }}"
 }
 
 variable "environment" {
@@ -116,14 +116,14 @@ variable "django_debug" {
 }
 
 variable "allowed_hosts" {
-  description = "Django allowed hosts"
+  description = "Extra Django allowed hosts, comma-separated (the ALB's DNS name is always allowed)"
   type        = string
 }
 
 # Optional services
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 variable "enable_redis" {
-  description = "Enable Redis for caching"
+  description = "Enable ElastiCache Redis"
   type        = bool
   default     = true
 }
@@ -170,7 +170,21 @@ variable "stripe_publishable_key" {
   description = "Stripe publishable key"
   type        = string
   default     = ""
+}
+
+{% if stripe_mode == 'basic' -%}
+variable "stripe_webhook_secret" {
+  description = "Stripe webhook signing secret (sets STRIPE_WEBHOOK_SECRET)"
+  type        = string
+  default     = ""
   sensitive   = true
+}
+
+{% endif -%}
+variable "stripe_live_mode" {
+  description = "Whether the Stripe keys are live keys (sets STRIPE_LIVE_MODE)"
+  type        = bool
+  default     = false
 }
 {% endif %}
 

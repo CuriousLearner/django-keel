@@ -42,12 +42,12 @@ Control access to features based on subscription plans.
 [Learn more →](feature-gating.md)
 
 ### 👤 User Impersonation
-Staff can impersonate users for debugging and support.
+Superusers can impersonate users for debugging and support.
 
 - Secure impersonation flow
 - Full audit logging
 - Middleware integration
-- View helpers
+- User admin action
 - Security checks
 
 [Learn more →](impersonation.md)
@@ -55,9 +55,9 @@ Staff can impersonate users for debugging and support.
 ### 🚩 Feature Flags
 A/B testing and gradual feature rollouts with django-waffle.
 
-- **Flags**: Boolean on/off per user
+- **Flags**: Per-user on/off and percentage rollouts
 - **Switches**: Global on/off
-- **Samples**: Percentage-based rollouts
+- **Samples**: Random percentage of checks
 - User/group targeting
 - Template tags and decorators
 
@@ -68,7 +68,7 @@ A/B testing and gradual feature rollouts with django-waffle.
 ### 1. Generate SaaS Project
 
 ```bash
-copier copy gh:CuriousLearner/django-keel my-saas
+copier copy --trust gh:CuriousLearner/django-keel my-saas
 ```
 
 Select `saas` as project type:
@@ -109,9 +109,8 @@ Add to `.env`:
 STRIPE_TEST_PUBLIC_KEY=pk_test_...
 STRIPE_TEST_SECRET_KEY=sk_test_...
 
-# Webhook secret: STRIPE_WEBHOOK_SECRET (basic mode)
-# or DJSTRIPE_WEBHOOK_SECRET (advanced mode)
-DJSTRIPE_WEBHOOK_SECRET=whsec_...
+# Basic mode only; advanced mode keeps the secret on the dj-stripe endpoint
+STRIPE_WEBHOOK_SECRET=whsec_...
 
 # Stripe Configuration
 STRIPE_LIVE_MODE=False
@@ -125,11 +124,14 @@ Start server:
 just dev
 ```
 
-Use Stripe CLI to forward webhooks:
+Forward webhooks with the Stripe CLI. In advanced mode, dj-stripe's command creates a temporary webhook endpoint and forwards to it:
 
 ```bash
-stripe listen --forward-to localhost:8000/billing/webhook/stripe/
+python manage.py stripe_listen                                      # advanced
+stripe listen --forward-to localhost:8000/billing/webhook/stripe/   # basic
 ```
+
+For a deployed site, see [Create the Webhook Endpoint](stripe.md#5-create-the-webhook-endpoint).
 
 ### 6. Create Products & Prices
 
@@ -339,9 +341,9 @@ class ProjectListView(TeamMemberRequiredMixin, ListView):
 **Feature flags:**
 
 ```python
-from apps.core.feature_flags import is_feature_enabled
+from waffle import flag_is_active
 
-if is_feature_enabled("new_dashboard", user=request.user):
+if flag_is_active(request, "new_dashboard"):
     return render(request, "dashboard_v2.html")
 else:
     return render(request, "dashboard.html")

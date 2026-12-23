@@ -1,0 +1,127 @@
+"""Tests for plan features, usage limits and plan gating."""
+import pytest
+from django.http import HttpResponse
+from django.urls import Resolver404, resolve, reverse
+from djstripe.models import Customer, Price, Product, Subscription
+
+from apps.billing.decorators import plan_required
+from apps.billing.models import PlanConfiguration, SubscriptionMetadata
+from apps.billing.utils import (
+    check_feature_access,
+    check_usage_limit,
+    get_active_subscription,
+    record_usage,
+)
+{% if use_teams -%}
+from apps.teams.models import Team
+{% endif %}
+
+
+@pytest.fixture
+def pro_plan(db):
+    """A plan granting `analytics` and 3 `api_calls`."""
+    product = Product.objects.create(id="prod_pro", name="Pro", livemode=False)
+    price = Price.objects.create(
+        id="price_pro", product=product, currency="usd", active=True, livemode=False
+    )
+    return PlanConfiguration.objects.create(
+        stripe_product=product,
+        stripe_price=price,
+        name="Pro",
+        slug="pro",
+        features={"analytics": True},
+        limits={"api_calls": 3},
+    )
+
+
+@pytest.fixture
+def pro_subscription(user, pro_plan):
+    """The user's active subscription to the Pro plan, as dj-stripe syncs it."""
+    customer = Customer.objects.create(id="cus_pro", subscriber=user, livemode=False)
+    subscription = Subscription.objects.create(
+        id="sub_pro",
+        customer=customer,
+        livemode=False,
+        stripe_data={"status": "active", "items": {"data": [{"price": {"product": "prod_pro"}}]}},
+    )
+    {% if use_teams -%}
+    team = Team.objects.create(name="Pro Team", slug="pro-team", owner=user)
+    # update() skips the seat-count signal, which would call Stripe.
+    Team.objects.filter(pk=team.pk).update(stripe_subscription_id="sub_pro")
+    {% endif -%}
+    return subscription
+
+
+@pytest.mark.django_db
+class TestPlanAccess:
+    """Subscribers get their plan's features and limits."""
+
+    def test_active_subscription_is_found(self, user, pro_subscription):
+        assert get_active_subscription(user) == pro_subscription
+
+    def test_plan_features_apply(self, user, pro_subscription):
+        SubscriptionMetadata.objects.create(subscription=pro_subscription)
+
+        assert check_feature_access(user, "analytics")
+        assert not check_feature_access(user, "exports")
+
+    def test_metadata_overrides_the_plan_per_feature(self, user, pro_subscription):
+        SubscriptionMetadata.objects.create(
+            subscription=pro_subscription, features={"analytics": False, "exports": True}
+        )
+
+        assert not check_feature_access(user, "analytics")
+        assert check_feature_access(user, "exports")
+
+    def test_recorded_usage_reaches_the_plan_limit(self, user, pro_subscription):
+        record_usage(pro_subscription, "api_calls", 2)
+        assert not check_usage_limit(user, "api_calls")
+
+        record_usage(pro_subscription, "api_calls", 1)
+        assert check_usage_limit(user, "api_calls")
+
+    def test_metadata_overrides_the_plan_limit(self, user, pro_subscription):
+        SubscriptionMetadata.objects.create(subscription=pro_subscription, usage_limits={"api_calls": 10})
+        record_usage(pro_subscription, "api_calls", 3)
+
+        assert not check_usage_limit(user, "api_calls")
+
+    def test_zero_limit_allows_no_usage(self, user, pro_subscription):
+        SubscriptionMetadata.objects.create(subscription=pro_subscription, usage_limits={"api_calls": 0})
+
+        assert check_usage_limit(user, "api_calls")
+
+    def test_plan_required_lets_the_subscribed_plan_in(self, user, pro_subscription, rf):
+        @plan_required("pro")
+        def view(request):
+            return HttpResponse("ok")
+
+        request = rf.get("/")
+        request.user = user
+
+        assert view(request).status_code == 200
+
+    def test_subscription_page_shows_the_plan(self, client, user, pro_plan, pro_subscription):
+        client.force_login(user)
+
+        assert client.get(reverse("billing:subscription")).context["plan_config"] == pro_plan
+
+    def test_subscription_page_shows_the_period_end(self, client, user, pro_subscription):
+        [item] = pro_subscription.stripe_data["items"]["data"]
+        item["current_period_end"] = 1798804800  # noon UTC on 1 January 2027
+        pro_subscription.save()
+        client.force_login(user)
+
+        assert "Jan. 1, 2027" in client.get(reverse("billing:subscription")).content.decode()
+
+    def test_usage_stats_report_the_plan_limit(self, client, user, pro_subscription):
+        record_usage(pro_subscription, "api_calls", 3)
+        client.force_login(user)
+
+        stats = client.get(reverse("billing:usage_stats")).json()["stats"]
+
+        assert stats["api_calls"] == {"current": 3, "limit": 3, "percentage": 100.0, "over_limit": True}
+
+    def test_clients_cannot_report_usage(self):
+        with pytest.raises(Resolver404):
+            resolve("/billing/usage/update/")

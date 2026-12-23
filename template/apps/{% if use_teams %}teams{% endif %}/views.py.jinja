@@ -13,6 +13,9 @@ from django.views.generic import (
     View,
 )
 
+{% if use_stripe and stripe_mode == 'advanced' -%}
+from apps.billing.utils import cancel_subscription_now, get_team_subscription
+{% endif -%}
 from apps.teams.forms import (
     TeamCreateForm,
     TeamInvitationForm,
@@ -126,6 +129,16 @@ class TeamDeleteView(TeamOwnerRequiredMixin, DeleteView):
 
     def form_valid(self, form):
         """Soft delete the team; DeleteView's POST handler would delete the row."""
+        {% if use_stripe and stripe_mode == 'advanced' -%}
+        # Stripe isn't rolled back with the request, so cancel first and delete only on success.
+        subscription = get_team_subscription(self.object)
+        if subscription and not cancel_subscription_now(subscription.id):
+            messages.error(
+                self.request,
+                _("We couldn't cancel the team's subscription, so the team was not deleted."),
+            )
+            return redirect("teams:detail", team_slug=self.object.slug)
+        {% endif -%}
         self.object.is_active = False
         self.object.save()
         messages.success(self.request, _("Team deleted successfully!"))
@@ -188,7 +201,7 @@ class TeamInvitationAcceptView(LoginRequiredMixin, View):
             return redirect("teams:list")
 
         # Check if user email matches
-        if invitation.email != request.user.email:
+        if invitation.email.lower() != request.user.email.lower():
             messages.error(
                 request,
                 _("This invitation is for a different email address."),

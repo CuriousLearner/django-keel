@@ -56,6 +56,12 @@ CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
 {% endif %}
 
+{% if use_stripe -%}
+# Tests never use the Stripe keys or the live mode of the environment or .env.
+STRIPE_LIVE_MODE = False
+STRIPE_SECRET_KEY = STRIPE_TEST_SECRET_KEY = STRIPE_LIVE_SECRET_KEY = "sk_test_" + "x" * 24
+{% endif %}
+
 # Disable debug toolbar in tests
 if "debug_toolbar" in INSTALLED_APPS:  # noqa: F405
     INSTALLED_APPS.remove("debug_toolbar")  # noqa: F405

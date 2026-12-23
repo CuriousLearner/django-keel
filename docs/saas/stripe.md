@@ -137,6 +137,8 @@ Select events to listen to:
 - `invoice.payment_succeeded`
 - `invoice.payment_failed`
 
+For each subscription event, the handlers fetch the subscription from Stripe and store its current state, so late, duplicate and out-of-order deliveries leave it matching Stripe. An unexpected error, including a failed fetch, returns a `500`, so Stripe retries the event.
+
 #### Customer Portal
 
 Redirect users to Stripe Customer Portal to manage subscriptions:
@@ -158,13 +160,11 @@ def portal_view(request):
 
 1. **User visits pricing page:**
    ```python
-   # views.py
-   def pricing(request):
-       plans = [
-           {"name": "Pro", "price": 29, "price_id": "price_..."},
-           {"name": "Enterprise", "price": 99, "price_id": "price_..."},
-       ]
-       return render(request, "billing/pricing.html", {"plans": plans})
+   # settings: the pricing page lists these, and checkout accepts only their price IDs
+   STRIPE_PRICING_PLANS = [
+       {"name": "Pro", "price": 29, "price_id": "price_..."},
+       {"name": "Enterprise", "price": 99, "price_id": "price_..."},
+   ]
    ```
 
 2. **User clicks "Subscribe":**
@@ -219,12 +219,14 @@ STRIPE_LIVE_MODE = env.bool("STRIPE_LIVE_MODE", default=False)
 # dj-stripe advanced integration
 STRIPE_PUBLISHABLE_KEY = STRIPE_LIVE_PUBLIC_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_PUBLIC_KEY
 STRIPE_SECRET_KEY = STRIPE_LIVE_SECRET_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_SECRET_KEY
-DJSTRIPE_WEBHOOK_SECRET = env("DJSTRIPE_WEBHOOK_SECRET", default="")
+if STRIPE_SECRET_KEY:
+    # Billing only counts the data of this mode, and either variable can hold a live or a test key.
+    STRIPE_LIVE_MODE = "_live_" in STRIPE_SECRET_KEY
 DJSTRIPE_FOREIGN_KEY_TO_FIELD = "id"
 DJSTRIPE_USE_NATIVE_JSONFIELD = True
 ```
 
-Set `STRIPE_TEST_PUBLIC_KEY`, `STRIPE_TEST_SECRET_KEY`, and `DJSTRIPE_WEBHOOK_SECRET` in your `.env`.
+Set `STRIPE_TEST_PUBLIC_KEY` and `STRIPE_TEST_SECRET_KEY` in your `.env`. There is no webhook secret setting: dj-stripe stores each webhook endpoint's signing secret on the endpoint itself (step 5).
 
 #### 3. Run Migrations
 
@@ -241,6 +243,13 @@ python manage.py djstripe_sync_models Product Price
 # Sync customers (if you have existing ones)
 python manage.py djstripe_sync_models Customer
 ```
+
+#### 5. Create the Webhook Endpoint
+
+dj-stripe receives webhooks at one URL per endpoint, `/stripe/webhook/<uuid>/`, and checks each delivery against that endpoint's signing secret. Create the endpoint through dj-stripe rather than in the Stripe Dashboard, so it knows the UUID and the secret:
+
+- **Deployed site:** in the Django admin, open **Webhook endpoints** (dj-stripe) and add one with your site's base URL, for example `https://yourdomain.com`. dj-stripe creates the endpoint in Stripe, pointed at `https://yourdomain.com/stripe/webhook/<uuid>/`, and stores its signing secret. Your Stripe secret key must already be set.
+- **Local development:** run `python manage.py stripe_listen` next to the dev server. It starts the [Stripe CLI](https://docs.stripe.com/stripe-cli), creates a temporary endpoint with the CLI's signing secret and forwards events to it.
 
 ### Models (Advanced Mode)
 
@@ -332,10 +341,12 @@ def checkout_view(request):
     return redirect(session.url)
 ```
 
+With Teams enabled, a subscription is billed to a team. The pricing page lists the teams the user owns, and the generated `CheckoutView` refuses any other team (`TeamMember.can_manage_billing()`). The chosen team's ID goes into the Checkout Session metadata, and the `checkout.session.completed` handler links the subscription to that team. Until a team's subscription has ended (`canceled` or `incomplete_expired`), checkout sends the owner to the customer portal instead of starting a second one, so a `past_due`, `unpaid`, `incomplete` or `paused` subscription gets its payment fixed rather than replaced. Cancelling keeps the team: the `customer.subscription.deleted` handler records the `canceled` status, and paid access ends because `get_active_subscription()` only returns active or trialing subscriptions, and only for teams that haven't been deleted.
+
 #### Get User's Subscription
 
 ```python
-from apps.billing.utils import get_active_subscription
+from apps.billing.utils import get_active_subscription, get_subscription_metadata
 
 
 def dashboard_view(request):
@@ -343,13 +354,13 @@ def dashboard_view(request):
 
     if subscription:
         # User has active subscription
-        plan_config = PlanConfiguration.objects.get(stripe_product=subscription.plan.product)
+        metadata = get_subscription_metadata(subscription)
 
         context = {
             "subscription": subscription,
-            "plan": plan_config,
-            "features": plan_config.features,
-            "limits": plan_config.limits,
+            "plan": metadata.plan_config,
+            "features": metadata.get_features(),
+            "limits": metadata.get_limits(),
         }
     else:
         # No subscription
@@ -381,15 +392,16 @@ def api_endpoint(request):
 
 #### Webhooks (Advanced)
 
-dj-stripe automatically handles webhooks and syncs data:
+dj-stripe syncs the Stripe objects in each webhook, then sends a signal for the event type. `apps/billing/webhooks.py` connects its handlers to those signals; `BillingConfig.ready()` imports it so they are registered at startup:
 
 ```python
 # apps/billing/webhooks.py
 from django.dispatch import receiver
-from djstripe import webhooks
+from djstripe.models import Subscription
+from djstripe.signals import WEBHOOK_SIGNALS
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["customer.subscription.created"])
+@receiver(WEBHOOK_SIGNALS["customer.subscription.created"])
 def handle_subscription_created(sender, event, **kwargs):
     """Handle new subscription."""
     subscription = event.data["object"]
@@ -397,22 +409,29 @@ def handle_subscription_created(sender, event, **kwargs):
     # Create metadata
     from .models import SubscriptionMetadata
 
-    SubscriptionMetadata.objects.create(subscription_id=subscription["id"])
+    SubscriptionMetadata.objects.get_or_create(
+        subscription=Subscription.objects.get(id=subscription["id"])
+    )
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["invoice.payment_succeeded"])
+@receiver(WEBHOOK_SIGNALS["invoice.payment_succeeded"])
 def handle_payment_succeeded(sender, event, **kwargs):
     """Handle successful payment."""
     invoice = event.data["object"]
 
+    # A one-off invoice has no subscription
+    details = (invoice["parent"] or {}).get("subscription_details")
+    if not details:
+        return
+
     # Reset usage counters for the billing period
-    subscription = Subscription.objects.get(id=invoice["subscription"])
+    subscription = Subscription.objects.get(id=details["subscription"])
     if hasattr(subscription, "subscription_metadata"):
         subscription.subscription_metadata.current_usage = {}
         subscription.subscription_metadata.save()
 
 
-@receiver(webhooks.WEBHOOK_SIGNALS["customer.subscription.deleted"])
+@receiver(WEBHOOK_SIGNALS["customer.subscription.deleted"])
 def handle_subscription_deleted(sender, event, **kwargs):
     """Handle canceled subscription."""
     subscription = event.data["object"]
@@ -421,10 +440,7 @@ def handle_subscription_deleted(sender, event, **kwargs):
     logger.info(f"Subscription canceled: {subscription['id']}")
 ```
 
-Configure webhook endpoint in Stripe Dashboard:
-```
-https://yourdomain.com/billing/webhook/stripe/
-```
+Stripe reaches these handlers through the endpoint you create in [Create the Webhook Endpoint](#5-create-the-webhook-endpoint).
 
 ### Customer Portal
 
@@ -540,15 +556,15 @@ Pass `PlanConfiguration` objects to the template as `plans`:
 
 ### Subscription Status
 
-Pass the subscription from your view (e.g. via `get_active_subscription(request.user)`):
+Pass `subscription` from your view (e.g. via `get_active_subscription(request.user)`) and, if there is one, `plan` from `get_subscription_metadata(subscription).plan_config` and `period_end` from `get_period_end(subscription)`:
 
 ```django
 {% if subscription %}
 <div class="subscription-status">
   <h3>Your Subscription</h3>
-  <p>Plan: {{ subscription.plan.product.name }}</p>
+  <p>Plan: {{ plan.name }}</p>
   <p>Status: {{ subscription.status }}</p>
-  <p>Renews: {{ subscription.current_period_end|date:"F j, Y" }}</p>
+  <p>Renews: {{ period_end|date:"F j, Y" }}</p>
 
   <a href="{% url 'billing:customer_portal' %}" class="btn">
     Manage Subscription
@@ -647,10 +663,17 @@ def test_subscription_created_webhook():
 ### Integration Tests
 
 ```python
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+
 @pytest.mark.django_db
 class TestStripeIntegration:
-    def test_full_subscription_flow(self, client, user):
+    def test_full_subscription_flow(self, client, user, settings):
         """Test complete subscription flow."""
+        # Checkout accepts only an offered price (advanced mode: an active PlanConfiguration)
+        settings.STRIPE_PRICING_PLANS = [{"name": "Pro", "price_id": "price_test_123"}]
         client.force_login(user)
 
         # 1. Visit pricing page
@@ -658,8 +681,10 @@ class TestStripeIntegration:
         assert response.status_code == 200
 
         # 2. Create checkout session
-        response = client.post("/billing/checkout/", {"price_id": "price_test_123"})
-        assert response.status_code == 302  # Redirect to Stripe
+        session = MagicMock(url="https://checkout.stripe.com/c/pay/cs_test")
+        with patch("apps.billing.views.create_checkout_session", return_value=session):
+            response = client.post("/billing/checkout/", {"price_id": "price_test_123"})
+        assert response.url == session.url  # Redirect to Stripe, not back to pricing
 
         # 3. Simulate webhook (subscription created)
         # ... webhook handling ...
@@ -682,28 +707,31 @@ STRIPE_LIVE_PUBLIC_KEY=pk_live_...
 STRIPE_LIVE_SECRET_KEY=sk_live_...
 STRIPE_LIVE_MODE=True
 
-# Basic mode
+# Basic mode only (advanced mode keeps the secret on the dj-stripe endpoint)
 STRIPE_WEBHOOK_SECRET=whsec_...
-
-# Advanced mode (dj-stripe)
-DJSTRIPE_WEBHOOK_SECRET=whsec_...
 ```
 
 ### Webhook Configuration
 
+**Basic mode:**
+
 1. Go to [Stripe Dashboard → Developers → Webhooks](https://dashboard.stripe.com/webhooks)
 2. Click "Add endpoint"
-3. Enter URL (same path in both modes): `https://yourdomain.com/billing/webhook/stripe/`
+3. Enter URL: `https://yourdomain.com/billing/webhook/stripe/`
 4. Select events to listen to
-5. Copy webhook signing secret to `.env`
+5. Copy the webhook signing secret to `STRIPE_WEBHOOK_SECRET`
+
+**Advanced mode:** with the live keys set, add a webhook endpoint in the Django admin with your production base URL, as in [Create the Webhook Endpoint](#5-create-the-webhook-endpoint). Stripe then calls `https://yourdomain.com/stripe/webhook/<uuid>/`.
 
 ### Production Checklist
 
 - [ ] Switch to live API keys (`pk_live_...`, `sk_live_...`)
+- [ ] In basic mode, delete the `StripeCustomer` rows from test mode, because live keys can't use them (advanced mode ignores test customers and subscriptions by itself)
 - [ ] Configure production webhook endpoint
-- [ ] Test webhooks with Stripe CLI: `stripe listen --forward-to localhost:8000/billing/webhook/stripe/`
+- [ ] Test webhooks with the Stripe CLI: `stripe listen --forward-to localhost:8000/billing/webhook/stripe/` (basic) or `python manage.py stripe_listen` (advanced)
 - [ ] Enable Stripe Radar for fraud protection
 - [ ] Set up billing email notifications
+- [ ] Choose which [payment methods](https://dashboard.stripe.com/settings/payment_methods) checkout offers. With bank debits such as ACH, Stripe can make a subscription `active` [before the money arrives](https://docs.stripe.com/billing/subscriptions/overview#delayed-payment-confirmation), and the app gives access on `active`
 - [ ] Configure customer portal settings
 - [ ] Test with production Stripe account
 - [ ] Set up monitoring for failed payments
@@ -722,12 +750,14 @@ DJSTRIPE_WEBHOOK_SECRET=whsec_...
    ```bash
    curl https://yourdomain.com/billing/webhook/stripe/
    ```
+   In advanced mode, check the endpoint under **Webhook endpoints** in the Django admin instead: it must be enabled, and its URL is the one Stripe calls.
 
-2. Check webhook signing secret matches `.env`
+2. Check the webhook signing secret: `STRIPE_WEBHOOK_SECRET` in basic mode, the endpoint's secret in the dj-stripe admin in advanced mode
 
 3. Test with Stripe CLI:
    ```bash
-   stripe listen --forward-to localhost:8000/billing/webhook/stripe/
+   stripe listen --forward-to localhost:8000/billing/webhook/stripe/   # basic
+   python manage.py stripe_listen                                      # advanced
    stripe trigger customer.subscription.created
    ```
 
@@ -773,7 +803,7 @@ if session.created < timezone.now() - timedelta(hours=23):
 Send email notification to customer:
 
 ```python
-@receiver(webhooks.WEBHOOK_SIGNALS["invoice.payment_failed"])
+@receiver(WEBHOOK_SIGNALS["invoice.payment_failed"])
 def handle_payment_failed(sender, event, **kwargs):
     invoice = event.data["object"]
     customer_email = invoice["customer_email"]
@@ -807,7 +837,6 @@ def handle_payment_failed(sender, event, **kwargs):
 # Create subscription with trial
 session = stripe.checkout.Session.create(
     customer_email=user.email,
-    payment_method_types=["card"],
     line_items=[
         {
             "price": price_id,
@@ -843,27 +872,7 @@ def api_call(request):
 
 ### Per-Seat Pricing
 
-```python
-# Update subscription quantity when team size changes
-import stripe
-
-
-def add_team_member(request):
-    team = request.user.team
-    team.members.add(new_member)
-
-    # Update Stripe subscription quantity
-    subscription = team.stripe_subscription
-    stripe.Subscription.modify(
-        subscription.id,
-        items=[
-            {
-                "id": subscription["items"]["data"][0].id,
-                "quantity": team.members.count(),
-            }
-        ],
-    )
-```
+In advanced mode with Teams enabled, the app keeps the quantity right by itself: each membership change runs `update_team_seats(team)` from `apps/billing/utils.py`, which sends the number of active members to Stripe.
 
 ### Proration
 

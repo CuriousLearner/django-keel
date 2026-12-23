@@ -86,7 +86,7 @@ Choose exactly what you need:
 pipx install copier
 
 # Create your project
-copier copy gh:CuriousLearner/django-keel your-project-name
+copier copy --trust gh:CuriousLearner/django-keel your-project-name
 
 # Answer a few questions about your project type
 # Django Keel configures everything automatically!
@@ -103,7 +103,7 @@ just dev
 Visit:
 - **Application**: http://localhost:8000
 - **Admin**: http://localhost:8000/admin/
-- **API Docs**: http://localhost:8000/api/schema/swagger/
+- **API Docs**: http://localhost:8000/api/docs/
 - **Mailpit**: http://localhost:8025
 
 [Detailed Quick Start Guide →](getting-started/first-project.md)
@@ -122,7 +122,7 @@ Visit:
 
 - **django-allauth** with email verification
 - **JWT authentication** (SimpleJWT)
-- **2FA support** (TOTP with QR codes)
+- **2FA** with allauth's MFA (TOTP and recovery codes)
 - **Security hardening** (HSTS, CSP, rate limiting)
 - **SOPS** for encrypted secrets management
 
@@ -168,7 +168,7 @@ Visit:
   - Class-based view mixins
 
 - **User Impersonation** - Admin support tools
-  - Staff can impersonate users for debugging
+  - Superusers can impersonate users for debugging
   - Full audit logging
   - Security checks built-in
 
@@ -194,17 +194,17 @@ Visit:
     [ECS Guide →](deployment/ecs.md)
 
 === "Fly.io"
-    Global edge deployment, automatic HTTPS, PostgreSQL + Redis included, free tier available
+    Global edge deployment, automatic HTTPS, PostgreSQL + Redis, [billed by usage](https://docs.fly.io/about/pricing)
 
     [Fly.io Guide →](deployment/flyio.md)
 
 === "Render"
-    One-click PaaS deployment from GitHub, auto-deploy on push, free tier available
+    One-click PaaS deployment from GitHub, auto-deploy on push, [small paid plans](https://render.com/pricing)
 
     [Render Guide →](deployment/render.md)
 
 === "AWS EC2"
-    Full control with Ansible, Ubuntu 24.04, Caddy reverse proxy, systemd services
+    Full control with Ansible on an Ubuntu release that packages your Python version, Caddy reverse proxy, systemd services
 
     [EC2 Guide →](deployment/aws-ec2.md)
 
@@ -344,7 +344,7 @@ Built-in Copier update mechanism allows you to pull in template improvements:
 
 ```bash
 cd your-project
-copier update
+copier update --trust
 ```
 
 Copier intelligently merges changes while preserving your customizations.

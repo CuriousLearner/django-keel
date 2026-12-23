@@ -1,0 +1,18 @@
+[Unit]
+Description={{ project_name }} Celery Beat
+After=network.target
+
+[Service]
+Type=exec
+{% raw -%}
+User={{ app_user }}
+Group={{ app_user }}
+WorkingDirectory={{ app_dir }}
+EnvironmentFile=/etc/{{ app_name }}.env
+ExecStart={{ app_dir }}/.venv/bin/celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+{% endraw -%}
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

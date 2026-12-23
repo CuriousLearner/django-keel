@@ -1,0 +1,26 @@
+"""Prometheus metrics endpoint."""
+from django.conf import settings
+from django.http import HttpResponseForbidden
+from django.utils.crypto import constant_time_compare
+from django_prometheus.exports import ExportToDjangoView
+
+
+class MetricsMiddleware:
+    """Serve /metrics only to requests that send METRICS_TOKEN as a bearer token.
+
+    It answers before the host check and the HTTPS redirect, because Prometheus
+    scrapes each container by IP over plain HTTP.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path_info != "/metrics":
+            return self.get_response(request)
+        token = settings.METRICS_TOKEN
+        if token and constant_time_compare(
+            request.headers.get("Authorization", ""), f"Bearer {token}"
+        ):
+            return ExportToDjangoView(request)
+        return HttpResponseForbidden()

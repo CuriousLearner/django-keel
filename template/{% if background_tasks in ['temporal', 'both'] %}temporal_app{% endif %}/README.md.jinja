@@ -49,11 +49,12 @@ docker compose up temporal-worker
 ### 3. Execute a Workflow
 
 ```python
+from django.conf import settings
 from temporalio.client import Client
 from temporal_app.workflows import OnboardingWorkflowInput
 
 # Connect to Temporal
-client = await Client.connect("localhost:7233")
+client = await Client.connect(settings.TEMPORAL_ADDRESS, namespace=settings.TEMPORAL_NAMESPACE)
 
 # Start workflow
 result = await client.execute_workflow(
@@ -63,8 +64,8 @@ result = await client.execute_workflow(
         email="user@example.com",
         name="John Doe",
     ),
-    id=f"onboarding-{user_id}",
-    task_queue="{{ project_slug }}-tasks",
+    id="onboarding-1",
+    task_queue=settings.TEMPORAL_TASK_QUEUE,
 )
 ```
 

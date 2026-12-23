@@ -2,6 +2,9 @@
 
 import json
 import py_compile
+import re
+import shutil
+import subprocess
 import tomllib
 
 import pytest
@@ -124,6 +127,150 @@ def test_project_description_has_validator(template_dir):
     validator = config["project_description"]["validator"]
     assert "project_description" in validator
     assert "empty" in validator.lower() or "not project_description" in validator
+
+
+def test_punctuation_in_answers_keeps_files_valid(generate):
+    """Colons, `#` and apostrophes in free-text answers must not break YAML, TOML or Python."""
+    name = "Acme: Tasks"
+    description = "Acme: tracking for teams #1, it's great"
+    author = "Conan O'Brien"
+    project = generate(
+        project_name=name,
+        project_description=description,
+        author_name=author,
+        deployment_targets=["kubernetes", "aws-ec2-ansible"],
+        background_tasks="temporal",
+    )
+
+    class MkdocsLoader(yaml.SafeLoader):
+        pass
+
+    # mkdocs.yml references Python callables through `!!python/name` tags.
+    MkdocsLoader.add_multi_constructor("tag:yaml.org,2002:python/", lambda *_: None)
+    mkdocs = yaml.load((project / "mkdocs.yml").read_text(), Loader=MkdocsLoader)
+    assert (mkdocs["site_name"], mkdocs["site_description"], mkdocs["site_author"]) == (
+        name,
+        description,
+        author,
+    )
+    chart = yaml.safe_load((project / "deploy/k8s/helm/test_project/Chart.yaml").read_text())
+    assert chart["description"] == description
+    playbook = yaml.safe_load((project / "deploy/ansible/playbooks/deploy.yml").read_text())
+    assert playbook[0]["name"] == f"Deploy {name} to EC2"
+    pyproject = tomllib.loads((project / "pyproject.toml").read_text())
+    assert pyproject["project"]["description"] == description
+    assert pyproject["project"]["authors"][0]["name"] == author
+    for py_file in project.rglob("*.py"):
+        py_compile.compile(str(py_file), doraise=True)
+
+
+@pytest.mark.parametrize(
+    ("question", "value"),
+    [
+        *[
+            ("project_name", f"Acme {c} Tasks")
+            for c in ['"', "\\", "{", "}", "$", "`", "<", ">", "\n", "\r"]
+        ],
+        *[
+            ("project_description", f"Acme {c} tracking")
+            for c in ['"', "\\", "{", "}", "$", "`", "\n", "\r"]
+        ],
+        *[("author_name", f"Conan {c} O'Brien") for c in ['"', "\\", "{", "}", "\n", "\r"]],
+    ],
+)
+def test_answers_reject_characters_that_break_generated_files(generate, question, value):
+    """Characters no quoting can make safe in every generated file are refused up front."""
+    with pytest.raises(ValueError, match="cannot contain"):
+        generate(**{question: value})
+
+
+def _copy(template_dir, dest, answers, **options):
+    """Run copier without the `generate` fixture's fixed slug, and return the saved answers."""
+    from copier import run_copy
+
+    run_copy(
+        str(template_dir),
+        str(dest),
+        data=answers,
+        defaults=True,
+        unsafe=True,
+        vcs_ref="HEAD",
+        skip_tasks=True,
+        **options,
+    )
+    return yaml.safe_load((dest / ".copier-answers.yml").read_text())
+
+
+@pytest.mark.parametrize(
+    "slug", ["café_shop", "проект", "my__shop", "_3d_shop", "_", "_internal", "shop_", "a" * 44]
+)
+def test_new_projects_reject_slugs_that_give_invalid_infrastructure_names(generate, slug):
+    """All are Python identifiers. Image names and hostnames must be ASCII, and RDS identifiers
+    must start with a letter and hold no two hyphens in a row. uv refuses a project name that
+    starts or ends with an underscore. RDS refuses an instance name over 63 characters, and our
+    longest adds "-production-postgres"."""
+    with pytest.raises(ValueError, match="Use up to 43 ASCII letters"):
+        generate(project_slug=slug)
+
+
+def test_documented_copier_commands_trust_the_template(template_dir):
+    """Copier stops without --trust, because the template runs tasks. For new users, that is the
+    first command they try."""
+    guides = [*template_dir.glob("*.md"), *(template_dir / "docs").rglob("*.md")]
+    # A command can go on over several lines that end in a backslash.
+    command_re = re.compile(
+        r"^ *(?:time )?copier (?:copy|update|recopy)\b(?:.*\\\n)*.*", re.MULTILINE
+    )
+    commands = [
+        f"{guide.name}: {command}"
+        for guide in guides
+        for command in command_re.findall(guide.read_text())
+    ]
+    assert commands
+    assert [command for command in commands if "--trust" not in command] == []
+
+
+def test_default_slug_has_single_underscores(template_dir, temp_dir, copier_answers):
+    """The default must pass the validator, since copier stops on one that does not."""
+    answers = {**copier_answers, "project_name": "Acme - Tasks"}
+    del answers["project_slug"]
+    assert _copy(template_dir, temp_dir / "out", answers)["project_slug"] == "acme_tasks"
+
+
+@pytest.mark.parametrize("name", ["Café Shop", "3D Shop", "Shop" * 11])
+def test_slug_has_no_default_when_the_project_name_gives_no_valid_one(
+    template_dir, temp_dir, copier_answers, name
+):
+    """Copier stops on a default the validator refuses, before anyone can type a slug."""
+    answers = {**copier_answers, "project_name": name}
+    del answers["project_slug"]
+    with pytest.raises(ValueError, match='Question "project_slug" is required'):
+        _copy(template_dir, temp_dir / "out", answers)
+
+
+@pytest.mark.parametrize(
+    ("slug", "deployment"),
+    [
+        ("boutique_é", "boutique-é-web"),
+        ("acme___tasks", "acme---tasks-web"),
+        ("_My_Shop_", "my-shop-web"),
+        ("a" * 44, "a" * 44 + "-web"),
+    ],
+)
+def test_existing_projects_keep_a_slug_new_projects_cannot_have(
+    template_dir, temp_dir, copier_answers, slug, deployment
+):
+    """Copier swaps a stored answer the validator refuses for the default, which would rename the
+    project and its deployed resources. Updates run with overwrite on, and a recopy does not."""
+    from copier import run_recopy
+
+    out = temp_dir / "out"
+    answers = {**copier_answers, "project_slug": slug}
+    assert _copy(template_dir, out, answers, overwrite=True)["project_slug"] == slug
+    run_recopy(str(out), defaults=True, unsafe=True, skip_tasks=True, vcs_ref="HEAD")
+    assert yaml.safe_load((out / ".copier-answers.yml").read_text())["project_slug"] == slug
+    manifest = temp_dir / "out/deploy/k8s/kustomize/base/deployment.yaml"
+    assert yaml.safe_load(manifest.read_text())["metadata"]["name"] == deployment
 
 
 # Dependency Manager Tests
@@ -409,7 +556,7 @@ def test_nextjs_wired_into_compose(generate):
         (generate(project_slug="nx_next", frontend="nextjs") / "docker-compose.yml").read_text()
     )
     assert "nextjs" in nextjs["services"]
-    assert "3000:3000" in nextjs["services"]["nextjs"]["ports"]
+    assert "127.0.0.1:3000:3000" in nextjs["services"]["nextjs"]["ports"]
 
     htmx = yaml.safe_load(
         (
@@ -468,6 +615,73 @@ def test_jwt_configuration(generate):
     assert "simplejwt" in content or "SIMPLE_JWT" in content
 
 
+@pytest.mark.parametrize(
+    "needs_login",
+    [
+        {"use_teams": True},
+        {"use_stripe": True},
+        {"api_style": "graphql-strawberry"},
+        {"api_style": "both"},
+    ],
+)
+def test_jwt_alone_refused_for_new_projects_that_need_a_login(generate, temp_dir, needs_login):
+    """Team and billing pages need a login page, and GraphQL does not accept JWTs."""
+    with pytest.raises(ValueError, match="JWT alone has no login page"):
+        generate(auth_backend="jwt", **needs_login)
+    assert not (temp_dir / "test_project").exists()
+
+
+def test_existing_projects_keep_jwt_alone_and_are_warned(
+    template_dir, tmp_path, copier_answers, capsys
+):
+    """Copier swaps a refused stored answer for the default, so refusing it for an existing
+    project would silently move it to allauth."""
+    from copier import run_copy, run_recopy, run_update
+
+    def commit_all(repo):
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for args in (["init"], ["add", "-A"], ["-c", "commit.gpgsign=false", "commit", "-m", "x"]):
+            subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True)
+
+    # The real questions, with only the answers file to render
+    template = tmp_path / "template"
+    (template / "template").mkdir(parents=True)
+    shutil.copy(template_dir / "copier.yml", template)
+    shutil.copy(template_dir / "template/.copier-answers.yml.jinja", template / "template")
+    commit_all(template)
+
+    project = tmp_path / "project"
+    # overwrite skips the refusal, which stands in for a project generated before it existed
+    answers = {**copier_answers, "auth_backend": "jwt", "use_teams": True}
+    run_copy(
+        str(template),
+        str(project),
+        data=answers,
+        vcs_ref="HEAD",
+        defaults=True,
+        unsafe=True,
+        overwrite=True,
+        skip_tasks=True,
+    )
+    commit_all(project)
+    capsys.readouterr()
+
+    run_update(
+        str(project), vcs_ref="HEAD", defaults=True, unsafe=True, overwrite=True, skip_tasks=True
+    )
+
+    saved = yaml.safe_load((project / ".copier-answers.yml").read_text())
+    assert (saved["auth_backend"], saved["use_teams"]) == ("jwt", True)
+    assert "WARNING: this project uses auth_backend=jwt" in capsys.readouterr().err
+
+    # Unlike an update, a recopy runs without overwrite
+    run_recopy(str(project), vcs_ref="HEAD", defaults=True, unsafe=True, skip_tasks=True)
+
+    saved = yaml.safe_load((project / ".copier-answers.yml").read_text())
+    assert (saved["auth_backend"], saved["use_teams"]) == ("jwt", True)
+    assert "WARNING: this project uses auth_backend=jwt" in capsys.readouterr().err
+
+
 def test_both_auth_backends(generate):
     """Test that both auth backends can coexist."""
     project = generate(auth_backend="both")
@@ -500,24 +714,32 @@ def test_devcontainer_json_is_valid_minimal(generate):
     config = json.loads(content)
     assert config["service"] == "web"
     assert 8000 in config["forwardPorts"]
-    assert 6379 not in config["forwardPorts"]
+    assert "redis:6379" not in config["forwardPorts"]
 
 
-def test_devcontainer_json_is_valid_all_options(generate):
-    """Test that devcontainer.json is valid JSON with all conditional options enabled."""
+@pytest.mark.parametrize(
+    "frontend,dev_server", [("htmx-tailwind", "vite:5173"), ("nextjs", "nextjs:3000")]
+)
+def test_devcontainer_json_is_valid_all_options(generate, frontend, dev_server):
+    """Ports served outside the web container forward from the compose service that
+    serves them ("service:port"), and every forwarded port has a label."""
     project = generate(
         cache="redis",
-        frontend="htmx-tailwind",
-        frontend_bundling="vite",
+        frontend=frontend,
         background_tasks="temporal",
         observability_level="full",
     )
     content = (project / ".devcontainer/devcontainer.json").read_text()
     config = json.loads(content)
-    assert 6379 in config["forwardPorts"]
-    assert 5173 in config["forwardPorts"]
-    assert 7233 in config["forwardPorts"]
-    assert 16686 in config["forwardPorts"]
+    services = yaml.safe_load((project / "docker-compose.yml").read_text())["services"]
+
+    forwards = config["forwardPorts"]
+    assert {"redis:6379", dev_server, "temporal:7233", "jaeger:16686"} <= set(forwards)
+    for forward in forwards:
+        if forward != 8000:
+            name, port = forward.split(":")
+            assert any(p.endswith(f":{port}") for p in services[name]["ports"]), forward
+    assert set(config["portsAttributes"]) == {str(p) for p in forwards}
 
 
 def test_devcontainer_compose_override_is_valid_yaml(generate):
@@ -540,7 +762,7 @@ def test_answers_file_records_every_answer(generate, copier_answers, template_di
     assert set(copier_answers) <= set(answers)
 
 
-def test_generation_writes_uv_lockfile(template_dir, temp_dir):
+def test_generation_writes_uv_lockfile(template_dir, temp_dir, capfd):
     """The Docker build installs from uv.lock, so generation must create it."""
     from copier import run_copy
 
@@ -563,6 +785,7 @@ def test_generation_writes_uv_lockfile(template_dir, temp_dir):
 
     assert (dest / "uv.lock").is_file()
     assert "COPY pyproject.toml uv.lock ./" in (dest / "Dockerfile").read_text()
+    assert "does not have an extra" not in capfd.readouterr().err
 
 
 def test_compose_env_file_is_optional(generate):
@@ -582,6 +805,21 @@ def test_compose_db_volume_uses_postgres_18_layout(generate):
     project = generate()
     compose = yaml.safe_load((project / "docker-compose.yml").read_text())
     assert compose["services"]["db"]["volumes"] == ["postgres_data:/var/lib/postgresql"]
+
+
+@pytest.mark.parametrize("frontend,dev_server", [("htmx-tailwind", "vite"), ("nextjs", "nextjs")])
+def test_compose_services_publish_on_localhost(generate, frontend, dev_server):
+    """Docker publishes ports on every interface by default, past host firewalls, so every
+    service, such as Postgres (committed password), Redis (no password), Mailpit
+    (password-reset links) and the DEBUG app, must publish on 127.0.0.1 only."""
+    project = generate(frontend=frontend, background_tasks="both", observability_level="full")
+    services = yaml.safe_load((project / "docker-compose.yml").read_text())["services"]
+    published = {name: svc["ports"] for name, svc in services.items() if "ports" in svc}
+
+    assert {"web", "db", "redis", "mailpit", dev_server, "temporal", "jaeger"} <= set(published)
+    for name, ports in published.items():
+        for port in ports:
+            assert port.startswith("127.0.0.1:"), f"{name} publishes {port} on all interfaces"
 
 
 def test_devcontainer_installs_dev_extras(generate):
@@ -604,10 +842,10 @@ def test_devcontainer_interpreter_path(generate, dependency_manager):
 
 def test_devcontainer_project_name_with_special_chars(generate):
     """Test that project_name with quotes/special chars produces valid JSON."""
-    project = generate(project_name='My "Awesome" Project')
+    project = generate(project_name="Acme: O'Brien's Project")
     content = (project / ".devcontainer/devcontainer.json").read_text()
     config = json.loads(content)
-    assert config["name"] == 'My "Awesome" Project'
+    assert config["name"] == "Acme: O'Brien's Project"
 
 
 # License Tests
@@ -680,6 +918,19 @@ def test_git_repository_url_is_rendered(generate):
     project = generate(git_repository_url=url)
 
     assert url in (project / "README.md").read_text()
+    assert f"({url}/issues)" in (project / "CONTRIBUTING.md").read_text()
+    assert f"[0.1.0]: {url}/releases/tag/v0.1.0" in (project / "CHANGELOG.md").read_text()
+
+
+@pytest.mark.parametrize("url", ["", "git@github.com:acme/widget.git"])
+def test_repository_links_omitted_without_web_url(generate, url):
+    """Links need an http(s) repository URL; author_name is not an account."""
+    project = generate(git_repository_url=url)
+
+    contributing = (project / "CONTRIBUTING.md").read_text()
+    assert "/issues)" not in contributing
+    assert "github.com/Test Author" not in contributing
+    assert "[0.1.0]:" not in (project / "CHANGELOG.md").read_text()
 
 
 @pytest.mark.parametrize(

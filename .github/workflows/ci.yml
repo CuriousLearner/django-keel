@@ -11,12 +11,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Code Quality
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -45,6 +50,8 @@ jobs:
         python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # boot test runs uv inside generated projects
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -75,14 +82,40 @@ jobs:
         continue-on-error: true
 
   test-generation:
-    name: Test Template Generation
+    name: Test Template Generation (${{ matrix.project-type }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        project-type: [saas, api, web-app, internal-tool]
+        include:
+          - project-type: saas
+            data: --data project_type=saas
+            stripe-mock: stripe/stripe-mock:latest
+          - project-type: api
+            data: --data project_type=api --data use_2fa=true
+          - project-type: web-app
+            data: --data project_type=web-app
+          - project-type: internal-tool
+            data: --data project_type=internal-tool
+          - project-type: all-options
+            data: --data-file .github/all-options.yml
+            stripe-mock: stripe/stripe-mock:v0.205.0
+          - project-type: other-options
+            dependency-manager: poetry
+            data: --data-file .github/other-options.yml
+            stripe-mock: stripe/stripe-mock:latest
+    services:
+      stripe-mock:
+        # The newest API shows what Stripe removes, in basic mode (other-options) and advanced (saas).
+        # all-options has the version that dj-stripe 2.11 sends: v0.205.0 is 2026-08-26.dahlia.
+        # No image starts no service.
+        image: ${{ matrix.stripe-mock }}
+        ports:
+          - 12111:12111
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -97,6 +130,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install 'copier>=9.19.1,<10'
 
+      - name: Install Poetry
+        if: matrix.dependency-manager == 'poetry'
+        run: uv tool install poetry==2.2.1  # same version as the generated Dockerfile
+
       - name: Generate ${{ matrix.project-type }} project
         run: |
           PROJECT_SLUG=$(echo "test_${{ matrix.project-type }}" | sed 's/-/_/g')
@@ -106,8 +143,7 @@ jobs:
             --data project_description="A test project for ${{ matrix.project-type }}" \
             --data author_name="Django Keel CI" \
             --data author_email="ci@django-keel.test" \
-            --data project_type=${{ matrix.project-type }} \
-            --data use_2fa=${{ matrix.project-type == 'api' }} \
+            ${{ matrix.data }} \
             --defaults \
             --trust
 
@@ -144,22 +180,23 @@ jobs:
       - name: Install generated project
         run: |
           cd ../test_${{ matrix.project-type }}
-          uv sync --all-extras
+          ${{ matrix.dependency-manager == 'poetry' && 'poetry install' || 'uv sync --all-extras' }}
 
       - name: Lint generated project (ruff + ty)
         run: |
           cd ../test_${{ matrix.project-type }}
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run ty check
+          ${{ matrix.dependency-manager || 'uv' }} run ruff check .
+          ${{ matrix.dependency-manager || 'uv' }} run ruff format --check .
+          ${{ matrix.dependency-manager || 'uv' }} run ty check
 
       - name: Run generated project's test suite
         env:
           DJANGO_SETTINGS_MODULE: config.settings.test
           SECRET_KEY: ci-not-a-real-secret
+          STRIPE_MOCK_URL: http://localhost:12111
         run: |
           cd ../test_${{ matrix.project-type }}
-          uv run pytest -q
+          ${{ matrix.dependency-manager || 'uv' }} run pytest -q
 
   test-production-image:
     name: Production Image (${{ matrix.project-type }}, ${{ matrix.dependency-manager }})
@@ -180,6 +217,8 @@ jobs:
             extra-data: --data use_channels=true --data cache=none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -242,15 +281,28 @@ jobs:
           # django-alive's health check queries the database
           curl -fsS --retry 30 --retry-all-errors --retry-delay 1 "${https[@]}" "$url/health/health/"
 
+          # Load balancer and orchestrator probes: plain HTTP, the instance address as Host
+          for path in /health/alive/ /health/health/; do
+            for host in 10.0.10.5:8000 localhost:8000; do
+              status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: $host" "$url$path")
+              echo "$path $host $status"
+              test "$status" = 200
+            done
+          done
+
           headers=$(curl -fsS -o /dev/null -D - "${https[@]}" "$url/health/health/")
           echo "$headers"
           grep -qi '^strict-transport-security: max-age=' <<<"$headers"
           grep -qi '^x-content-type-options: nosniff' <<<"$headers"
           grep -qi '^x-frame-options: deny' <<<"$headers"
 
-          redirect=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$url/health/health/")
+          # Every other page still redirects to HTTPS and rejects unknown hosts
+          redirect=$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$url/admin/login/")
           echo "$redirect"
-          test "$redirect" = "301 https://localhost:8000/health/health/"
+          test "$redirect" = "301 https://localhost:8000/admin/login/"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: 10.0.10.5:8000" "$url/admin/login/")
+          echo "unknown host $status"
+          test "$status" = 400
 
           # Static files are collected at build time and served by WhiteNoise
           assets=$(curl -fsS "${https[@]}" "$url${{ matrix.static-page }}" | grep -o '/static/[^"]*')
@@ -286,6 +338,8 @@ jobs:
             django-version: "6.0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -325,6 +379,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -346,6 +402,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Check for secrets
@@ -368,6 +425,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0  # Need full history for git-revision-date plugin
 
       - name: Set up Python
@@ -395,6 +453,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

@@ -1,0 +1,23 @@
+"""Gunicorn settings, read from the directory Gunicorn starts in."""
+import os
+import shutil
+import tempfile
+
+# Each worker keeps its own metrics; prometheus_client's multiprocess mode adds them up
+# from files in this directory. Workers read it when they import prometheus_client, so it
+# is set here, before any worker starts, and a new directory leaves out earlier runs.
+# shortcut: a HUP reload re-reads this file and leaves the previous directory behind;
+# reuse it here if you reload Gunicorn with HUP
+os.environ["PROMETHEUS_MULTIPROC_DIR"] = tempfile.mkdtemp(prefix="prometheus-")
+
+
+def child_exit(server, worker):
+    """Drop the exited worker's live gauges from the totals."""
+    from prometheus_client import multiprocess
+
+    multiprocess.mark_process_dead(worker.pid)
+
+
+def on_exit(server):
+    """Remove this run's metrics files."""
+    shutil.rmtree(os.environ["PROMETHEUS_MULTIPROC_DIR"], ignore_errors=True)

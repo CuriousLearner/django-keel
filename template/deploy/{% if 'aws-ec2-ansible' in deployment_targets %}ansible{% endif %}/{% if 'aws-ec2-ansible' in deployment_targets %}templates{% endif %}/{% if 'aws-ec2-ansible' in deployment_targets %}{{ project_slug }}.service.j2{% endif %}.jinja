@@ -3,26 +3,22 @@ Description={{ project_name }} {% if use_channels %}Daphne{% else %}Gunicorn{% e
 After=network.target
 
 [Service]
+{% if use_channels -%}
+# Daphne never reports readiness to systemd, so the unit is ready once it starts
+Type=exec
+{% else -%}
 Type=notify
-{% raw %}
+{% endif -%}
+{% raw -%}
 User={{ app_user }}
 Group={{ app_user }}
 WorkingDirectory={{ app_dir }}
-{% endraw %}
-{% if dependency_manager == 'uv' -%}
-Environment="PATH={% raw %}{{ app_user_home }}{% endraw %}/.cargo/bin:/usr/bin:/bin"
+EnvironmentFile=/etc/{{ app_name }}.env
+{% endraw -%}
 {% if use_channels -%}
-ExecStart={% raw %}{{ app_user_home }}{% endraw %}/.cargo/bin/uv run daphne -b 127.0.0.1 -p 8000 config.asgi:application
+ExecStart={% raw %}{{ app_dir }}{% endraw %}/.venv/bin/daphne -b 127.0.0.1 -p 8000 config.asgi:application
 {% else -%}
-ExecStart={% raw %}{{ app_user_home }}{% endraw %}/.cargo/bin/uv run gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 4
-{% endif -%}
-{% else -%}
-Environment="PATH={% raw %}{{ app_user_home }}{% endraw %}/.local/bin:{% raw %}{{ app_dir }}{% endraw %}/.venv/bin:/usr/bin:/bin"
-{% if use_channels -%}
-ExecStart={% raw %}{{ app_user_home }}{% endraw %}/.local/bin/poetry run daphne -b 127.0.0.1 -p 8000 config.asgi:application
-{% else -%}
-ExecStart={% raw %}{{ app_user_home }}{% endraw %}/.local/bin/poetry run gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 4
-{% endif -%}
+ExecStart={% raw %}{{ app_dir }}{% endraw %}/.venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 4
 {% endif -%}
 Restart=always
 RestartSec=10

@@ -1,17 +1,7 @@
-apiVersion: v1
-kind: Secret
-metadata:
-  name: {{ project_slug | replace("_", "-") }}-pg-credentials
-type: kubernetes.io/basic-auth
-stringData:
-  username: {{ project_slug | replace("_", "-") }}_user
-  password: changeme
-
----
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: {{ project_slug | replace("_", "-") }}-pg
+  name: {{ project_slug_dns }}-pg
 spec:
   instances: 3
   imageName: ghcr.io/cloudnative-pg/postgresql:18
@@ -25,11 +15,11 @@ spec:
       shared_buffers: "256MB"
 
   bootstrap:
+    # No `secret`, so the operator generates {{ project_slug_dns }}-pg-app, which the app reads DATABASE_URL from
     initdb:
-      database: {{ project_slug | replace("_", "-") }}_db
-      owner: {{ project_slug | replace("_", "-") }}_user
-      secret:
-        name: {{ project_slug | replace("_", "-") }}-pg-credentials
+      # Don't rename these once the cluster exists: the operator checks the app Secret's user against owner
+      database: {{ project_slug_dns }}_db
+      owner: {{ project_slug_dns }}_user
 
   monitoring:
     enablePodMonitor: true

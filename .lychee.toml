@@ -4,14 +4,13 @@
 exclude = [
     'http://localhost:*',
     'http://127.0.0.1:*',
-    # StackOverflow returns 403 to automated link checkers
-    'https://stackoverflow.com/.*',
 ]
 
-# Accept success and redirect codes. 429 and 503 mean the server is busy, not
-# that the link is broken; lychee 0.24 does not retry a 503, so a single one
-# from github.com would otherwise fail the build.
-accept = [200, 204, 206, 301, 302, 307, 308, 429, 503]
+# Accept success and redirect codes, and answers that say nothing about the page.
+# 403 and 405 are how some sites refuse automated requests, at times and from some
+# networks only (AWS, Render, Stack Overflow, opensource.org). 429 and 503 mean the
+# server is busy, and lychee 0.24 does not retry a 503. A missing page is a 404.
+accept = [200, 204, 206, 301, 302, 307, 308, 403, 405, 429, 503]
 
 # Retry failed requests, and give slow external sites room before treating a
 # request as failed, so a transient timeout does not fail the docs build.

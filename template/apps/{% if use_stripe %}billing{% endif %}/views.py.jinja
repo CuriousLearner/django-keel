@@ -20,8 +20,14 @@ from djstripe.models import Customer, Subscription, Price, Product
 from .models import PlanConfiguration
 from .utils import (
     create_checkout_session,
+    get_subscription_metadata,
     get_customer_portal_url,
     get_active_subscription,
+    get_period_end,
+    {% if use_teams -%}
+    get_billable_teams,
+    get_team_subscription,
+    {% endif -%}
 )
 {% endif -%}
 
@@ -48,9 +54,12 @@ class PricingView(TemplateView):
 
         # Get user's current subscription if authenticated
         if self.request.user.is_authenticated:
+            {% if use_teams and stripe_mode == 'advanced' -%}
+            context["teams"] = get_billable_teams(self.request.user)
+            {% endif -%}
             {% if stripe_mode == 'advanced' -%}
             context["current_subscription"] = get_active_subscription(self.request.user)
-            {% else -%}
+            {%- else -%}
             try:
                 stripe_customer = StripeCustomer.objects.get(user=self.request.user)
                 context["current_subscription"] = stripe_customer.subscriptions.filter(
@@ -58,7 +67,7 @@ class PricingView(TemplateView):
                 ).first()
             except StripeCustomer.DoesNotExist:
                 context["current_subscription"] = None
-            {% endif -%}
+            {%- endif %}
 
         return context
 
@@ -66,12 +75,42 @@ class PricingView(TemplateView):
 class CheckoutView(LoginRequiredMixin, View):
     """Create a checkout session and redirect to Stripe."""
 
+    def get(self, request, *args, **kwargs):
+        """Signing in to subscribe leads back here, without the plan the visitor had picked."""
+        return redirect("billing:pricing")
+
     def post(self, request, *args, **kwargs):
         price_id = request.POST.get("price_id")
 
-        if not price_id:
+        # Only a price the pricing page offers, never a retired or unlisted one.
+        {% if stripe_mode == 'advanced' -%}
+        listed = PlanConfiguration.objects.filter(is_active=True, stripe_price__id=price_id).exists()
+        {%- else -%}
+        listed = any(
+            plan.get("price_id") == price_id
+            for plan in getattr(settings, "STRIPE_PRICING_PLANS", [])
+        )
+        {%- endif %}
+        if not price_id or not listed:
             messages.error(request, _("Invalid price selected."))
             return redirect("billing:pricing")
+        {%- if not (use_teams and stripe_mode == 'advanced') %}
+
+        # A second subscription would bill twice, and this app only shows or cancels the first,
+        # so until it has ended the customer manages it, or fixes its payment, in the portal.
+        {% if stripe_mode == 'advanced' -%}
+        subscriptions = Subscription.objects.filter(
+            customer__subscriber=request.user, livemode=settings.STRIPE_LIVE_MODE
+        ).exclude(stripe_data__status__in=["canceled", "incomplete_expired"])
+        {%- else -%}
+        subscriptions = Subscription.objects.filter(customer__user=request.user).exclude(
+            status__in=["canceled", "incomplete_expired"]
+        )
+        {%- endif %}
+        if subscriptions.exists():
+            messages.info(request, _("You already have a subscription."))
+            return redirect("billing:customer_portal")
+        {%- endif %}
 
         # Build URLs
         success_url = request.build_absolute_uri(
@@ -81,10 +120,21 @@ class CheckoutView(LoginRequiredMixin, View):
 
         # Create metadata for checkout session
         metadata = {}
-        {% if use_teams -%}
+        {% if use_teams and stripe_mode == 'advanced' -%}
+        # The webhook links the subscription to this team, so only its owner may pick it.
         team_id = request.POST.get("team_id")
-        if team_id:
-            metadata["team_id"] = team_id
+        team = next((t for t in get_billable_teams(request.user) if str(t.pk) == team_id), None)
+        if team is None:
+            messages.error(request, _("Choose a team you own to subscribe."))
+            return redirect("billing:pricing")
+        # A second subscription would replace the first on the team, leaving it billing unlinked,
+        # so until it has ended the owner manages it, or fixes its payment, in the portal.
+        # shortcut: two checkouts opened before either is paid both get through; refuse the
+        # second in the checkout.session.completed handler if that happens in practice.
+        if get_team_subscription(team):
+            messages.info(request, _("This team already has a subscription."))
+            return redirect("billing:customer_portal")
+        metadata["team_id"] = team_id
         {% endif -%}
 
         # Create checkout session
@@ -94,6 +144,10 @@ class CheckoutView(LoginRequiredMixin, View):
             success_url=success_url,
             cancel_url=cancel_url,
             metadata=metadata,
+            {% if use_teams and stripe_mode == 'advanced' -%}
+            # One seat per active member; the teams signal keeps it in step as members change.
+            quantity=team.get_member_count(),
+            {% endif -%}
         )
 
         if not session:
@@ -142,6 +196,15 @@ class CustomerPortalView(LoginRequiredMixin, View):
         return redirect(portal_url)
 
 
+{% if stripe_mode == 'basic' -%}
+def get_shown_subscription(user):
+    """Get the subscription the page shows, which is the one its button cancels."""
+    return Subscription.objects.filter(
+        customer__user=user, status__in=["active", "trialing", "past_due"]
+    ).first()
+
+
+{% endif -%}
 class SubscriptionView(LoginRequiredMixin, TemplateView):
     """View user's subscription details."""
 
@@ -151,33 +214,19 @@ class SubscriptionView(LoginRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
 
         {% if stripe_mode == 'basic' -%}
-        try:
-            stripe_customer = StripeCustomer.objects.get(user=self.request.user)
-            subscriptions = stripe_customer.subscriptions.filter(
-                status__in=["active", "trialing", "past_due"]
-            )
-            context["subscription"] = subscriptions.first()
-        except StripeCustomer.DoesNotExist:
-            context["subscription"] = None
+        context["subscription"] = get_shown_subscription(self.request.user)
         {% else -%}
         subscription = get_active_subscription(self.request.user)
         context["subscription"] = subscription
 
         # Get plan details
-        if subscription and hasattr(subscription, "subscription_metadata"):
-            context["features"] = subscription.subscription_metadata.features
-            context["usage"] = subscription.subscription_metadata.current_usage
-            context["limits"] = subscription.subscription_metadata.usage_limits
-
-        # Get plan configuration
-        if subscription and subscription.plan:
-            try:
-                plan_config = PlanConfiguration.objects.get(
-                    stripe_product=subscription.plan.product
-                )
-                context["plan_config"] = plan_config
-            except PlanConfiguration.DoesNotExist:
-                pass
+        if subscription:
+            context["period_end"] = get_period_end(subscription)
+            metadata = get_subscription_metadata(subscription)
+            context["plan_config"] = metadata.plan_config
+            context["features"] = metadata.get_features()
+            context["usage"] = metadata.current_usage
+            context["limits"] = metadata.get_limits()
         {% endif -%}
 
         return context
@@ -188,29 +237,16 @@ class CancelSubscriptionView(LoginRequiredMixin, View):
     """Cancel user's subscription."""
 
     def post(self, request, *args, **kwargs):
-        try:
-            stripe_customer = StripeCustomer.objects.get(user=request.user)
-            subscription = stripe_customer.subscriptions.filter(
-                status__in=["active", "trialing"]
-            ).first()
-
-            if not subscription:
-                messages.error(request, _("No active subscription found."))
-                return redirect("billing:subscription")
-
-            # Cancel subscription
-            result = cancel_subscription(subscription.stripe_subscription_id)
-
-            if result:
-                messages.success(
-                    request,
-                    _("Your subscription has been canceled and will end at the current billing period.")
-                )
-            else:
-                messages.error(request, _("Unable to cancel subscription."))
-
-        except StripeCustomer.DoesNotExist:
-            messages.error(request, _("No customer account found."))
+        subscription = get_shown_subscription(request.user)
+        if not subscription:
+            messages.error(request, _("No active subscription found."))
+        elif cancel_subscription(subscription.stripe_subscription_id):
+            messages.success(
+                request,
+                _("Your subscription has been canceled and will end at the current billing period.")
+            )
+        else:
+            messages.error(request, _("Unable to cancel subscription."))
 
         return redirect("billing:subscription")
 {% endif -%}
@@ -223,14 +259,14 @@ class UsageStatsView(LoginRequiredMixin, View):
     def get(self, request, *args, **kwargs):
         subscription = get_active_subscription(request.user)
 
-        if not subscription or not hasattr(subscription, "subscription_metadata"):
+        if not subscription:
             return JsonResponse({"error": "No subscription found"}, status=404)
 
-        metadata = subscription.subscription_metadata
+        metadata = get_subscription_metadata(subscription)
 
         # Build usage stats
         stats = {}
-        for metric, limit in metadata.usage_limits.items():
+        for metric, limit in metadata.get_limits().items():
             current = metadata.current_usage.get(metric, 0)
             stats[metric] = {
                 "current": current,
@@ -240,44 +276,4 @@ class UsageStatsView(LoginRequiredMixin, View):
             }
 
         return JsonResponse({"stats": stats})
-
-
-class UpdateUsageView(LoginRequiredMixin, View):
-    """Update usage (internal API for recording usage)."""
-
-    def post(self, request, *args, **kwargs):
-        from .utils import record_usage
-
-        metric = request.POST.get("metric")
-        quantity = request.POST.get("quantity")
-
-        if not metric or not quantity:
-            return JsonResponse({"error": "Missing parameters"}, status=400)
-
-        try:
-            quantity = int(quantity)
-        except ValueError:
-            return JsonResponse({"error": "Invalid quantity"}, status=400)
-
-        subscription = get_active_subscription(request.user)
-
-        if not subscription:
-            return JsonResponse({"error": "No active subscription"}, status=404)
-
-        # Record usage
-        usage = record_usage(subscription, metric, quantity)
-
-        # Update current usage in metadata
-        if hasattr(subscription, "subscription_metadata"):
-            metadata = subscription.subscription_metadata
-            current = metadata.current_usage.get(metric, 0)
-            metadata.current_usage[metric] = current + quantity
-            metadata.save()
-
-        return JsonResponse({
-            "success": True,
-            "usage_id": usage.id,
-            "metric": metric,
-            "quantity": quantity,
-        })
 {% endif -%}

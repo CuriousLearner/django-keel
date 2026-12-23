@@ -22,7 +22,7 @@ AWS ECS Fargate provides serverless container deployment with:
 
 ## Quick Start
 
-You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, builds and pushes the image, and runs Terraform for you. The steps below show the manual flow.
+You can run everything with the generated `deploy/ecs/deploy.sh` script, which checks dependencies, runs Terraform, builds and pushes the image, runs the migrations and starts the services for you. The steps below show the manual flow. Before you run a `terraform` command from this page on an environment the script manages, put its workspace in front, as "Environment-Specific Deployments" in the generated `deploy/ecs/README.md` shows.
 
 ### 1. Configure Terraform Variables
 
@@ -35,7 +35,7 @@ Edit `terraform.tfvars`:
 
 ```hcl
 # Project Configuration
-project_name = "your-project"
+project_name = "your-project"  # lowercase letters, digits and hyphens: AWS names reject underscores
 environment  = "production"
 aws_region   = "us-east-1"
 
@@ -102,7 +102,15 @@ terraform apply
 
 Type `yes` to confirm. Deployment takes ~10 minutes.
 
-Your app will be available at the ALB DNS name (output after apply).
+The new ECR repository is empty, so the services have no image to run yet. ECS stops starting tasks for the web service after a few failures, until step 5 updates it.
+
+### 5. Start the App
+
+1. [Build and push the image](#1-build-and-push-image) from the project root.
+2. [Run the migrations](#database-migrations).
+3. [Update the service](#2-update-ecs-service).
+
+Your app is then available at the ALB DNS name (`terraform -chdir=deploy/ecs/terraform output alb_dns_name`, from the project root).
 
 ## Architecture
 
@@ -176,13 +184,13 @@ The configuration is a set of flat `.tf` files (no modules):
 
 - Application Load Balancer
 - Target group (ECS tasks)
-- Health checks (`/health/`)
+- Health checks (`/health/alive/`)
 - HTTPS listener when a custom domain is configured
 - HTTP → HTTPS redirect
 
 ## Environment Variables
 
-Sensitive values are set in `terraform.tfvars` and stored in AWS Secrets Manager (`security.tf`). The task definitions inject `django_secret_key` (as `DJANGO_SECRET_KEY`) and the database URL (as `DATABASE_URL`). The `sentry_dsn` and `stripe_secret_key` secrets are created in Secrets Manager but are not wired into the task definitions by default; add them to the task's `secrets` in `ecs.tf` if your app needs them. Non-sensitive settings are passed as plain environment variables from tfvars: `allowed_hosts` as `DJANGO_ALLOWED_HOSTS` and `django_debug` as `DEBUG`. These names match what `config/settings` reads.
+Sensitive values are set in `terraform.tfvars` and stored in AWS Secrets Manager (`security.tf`). Every task definition injects `django_secret_key` (as `DJANGO_SECRET_KEY`) and the database URL (as `DATABASE_URL`), plus, when set, `sentry_dsn` (as `SENTRY_DSN`), `stripe_secret_key` (as `STRIPE_TEST_SECRET_KEY`, or `STRIPE_LIVE_SECRET_KEY` when `stripe_live_mode = true`) and, with basic Stripe, `stripe_webhook_secret` (as `STRIPE_WEBHOOK_SECRET`). Non-sensitive settings are passed as plain environment variables: `allowed_hosts` as `DJANGO_ALLOWED_HOSTS`, `django_debug` as `DEBUG`, `stripe_live_mode` as `STRIPE_LIVE_MODE`, `stripe_publishable_key` as the matching `STRIPE_*_PUBLIC_KEY`, and `environment` as `SENTRY_ENVIRONMENT`. When Redis is enabled (the Redis cache, or Celery, which uses it as its broker), every task also gets `REDIS_URL` and, with Celery, `CELERY_BROKER_URL`. These names match what `config/settings` reads.
 
 ## Deploying Updates
 
@@ -194,32 +202,28 @@ aws ecr get-login-password --region us-east-1 | \
   docker login --username AWS --password-stdin \
   123456789.dkr.ecr.us-east-1.amazonaws.com
 
-# Build image
-docker build -t your-project:latest .
+# Build image for x86-64, which the tasks run on
+docker build --platform linux/amd64 -t your-project:latest .
 
 # Tag for ECR
 docker tag your-project:latest \
-  123456789.dkr.ecr.us-east-1.amazonaws.com/your-project:latest
+  123456789.dkr.ecr.us-east-1.amazonaws.com/your-project-production:latest
 
 # Push
-docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/your-project:latest
+docker push 123456789.dkr.ecr.us-east-1.amazonaws.com/your-project-production:latest
 ```
 
 ### 2. Update ECS Service
 
 ```bash
-# ECS automatically detects new image
+# Start new tasks, which pull the new image and get the newest settings from Terraform.
+# With Celery, repeat this with your-project-production-celery-worker and then with
+# your-project-production-celery-beat, as both the service and the task definition.
 aws ecs update-service \
   --cluster your-project-production-cluster \
   --service your-project-production-app \
+  --task-definition your-project-production-app \
   --force-new-deployment
-```
-
-Or use Terraform directly (flat config, no modules):
-
-```bash
-cd deploy/ecs/terraform
-terraform apply
 ```
 
 ## Auto-Scaling
@@ -237,31 +241,7 @@ max_capacity  = 10
 
 ## Database Migrations
 
-Run migrations before deploying new tasks:
-
-```bash
-# Option 1: ECS Exec into running task
-aws ecs execute-command \
-  --cluster your-project-production-cluster \
-  --task <task-id> \
-  --container your-project \
-  --command "python manage.py migrate" \
-  --interactive
-
-# Option 2: Run the dedicated migrate task (it already runs
-# `python manage.py migrate --noinput` — no command override needed).
-# Terraform exposes this task-definition name as the `ecs_migrate_task_definition` output.
-aws ecs run-task \
-  --cluster your-project-production-cluster \
-  --task-definition your-project-production-migrate \
-  --launch-type FARGATE \
-  --network-configuration '{
-    "awsvpcConfiguration": {
-      "subnets": ["subnet-abc123"],
-      "securityGroups": ["sg-abc123"]
-    }
-  }'
-```
+Run migrations before deploying new tasks. The generated `deploy/ecs/README.md` has the commands under "Manual Execution". They look up the subnets and the security group, run the `your-project-production-migrate` task, wait for it and print its exit code, which must be 0.
 
 ## Background Workers (Celery)
 
@@ -281,8 +261,8 @@ This creates a separate Fargate service running `celery -A config worker` using 
 View logs:
 
 ```bash
-# All tasks share one log group; streams are prefixed per task
-# (app, celery-worker, celery-beat, migrate)
+# All tasks share one log group. Streams are prefixed per task:
+# app, celery-worker, celery-beat, migrate
 aws logs tail /ecs/your-project-production --follow
 
 # Filter to just the celery worker streams
@@ -305,11 +285,11 @@ Terraform creates alarms for:
 
 ## Custom Domain
 
-HTTPS is only available with a custom domain. Set it in tfvars:
+HTTPS is only available with a custom domain. Without one, the app is served over plain HTTP on the ALB's DNS name: Terraform adds that host to `DJANGO_ALLOWED_HOSTS` and turns off Django's HTTPS redirect. Production session and CSRF cookies are HTTPS-only, so sign-in needs the custom domain. Set it in `terraform.tfvars` (`<environment>.tfvars` with `deploy.sh`), and replace the lines that are already there:
 
 ```hcl
-# terraform.tfvars
 domain_name     = "yourdomain.com"
+allowed_hosts   = "yourdomain.com,www.yourdomain.com"
 create_dns_zone = true   # Let Terraform manage a Route53 hosted zone
 ```
 
@@ -317,7 +297,15 @@ create_dns_zone = true   # Let Terraform manage a Route53 hosted zone
 terraform apply
 ```
 
-Terraform requests an ACM certificate and, when `create_dns_zone = true`, validates it automatically via Route53 and points DNS at the ALB. If your DNS lives elsewhere, set `create_dns_zone = false`, create the ACM validation records shown in the outputs at your DNS provider, and point your domain at the ALB:
+Terraform requests an ACM certificate, validates it through the new Route53 zone and points DNS at the ALB. It waits until the certificate is issued, and that needs the zone's nameservers at your domain registrar. Look them up in another terminal while it waits, with the zone ID that Terraform prints for `aws_route53_zone.main`:
+
+```bash
+aws route53 get-hosted-zone --id <zone-id> --query DelegationSet.NameServers --output text
+```
+
+Before you change the nameservers, copy the domain's other records, such as MX, into the new zone, or they stop working. If Terraform times out before the certificate is issued, run it again. Then [update the service](#2-update-ecs-service), because Terraform leaves running services on their old settings.
+
+If your DNS lives elsewhere, set `create_dns_zone = false`. The first `terraform apply` then stops with an error at the HTTPS listener, because the ALB takes only an issued certificate. Add the validation records from the ACM console at your DNS provider, wait until the certificate is issued, and run `terraform apply` again. Then update the service and point your domain at the ALB:
 
 ```
 CNAME yourdomain.com your-alb-123.us-east-1.elb.amazonaws.com
@@ -332,11 +320,11 @@ RDS automatic backups:
 - Automated snapshots daily
 - Point-in-time recovery available
 
-Manual snapshot:
+Manual snapshot (with `use_aurora_serverless = true`, snapshot the cluster with `aws rds create-db-cluster-snapshot --db-cluster-identifier your-project-production-aurora --db-cluster-snapshot-identifier <name>` instead):
 
 ```bash
 aws rds create-db-snapshot \
-  --db-instance-identifier your-project-db \
+  --db-instance-identifier your-project-production-postgres \
   --db-snapshot-identifier manual-backup-$(date +%Y%m%d)
 ```
 
@@ -386,7 +374,7 @@ aws logs tail /ecs/your-project-production --since 1h
 ```
 
 Common causes:
-- Health check failing (`/health/` endpoint)
+- Health check failing (`/health/alive/` endpoint)
 - Database connection issues
 - Missing environment variables
 - Out of memory (increase `container_memory`)
@@ -398,9 +386,10 @@ Common causes:
 aws ec2 describe-security-groups \
   --group-ids sg-abc123
 
-# Verify RDS is in same VPC
+# Verify RDS is in same VPC. With Aurora, which deploy.sh uses for production,
+# the instance is your-project-production-aurora-1
 aws rds describe-db-instances \
-  --db-instance-identifier your-project-db
+  --db-instance-identifier your-project-production-postgres
 ```
 
 ### High Costs
@@ -411,7 +400,7 @@ aws ce get-cost-and-usage \
   --time-period Start=2025-01-01,End=2025-01-31 \
   --granularity MONTHLY \
   --metrics BlendedCost \
-  --group-by Type=SERVICE
+  --group-by Type=DIMENSION,Key=SERVICE
 ```
 
 Check:

@@ -1,6 +1,15 @@
 """Tests for Stripe billing integration."""
+import hmac
+import json
+import time
+from datetime import UTC, datetime
+from hashlib import sha256
+from unittest.mock import patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+import stripe
+from django.test import Client, override_settings
+from django.urls import reverse
 
 
 # Stripe Configuration Tests
@@ -19,6 +28,29 @@ def test_stripe_webhook_secret_configured():
     from django.conf import settings
 
     assert hasattr(settings, "STRIPE_WEBHOOK_SECRET")
+
+
+# Subscription Cancellation Tests
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("status", ["active", "trialing", "past_due"])
+def test_cancel_subscription_keeps_the_paid_period(client, user, subscription, status):
+    """Canceling asks Stripe to end the subscription at the period end, not immediately."""
+    from django.urls import reverse
+
+    subscription.status = status
+    subscription.save()
+    client.force_login(user)
+    with patch("stripe.Subscription.modify") as modify:
+        response = client.post(reverse("billing:cancel_subscription"))
+
+    assert response.status_code == 302
+    assert response.url == reverse("billing:subscription")
+    modify.assert_called_once_with("sub_test123", cancel_at_period_end=True)
+    # It keeps its status until Stripe's customer.subscription.deleted event at the period end.
+    subscription.refresh_from_db()
+    assert subscription.status == status
 
 
 # Stripe Customer Model Tests
@@ -78,173 +110,123 @@ def test_user_can_have_only_one_stripe_customer(user):
         )
 
 
-# Stripe Customer Creation Tests
-
-
-@pytest.mark.django_db
-@patch("stripe.Customer.create")
-def test_create_stripe_customer_on_signup(mock_create, user):
-    """Test that Stripe customer is created on user signup."""
-    mock_create.return_value = MagicMock(id="cus_test123")
-
-    from apps.billing.models import StripeCustomer
-
-    # Simulate customer creation
-    customer = StripeCustomer.objects.create(
-        user=user,
-        stripe_customer_id="cus_test123"
-    )
-
-    assert customer.stripe_customer_id == "cus_test123"
-
-
-# Subscription Model Tests
-
-
-@pytest.mark.django_db
-def test_subscription_model_exists():
-    """Test that Subscription model exists if defined."""
-    try:
-        from apps.billing.models import Subscription
-        assert Subscription is not None
-    except ImportError:
-        pytest.skip("Subscription model not defined")
-
-
 # Webhook Tests
 
+WEBHOOK_SECRET = "whsec_test"
+JAN_1 = datetime(2026, 1, 1, tzinfo=UTC)
+FEB_1 = datetime(2026, 2, 1, tzinfo=UTC)
 
-@pytest.mark.django_db
-@patch("stripe.Webhook.construct_event")
-def test_stripe_webhook_endpoint_exists(mock_construct, api_client):
-    """Test that Stripe webhook endpoint is configured."""
-    mock_construct.return_value = {
-        "type": "customer.created",
-        "data": {"object": {"id": "cus_test123"}}
+
+def stripe_subscription(status):
+    """A subscription as current Stripe API versions send it, with the billing period on the item."""
+    return {
+        "id": "sub_test123",
+        "object": "subscription",
+        "customer": "cus_test123",
+        "status": status,
+        "items": {
+            "object": "list",
+            "data": [
+                {
+                    "id": "si_test123",
+                    "object": "subscription_item",
+                    "current_period_start": int(JAN_1.timestamp()),
+                    "current_period_end": int(FEB_1.timestamp()),
+                    "price": {"id": "price_test123", "object": "price", "nickname": "Pro"},
+                }
+            ],
+        },
     }
 
-    response = api_client.post(
-        "/billing/webhook/",
-        data={},
-        HTTP_STRIPE_SIGNATURE="test_signature"
-    )
 
-    # Endpoint should exist (200 or 400, not 404)
-    assert response.status_code in [200, 400, 403, 404]
+def stripe_returns(status):
+    """Patch the Stripe API to report the subscription in the given status."""
+    current = stripe.Subscription.construct_from(stripe_subscription(status), "sk_test")
+    return patch("stripe.Subscription.retrieve", return_value=current)
+
+
+def post_event(client, event_type, subscription, secret=WEBHOOK_SECRET):
+    """Post an event to the webhook view, signed the way Stripe signs it."""
+    payload = json.dumps(
+        {"id": "evt_test123", "object": "event", "type": event_type, "data": {"object": subscription}}
+    )
+    timestamp = int(time.time())
+    signature = hmac.new(secret.encode(), f"{timestamp}.{payload}".encode(), sha256).hexdigest()
+    with override_settings(STRIPE_WEBHOOK_SECRET=WEBHOOK_SECRET):
+        return client.post(
+            reverse("billing:stripe_webhook"),
+            payload,
+            content_type="application/json",
+            HTTP_STRIPE_SIGNATURE=f"t={timestamp},v1={signature}",
+        )
 
 
 @pytest.mark.django_db
-def test_webhook_signature_verification():
-    """Test that webhook signature verification is implemented."""
-    import stripe
+def test_subscription_created_event_stores_subscription(client, stripe_customer):
+    """A customer.subscription.created event stores the subscription and its billing period."""
+    with stripe_returns("active") as retrieve:
+        response = post_event(client, "customer.subscription.created", stripe_subscription("active"))
 
-    # Signature verification function should be available
-    assert hasattr(stripe.Webhook, "construct_event")
-
-
-# Payment Intent Tests
-
-
-@pytest.mark.django_db
-@patch("stripe.PaymentIntent.create")
-def test_create_payment_intent(mock_create, user):
-    """Test creating a payment intent."""
-    mock_create.return_value = MagicMock(
-        id="pi_test123",
-        client_secret="secret_123"
-    )
-
-    import stripe
-    payment_intent = stripe.PaymentIntent.create(
-        amount=1000,
-        currency="usd",
-    )
-
-    assert payment_intent.id == "pi_test123"
-    assert payment_intent.client_secret == "secret_123"
-
-
-# Checkout Session Tests
+    assert response.status_code == 200
+    assert retrieve.call_args.args == ("sub_test123",)
+    subscription = stripe_customer.subscriptions.get(stripe_subscription_id="sub_test123")
+    assert subscription.status == "active"
+    assert subscription.plan_name == "Pro"
+    assert subscription.current_period_start == JAN_1
+    assert subscription.current_period_end == FEB_1
 
 
 @pytest.mark.django_db
-@patch("stripe.checkout.Session.create")
-def test_create_checkout_session(mock_create, user):
-    """Test creating a checkout session."""
-    mock_create.return_value = MagicMock(
-        id="cs_test123",
-        url="https://checkout.stripe.com/test"
-    )
+@pytest.mark.parametrize(
+    "deliveries",
+    [
+        [("created", "incomplete"), ("updated", "active")],
+        [("updated", "active"), ("created", "active")],
+        [("deleted", "canceled"), ("updated", "canceled")],
+    ],
+    ids=["in-order", "updated-first", "stale-retry-after-deleted"],
+)
+def test_subscription_matches_stripe_in_any_delivery_order(client, stripe_customer, deliveries):
+    """Late, retried and out-of-order events leave the subscription in its current Stripe state."""
+    # Each event carries a snapshot from when it was sent; the API reports the current status.
+    snapshots = {"created": "incomplete", "updated": "active", "deleted": "canceled"}
+    for event, current in deliveries:
+        with stripe_returns(current):
+            snapshot = stripe_subscription(snapshots[event])
+            assert post_event(client, f"customer.subscription.{event}", snapshot).status_code == 200
 
-    import stripe
-    session = stripe.checkout.Session.create(
-        success_url="https://example.com/success",
-        cancel_url="https://example.com/cancel",
-        mode="payment",
-    )
-
-    assert session.id == "cs_test123"
-    assert session.url == "https://checkout.stripe.com/test"
-
-
-# Customer Portal Tests
-
-
-@pytest.mark.django_db
-@patch("stripe.billing_portal.Session.create")
-def test_create_customer_portal_session(mock_create, stripe_customer):
-    """Test creating customer portal session."""
-    mock_create.return_value = MagicMock(
-        url="https://billing.stripe.com/session/test"
-    )
-
-    import stripe
-    session = stripe.billing_portal.Session.create(
-        customer=stripe_customer.stripe_customer_id,
-        return_url="https://example.com/account",
-    )
-
-    assert session.url is not None
-
-
-# Price and Product Tests
+    assert stripe_customer.subscriptions.get().status == deliveries[-1][1]
 
 
 @pytest.mark.django_db
-def test_stripe_price_configuration():
-    """Test that Stripe prices are configured if defined."""
-    from django.conf import settings
+def test_webhook_error_returns_500_so_stripe_retries(stripe_customer):
+    """An error such as Stripe being unreachable returns 500, so Stripe redelivers the event."""
+    client = Client(raise_request_exception=False)
+    unreachable = stripe.APIConnectionError("Stripe is unreachable")
+    with patch("stripe.Subscription.retrieve", side_effect=unreachable):
+        response = post_event(client, "customer.subscription.created", stripe_subscription("active"))
 
-    # Price IDs might be configured in settings
-    assert hasattr(settings, "STRIPE_PRICE_ID") or True
-
-
-# Error Handling Tests
-
-
-@pytest.mark.django_db
-def test_stripe_error_handling():
-    """Test that Stripe errors can be handled."""
-    import stripe
-
-    # Stripe error classes should be available
-    assert hasattr(stripe.error, "StripeError")
-    assert hasattr(stripe.error, "CardError")
-    assert hasattr(stripe.error, "InvalidRequestError")
-
-
-# Billing History Tests
+    assert response.status_code == 500
 
 
 @pytest.mark.django_db
-@patch("stripe.Invoice.list")
-def test_list_customer_invoices(mock_list, stripe_customer):
-    """Test listing customer invoices."""
-    mock_list.return_value = MagicMock(data=[])
+def test_event_for_unknown_customer_is_acknowledged(client):
+    """An event for a customer this app doesn't know returns 200, since retrying can't help."""
+    from apps.billing.models import Subscription
 
-    import stripe
-    invoices = stripe.Invoice.list(
-        customer=stripe_customer.stripe_customer_id
-    )
+    with stripe_returns("active") as retrieve:
+        response = post_event(client, "customer.subscription.created", stripe_subscription("active"))
 
-    assert invoices is not None
+    assert response.status_code == 200
+    assert not Subscription.objects.exists()
+    retrieve.assert_not_called()
+
+
+@pytest.mark.django_db
+def test_webhook_rejects_forged_event(client, stripe_customer):
+    """An event not signed with the webhook secret is refused and stores nothing."""
+    event = stripe_subscription("active")
+    response = post_event(client, "customer.subscription.created", event, secret="whsec_forged")
+
+    assert response.status_code == 400
+    assert not stripe_customer.subscriptions.exists()

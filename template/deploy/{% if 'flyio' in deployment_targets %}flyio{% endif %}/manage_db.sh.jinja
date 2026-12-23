@@ -12,10 +12,12 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Configuration
-APP_NAME="{{ project_slug }}"
+APP_NAME="{{ project_slug_dns }}"
 DB_APP_NAME="${APP_NAME}-db"
 BACKUP_DIR="./backups"
-TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
+
+# Stop the background fly proxy when a command fails
+trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
 
 # Functions
 print_status() {
@@ -65,13 +67,8 @@ list_databases() {
 get_connection_info() {
     print_status "Getting database connection information..."
 
-    # Get connection string
-    CONNECTION_URL=$(fly postgres connect -a "$DB_APP_NAME" --command "echo \$DATABASE_URL")
-
-    if [ -z "$CONNECTION_URL" ]; then
-        # Try alternative method
-        fly ssh console -a "$APP_NAME" -C "printenv DATABASE_URL"
-    fi
+    # The connection string is the app's DATABASE_URL secret
+    fly ssh console -a "$APP_NAME" -C "printenv DATABASE_URL"
 
     echo ""
     print_status "Connection Details:"
@@ -84,67 +81,67 @@ create_backup() {
     ensure_backup_dir
 
     local backup_name="${1:-backup}"
-    local backup_file="$BACKUP_DIR/${APP_NAME}_${backup_name}_${TIMESTAMP}.sql"
+    local backup_file="$BACKUP_DIR/${APP_NAME}_${backup_name}_$(date +%Y%m%d_%H%M%S).sql"
 
     print_status "Creating database backup..."
     print_status "Backup file: $backup_file"
 
-    # Method 1: Using Fly.io's built-in backup
-    print_status "Creating Fly.io snapshot..."
-    fly postgres backup create -a "$DB_APP_NAME"
-
-    # Method 2: Using pg_dump through proxy
-    if command -v pg_dump &> /dev/null; then
-        print_status "Creating local SQL backup..."
-
-        # Start proxy in background
-        fly proxy 15432:5432 -a "$DB_APP_NAME" &
-        local proxy_pid=$!
-        sleep 3
-
-        # Get credentials
-        local db_url=$(fly ssh console -a "$APP_NAME" -C "printenv DATABASE_URL" 2>/dev/null)
-
-        if [ -n "$db_url" ]; then
-            # Parse DATABASE_URL
-            local db_user=$(echo "$db_url" | sed -n 's/.*:\/\/\([^:]*\):.*/\1/p')
-            local db_pass=$(echo "$db_url" | sed -n 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/p')
-            local db_name=$(echo "$db_url" | sed -n 's/.*\/\([^?]*\).*/\1/p')
-
-            # Create backup
-            PGPASSWORD="$db_pass" pg_dump \
-                -h localhost \
-                -p 15432 \
-                -U "$db_user" \
-                -d "$db_name" \
-                --verbose \
-                --no-owner \
-                --no-privileges \
-                --if-exists \
-                --clean \
-                > "$backup_file"
-
-            # Compress backup
-            gzip "$backup_file"
-            backup_file="${backup_file}.gz"
-
-            print_status "Backup created: $backup_file"
-            print_status "Size: $(du -h "$backup_file" | cut -f1)"
-        else
-            print_warning "Could not create local backup - unable to get database URL"
-        fi
-
-        # Kill proxy
-        kill $proxy_pid 2>/dev/null || true
+    # fly postgres backup needs `fly postgres backup enable` and a 512MB primary, so dump with pg_dump
+    if ! command -v pg_dump &> /dev/null; then
+        print_error "pg_dump not found. Please install the PostgreSQL client tools"
     fi
 
+    print_status "Creating local SQL backup..."
+
+    # Start proxy in background
+    fly proxy 15432:5432 -a "$DB_APP_NAME" &
+    local proxy_pid=$!
+    sleep 3
+
+    # Get credentials
+    local db_url db_user db_pass db_name
+    db_url=$(fly ssh console -a "$APP_NAME" -C "printenv DATABASE_URL" 2>/dev/null) || true
+
+    if [ -n "$db_url" ]; then
+        # Parse DATABASE_URL
+        db_user=$(echo "$db_url" | sed -n 's/.*:\/\/\([^:]*\):.*/\1/p')
+        db_pass=$(echo "$db_url" | sed -n 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/p')
+        db_name=$(echo "$db_url" | sed -n 's/.*\/\([^?]*\).*/\1/p')
+
+        # Create backup
+        PGPASSWORD="$db_pass" pg_dump \
+            -h localhost \
+            -p 15432 \
+            -U "$db_user" \
+            -d "$db_name" \
+            --verbose \
+            --no-owner \
+            --no-privileges \
+            --if-exists \
+            --clean \
+            > "$backup_file" || { rm -f "$backup_file"; print_error "pg_dump failed; no backup was made"; }
+
+        # Compress backup
+        gzip "$backup_file"
+        backup_file="${backup_file}.gz"
+
+        print_status "Backup created: $backup_file"
+        print_status "Size: $(du -h "$backup_file" | cut -f1)"
+    fi
+
+    # Kill proxy
+    kill $proxy_pid 2>/dev/null || true
+
+    # reset_database flushes after this, so a missing backup must stop the script
+    [ -n "$db_url" ] || print_error "Could not create a backup: unable to get the database URL"
     print_status "Backup completed successfully"
 }
 
 # List backups
 list_backups() {
-    print_status "Fly.io snapshots:"
-    fly postgres backup list -a "$DB_APP_NAME"
+    print_status "Fly.io also snapshots the database volume daily; see them with:"
+    echo "  fly volumes list -a $DB_APP_NAME"
+    echo "  fly volumes snapshots list <volume id> -a $DB_APP_NAME"
 
     echo ""
     print_status "Local backups:"
@@ -171,16 +168,10 @@ restore_backup() {
     # List available backups
     list_backups
 
-    print_prompt "Enter backup ID for Fly.io snapshot or path for local backup:"
+    print_prompt "Enter the path of a local backup:"
     read -r backup_source
 
-    if [ -f "$backup_source" ] || [ -f "${backup_source}.gz" ]; then
-        # Local backup restore
-        restore_local_backup "$backup_source"
-    else
-        # Fly.io snapshot restore
-        restore_fly_backup "$backup_source"
-    fi
+    restore_local_backup "$backup_source"
 }
 
 # Restore from local backup
@@ -193,6 +184,14 @@ restore_local_backup() {
 
     if [ ! -f "$backup_file" ]; then
         print_error "Backup file not found: $backup_file"
+    fi
+
+    # A file cut short can still be valid SQL, so look for pg_dump's closing line before
+    # dropping anything. gunzip -cf passes an uncompressed file through unchanged.
+    local ending
+    ending=$(gunzip -cf "$backup_file" | tail -n 10) || print_error "Could not read $backup_file"
+    if ! grep -q '^-- PostgreSQL database dump complete' <<<"$ending"; then
+        print_error "$backup_file is not a complete pg_dump SQL backup; nothing was changed"
     fi
 
     print_status "Restoring from local backup: $backup_file"
@@ -210,21 +209,17 @@ restore_local_backup() {
         local db_pass=$(echo "$db_url" | sed -n 's/.*:\/\/[^:]*:\([^@]*\)@.*/\1/p')
         local db_name=$(echo "$db_url" | sed -n 's/.*\/\([^?]*\).*/\1/p')
 
-        # Restore backup
-        if [[ "$backup_file" == *.gz ]]; then
-            gunzip -c "$backup_file" | PGPASSWORD="$db_pass" psql \
+        # psql carries on after errors and exits 0 unless told to stop; one transaction undoes a
+        # failed restore. pg_dump 17+ sets transaction_timeout, which older servers reject.
+        # LC_ALL=C: sed on macOS stops at bytes that aren't valid UTF-8
+        gunzip -cf "$backup_file" \
+            | LC_ALL=C sed '/^SET transaction_timeout = 0;$/d' \
+            | PGPASSWORD="$db_pass" psql \
+                -v ON_ERROR_STOP=1 --single-transaction \
                 -h localhost \
                 -p 15432 \
                 -U "$db_user" \
                 -d "$db_name"
-        else
-            PGPASSWORD="$db_pass" psql \
-                -h localhost \
-                -p 15432 \
-                -U "$db_user" \
-                -d "$db_name" \
-                < "$backup_file"
-        fi
 
         print_status "Database restored successfully"
     else
@@ -235,22 +230,13 @@ restore_local_backup() {
     kill $proxy_pid 2>/dev/null || true
 }
 
-# Restore from Fly.io snapshot
-restore_fly_backup() {
-    local backup_id="$1"
-
-    print_status "Restoring from Fly.io snapshot: $backup_id"
-    fly postgres backup restore "$backup_id" -a "$DB_APP_NAME"
-    print_status "Database restored successfully"
-}
-
 # Run migrations
 run_migrations() {
     print_status "Running database migrations..."
 
-    # Show pending migrations
-    print_status "Checking for pending migrations..."
-    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan | grep '\[ \]'" || true
+    # -C runs its command without a shell, so it can't contain pipes or redirects
+    print_status "Migration plan ([ ] is pending):"
+    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan"
 
     # Run migrations
     fly ssh console -a "$APP_NAME" -C "python manage.py migrate --noinput"
@@ -262,7 +248,7 @@ run_migrations() {
 create_superuser() {
     print_status "Creating Django superuser..."
 
-    fly ssh console -a "$APP_NAME" -C "python manage.py createsuperuser"
+    fly ssh console -a "$APP_NAME" --pty -C "python manage.py createsuperuser"
 }
 
 # Database shell
@@ -276,7 +262,7 @@ db_shell() {
 django_shell() {
     print_status "Opening Django shell..."
 
-    fly ssh console -a "$APP_NAME" -C "python manage.py shell"
+    fly ssh console -a "$APP_NAME" --pty -C "python manage.py shell"
 }
 
 # Reset database
@@ -308,29 +294,28 @@ reset_database() {
 check_status() {
     print_status "Checking database status..."
 
-    # Fly.io database status
-    fly postgres status -a "$DB_APP_NAME"
+    # Fly.io database status (a Postgres cluster is an app)
+    fly status -a "$DB_APP_NAME"
 
     echo ""
 
-    # Django database status
-    print_status "Django database check..."
-    fly ssh console -a "$APP_NAME" -C "python manage.py dbshell -c 'SELECT version();'"
-
-    # Check migrations
+    # Reads the migrations table, so it fails when the app can't reach the database
     print_status "Migration status..."
-    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan | tail -20"
+    fly ssh console -a "$APP_NAME" -C "python manage.py showmigrations --plan"
 }
 
 # Export data (Django fixtures)
 export_data() {
     ensure_backup_dir
 
-    local export_file="$BACKUP_DIR/${APP_NAME}_data_${TIMESTAMP}.json"
+    local export_file="$BACKUP_DIR/${APP_NAME}_data_$(date +%Y%m%d_%H%M%S).json"
 
     print_status "Exporting Django data to fixtures..."
 
-    fly ssh console -a "$APP_NAME" -C "python manage.py dumpdata --indent 2" > "$export_file"
+    # With several Machines, fly writes which one it picked to stdout, ahead of the JSON
+    fly ssh console -a "$APP_NAME" -C "python manage.py dumpdata --indent 2" \
+        | sed '1{/^No machine specified/d;}' \
+        > "$export_file" || { rm -f "$export_file"; print_error "Export failed"; }
 
     print_status "Data exported to: $export_file"
 }
@@ -346,11 +331,7 @@ import_data() {
 
     print_status "Importing Django data from fixtures..."
 
-    # Copy file to remote
-    cat "$fixture_file" | fly ssh console -a "$APP_NAME" -C "cat > /tmp/import.json"
-
-    # Load fixtures
-    fly ssh console -a "$APP_NAME" -C "python manage.py loaddata /tmp/import.json"
+    fly ssh console -a "$APP_NAME" -C "python manage.py loaddata --format=json -" < "$fixture_file"
 
     print_status "Data imported successfully"
 }

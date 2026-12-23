@@ -6,16 +6,16 @@ Deploy Django Keel projects globally with Fly.io's edge network.
 
 Fly.io runs your application close to users worldwide with:
 
-- **Global edge deployment** - Deploy to 30+ regions
+- **Global edge deployment** - Deploy to many [regions](https://docs.fly.io/reference/regions)
 - **Automatic HTTPS** - Free SSL certificates
-- **PostgreSQL included** - Managed Postgres clusters
-- **Redis included** - Managed Redis
-- **Free tier** - Generous free allowance
+- **PostgreSQL included** - An unmanaged cluster that [you maintain](#database)
+- **Redis available** - Managed by Upstash, billed by usage
+- **Usage-based billing** - A small monthly allowance on the [Free plan](#free-plan)
 - **Near-instant deploys** - Deploy in seconds
 
 ## Prerequisites
 
-- Fly.io account (free tier available)
+- Fly.io account with a payment card; the [Free plan](#free-plan) doesn't cover projects that use Redis
 - Fly CLI installed
 - `flyio` selected in `deployment_targets` during generation
 
@@ -37,9 +37,12 @@ brew install flyctl
 
 # Linux
 curl -L https://fly.io/install.sh | sh
+```
 
-# Windows
-powershell -Command "iwr https://fly.io/install.ps1 -useb | iex"
+On Windows, in PowerShell:
+
+```powershell
+iwr https://fly.io/install.ps1 -useb | iex
 ```
 
 ### Authenticate
@@ -50,26 +53,12 @@ fly auth login
 
 ## Quick Start
 
-### 1. Launch Application
-
-From your project directory:
-
-```bash
-fly launch
-```
-
-Django Keel already generated a `fly.toml`, so let `fly launch` reuse the existing configuration when prompted. Fly.io will:
-
-1. Prompt for app name and region
-2. Create PostgreSQL database (optional)
-3. Create Redis instance (optional)
-
-### 2. Configure fly.toml
+### 1. Check fly.toml
 
 The generated `fly.toml` looks like this (Django Keel builds from the project's `Dockerfile`):
 
 ```toml
-app = "your_project"
+app = "your-project"
 primary_region = "iad"  # Washington D.C. - change as needed
 
 [build]
@@ -80,6 +69,9 @@ primary_region = "iad"  # Washington D.C. - change as needed
 [env]
   DJANGO_SETTINGS_MODULE = "config.settings.prod"
   PORT = "8000"
+  # Fly-Client-IP is the client; the last X-Forwarded-For entry is an IP address assigned to the app
+  TRUSTED_CLIENT_IP_HEADER = "Fly-Client-IP"
+  TRUSTED_PROXY_COUNT = "2"
 
 [http_service]
   internal_port = 8000
@@ -99,7 +91,7 @@ primary_region = "iad"  # Washington D.C. - change as needed
   interval = "30s"
   method = "GET"
   timeout = "5s"
-  path = "/health/"
+  path = "/health/health/"
 
 [[vm]]
   size = "shared-cpu-1x"
@@ -110,17 +102,25 @@ primary_region = "iad"  # Washington D.C. - change as needed
   url_prefix = "/static/"
 ```
 
-### 3. Set Secrets
+App names are unique across Fly.io. If yours is taken, replace it in `fly.toml`, in the scripts in `deploy/flyio/` and, if you use it, in the GitHub Actions workflow. If you change `primary_region`, the script in the next step puts the database and Redis there too.
 
-The interactive `deploy/flyio/setup_env.sh` script can walk you through this. Manually:
+### 2. Deploy
+
+From your project directory:
 
 ```bash
-# Required
-fly secrets set DJANGO_SECRET_KEY=$(python -c 'from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())')
+bash deploy/flyio/deploy.sh
+```
 
-fly secrets set DEBUG=False
-fly secrets set DJANGO_ALLOWED_HOSTS=your-app.fly.dev
+The script creates the app, its [database](#database) and, if the project needs it, Redis. Then it sets the required secrets and deploys. You can run it again, because it keeps what already exists. Your app will be live at `https://your-project.fly.dev`.
 
+To do these steps by hand, follow "Manual Setup" in the generated `deploy/flyio/README.md`.
+
+### 3. Set Optional Secrets
+
+`bash deploy/flyio/setup_env.sh setup` asks for them, and `bash deploy/flyio/setup_env.sh apply` sends your answers to the app. Manually:
+
+```bash
 # If using AWS S3
 fly secrets set AWS_ACCESS_KEY_ID=your-key
 fly secrets set AWS_SECRET_ACCESS_KEY=your-secret
@@ -135,65 +135,19 @@ fly secrets set STRIPE_LIVE_SECRET_KEY=sk_live_...
 fly secrets set STRIPE_LIVE_MODE=True
 ```
 
-### 4. Deploy
+## Database
 
-```bash
-fly deploy
-```
+`deploy.sh` creates a [Fly Postgres](https://docs.fly.io/unmanaged-postgres) cluster with one machine and sets the app's `DATABASE_URL`. Fly Postgres is unmanaged and Fly.io no longer maintains it, so upgrades, backups and recovery are your job. `bash deploy/flyio/manage_db.sh backup` makes a backup.
 
-Your app will be live at `https://your-app.fly.dev`
-
-## Database Setup
-
-### Create PostgreSQL
-
-```bash
-fly postgres create
-```
-
-Options:
-- Name: `your-app-db`
-- Region: Same as your app
-- Configuration: Development (1GB RAM, 10GB disk)
-
-### Attach Database
-
-```bash
-fly postgres attach your-app-db
-```
-
-This sets the `DATABASE_URL` secret automatically.
-
-### Create Redis
-
-```bash
-fly redis create
-```
-
-Options:
-- Plan: Free (256MB)
-- Region: Same as your app
-
-### Attach Redis
-
-```bash
-fly redis attach your-redis
-```
-
-This sets the `REDIS_URL` secret automatically.
+Fly.io now offers [Managed Postgres](https://docs.fly.io/postgres) instead. To use it, create the app with `fly apps create` and a cluster with `fly mpg create`, then connect them with `fly mpg attach` before you run `deploy.sh`, which keeps a `DATABASE_URL` that is already set.
 
 ## Multi-Region Deployment
 
 Deploy to multiple regions for low latency worldwide:
 
 ```bash
-# Add regions
-fly regions add ams  # Amsterdam
-fly regions add gru  # São Paulo
-fly regions add syd  # Sydney
-
-# Scale to 2 machines per region
-fly scale count 2
+# Run 2 machines in each region: Amsterdam, São Paulo, Sydney
+fly scale count 2 --region ams,gru,syd
 ```
 
 Fly.io automatically routes users to the nearest region.
@@ -202,16 +156,16 @@ Fly.io automatically routes users to the nearest region.
 
 ### Celery Worker and Beat
 
-Add process groups to `fly.toml` so worker and beat machines run from the same image:
+With Celery enabled, the generated `fly.toml` already runs a worker process group from the same image (an empty `app` command runs the image's `CMD`). Celery reads its broker from `CELERY_BROKER_URL`, which `deploy/flyio/deploy.sh` sets to the Redis URL. For scheduled tasks, add a beat group:
 
 ```toml
 [processes]
-  app = "gunicorn config.wsgi:application --bind 0.0.0.0:8000"
+  app = ""
   worker = "celery -A config worker -l info"
-  beat = "celery -A config beat -l info"
+  beat = "celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler"
 ```
 
-Make sure `[http_service]` keeps `processes = ["app"]` so only web machines receive traffic, then:
+`[http_service]` keeps `processes = ["app"]` so only web machines receive traffic, then:
 
 ```bash
 fly deploy
@@ -223,10 +177,13 @@ fly scale count app=2 worker=1 beat=1
 If not using S3:
 
 ```bash
-# Create volume
-fly volumes create data --size 10  # 10GB
+# Create a 10GB volume
+fly volumes create data --size 10
+```
 
-# Update fly.toml
+Add it to `fly.toml`:
+
+```toml
 [[mounts]]
   source = "data"
   destination = "/data"
@@ -254,7 +211,7 @@ Add records to your DNS provider:
 ```
 A     @     66.241.124.123  # Fly.io IP (check dashboard)
 AAAA  @     2a09:8280:1::1  # IPv6
-CNAME www   your-app.fly.dev
+CNAME www   your-project.fly.dev
 ```
 
 Fly.io automatically provisions SSL certificates.
@@ -267,8 +224,8 @@ Fly.io automatically provisions SSL certificates.
 # Real-time logs
 fly logs
 
-# Last 100 lines
-fly logs --lines 100
+# Recent lines, without streaming
+fly logs --no-tail
 ```
 
 ### Metrics
@@ -279,12 +236,12 @@ fly dashboard
 
 # CLI metrics
 fly status
-fly vm status
+fly machine list
 ```
 
 ### Monitoring Dashboard
 
-Access at: `https://fly.io/apps/your-app/monitoring`
+Access at: `https://fly.io/apps/your-project/monitoring`
 
 - Request rate
 - Response time
@@ -299,15 +256,16 @@ Access at: `https://fly.io/apps/your-app/monitoring`
 # List available VM sizes
 fly platform vm-sizes
 
-# Scale to shared-cpu-2x (2 CPU, 4GB RAM)
+# Every deploy sets the size from the vm section of fly.toml, so change it there to keep it
+# Scale to shared-cpu-2x with 2 CPU and 512MB RAM. If you run Celery, add --process-group app
 fly scale vm shared-cpu-2x
 ```
 
 VM Sizes:
-- **shared-cpu-1x**: 1 CPU, 256MB RAM (free tier)
-- **shared-cpu-2x**: 2 CPU, 4GB RAM
-- **dedicated-cpu-1x**: 1 vCPU, 2GB RAM
-- **dedicated-cpu-2x**: 2 vCPU, 4GB RAM
+- **shared-cpu-1x**: 1 CPU, 256MB RAM
+- **shared-cpu-2x**: 2 CPU, 512MB RAM
+- **performance-1x**: 1 vCPU, 2GB RAM
+- **performance-2x**: 2 vCPU, 4GB RAM
 
 ### Horizontal Scaling
 
@@ -335,7 +293,7 @@ Machines stop when idle and start on incoming traffic. Raise `min_machines_runni
 
 ## Health Checks
 
-Fly.io uses your `/health/` endpoint (already configured in the generated `fly.toml`):
+The generated `fly.toml` points the HTTP check at `/health/health/`, which also queries the database. Fly.io stops routing to a machine while its check fails:
 
 ```toml
 [[http_service.checks]]
@@ -343,7 +301,7 @@ Fly.io uses your `/health/` endpoint (already configured in the generated `fly.t
   interval = "30s"
   method = "GET"
   timeout = "5s"
-  path = "/health/"
+  path = "/health/health/"
 ```
 
 Django Keel provides this endpoint by default.
@@ -364,14 +322,8 @@ Fly.io handles this automatically:
 **Error: "No Dockerfile found"**
 ```bash
 # Fly.io expects Dockerfile
-# Django Keel provides one
-ls Dockerfile  # Verify it exists
-```
-
-**Error: "requirements.txt not found"**
-```bash
-# For uv projects, create requirements.txt
-uv pip compile pyproject.toml -o requirements.txt
+# Django Keel provides one, so verify it exists
+ls Dockerfile
 ```
 
 ### Database Connection
@@ -382,19 +334,18 @@ uv pip compile pyproject.toml -o requirements.txt
 fly secrets list | grep DATABASE
 
 # Test connection
-fly ssh console
-python manage.py dbshell
+fly ssh console -C "python manage.py showmigrations --plan"
 ```
 
 ### Memory Issues
 
 **Error: "OOMKilled"**
 ```bash
-# Check memory usage
-fly vm status
+# Check the size and memory of each machine
+fly machine list
 
-# Scale up
-fly scale vm shared-cpu-2x  # 4GB RAM
+# Scale up to 512MB RAM
+fly scale vm shared-cpu-2x
 ```
 
 ### SSL Certificate Issues
@@ -411,12 +362,15 @@ fly certs create yourdomain.com
 
 ## Cost Optimization
 
-### Free Tier Limits
+### Free Plan
 
-- **3 shared-cpu-1x VMs** (256MB RAM each)
-- **3GB PostgreSQL storage**
-- **160GB outbound transfer**
-- **Free HTTPS certificates**
+New accounts start on the Free plan. With a payment card on file, it covers a small amount of usage each month. If you use more, your organization moves to the pay-as-you-go Developer plan and pays for the whole month. The Free plan also limits how many Machines you can run and how large they are, and the Postgres cluster counts as one or more of them.
+
+It doesn't include Upstash Redis. If your project uses Redis or Celery, upgrade to the Developer plan on the dashboard's **Billing** page before the first deploy.
+
+Without Redis, Postgres and the app's two Machines use up the Machine limit after the first deploy. Every later deploy runs the migrations in one more Machine, so Fly.io refuses it until you run `fly scale count 1` or upgrade.
+
+See the [Free plan limits](https://docs.fly.io/about/free-plan) and [pricing](https://docs.fly.io/about/pricing).
 
 ### Tips
 
@@ -435,7 +389,8 @@ fly certs create yourdomain.com
 - [ ] Set up database backups
 - [ ] Configure custom domain with SSL
 - [ ] Test Celery workers (if using)
-- [ ] Configure auto-scaling
+- [ ] Set the `EMAIL_*` secrets; without an SMTP server, sign-up and team invitations fail (see "Deployment" in the generated `README.md`)
+- [ ] Set the number of machines with `fly scale count`, and `min_machines_running` in `fly.toml`
 - [ ] Set up monitoring alerts
 - [ ] Enable database replication for critical apps
 
@@ -443,18 +398,18 @@ fly certs create yourdomain.com
 
 | Feature | Fly.io | Render | Heroku |
 |---------|--------|--------|--------|
-| **Regions** | 30+ | 7 | 2 (US/EU) |
-| **Free Tier** | 3 VMs, 3GB DB | 750 hrs/month | No free tier |
+| **Regions** | [Many](https://docs.fly.io/reference/regions) | [A few](https://render.com/docs/regions) | [US and EU, more with Private Spaces](https://devcenter.heroku.com/articles/regions) |
+| **Free Tier** | [Limited](https://docs.fly.io/about/free-plan) | [Limited](https://render.com/docs/free) | No free tier |
 | **Auto-scaling** | ✅ Yes | ✅ Yes | ✅ Yes |
 | **SSL** | ✅ Free | ✅ Free | ✅ Free |
-| **Pricing** | $1.94+/month | $7+/month | $5-$25+/month |
+| **Pricing** | [By usage](https://docs.fly.io/about/pricing) | [Per service](https://render.com/pricing) | [Per dyno and add-on](https://www.heroku.com/pricing/) |
 
 ## Best Practices
 
 1. **Deploy to multiple regions** - Low latency worldwide
 2. **Use volumes** for persistent data (if not using S3)
 3. **Monitor health checks** - Ensure endpoints respond
-4. **Enable auto-scaling** - Handle traffic spikes
+4. **Run enough machines** - Fly.io starts stopped machines on traffic, up to the number set with `fly scale count`
 5. **Regular backups** - Snapshot PostgreSQL regularly
 6. **Use Fly CLI** - Faster than web dashboard
 7. **Keep fly.toml** in version control

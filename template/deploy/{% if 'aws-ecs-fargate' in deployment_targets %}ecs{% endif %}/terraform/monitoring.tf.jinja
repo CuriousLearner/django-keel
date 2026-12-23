@@ -158,7 +158,7 @@ resource "aws_cloudwatch_metric_alarm" "rds_cpu_high" {
   treat_missing_data  = "notBreaching"
 
   dimensions = {
-    DBInstanceIdentifier = aws_db_instance.postgres[0].id
+    DBInstanceIdentifier = aws_db_instance.postgres[0].identifier
   }
 
   alarm_actions = var.alarm_email != "" ? [aws_sns_topic.alarms[0].arn] : []
@@ -182,7 +182,7 @@ resource "aws_cloudwatch_metric_alarm" "rds_free_storage_low" {
   treat_missing_data  = "notBreaching"
 
   dimensions = {
-    DBInstanceIdentifier = aws_db_instance.postgres[0].id
+    DBInstanceIdentifier = aws_db_instance.postgres[0].identifier
   }
 
   alarm_actions = var.alarm_email != "" ? [aws_sns_topic.alarms[0].arn] : []
@@ -206,7 +206,7 @@ resource "aws_cloudwatch_metric_alarm" "rds_connection_count_high" {
   treat_missing_data  = "notBreaching"
 
   dimensions = {
-    DBInstanceIdentifier = aws_db_instance.postgres[0].id
+    DBInstanceIdentifier = aws_db_instance.postgres[0].identifier
   }
 
   alarm_actions = var.alarm_email != "" ? [aws_sns_topic.alarms[0].arn] : []
@@ -214,7 +214,7 @@ resource "aws_cloudwatch_metric_alarm" "rds_connection_count_high" {
   tags = local.common_tags
 }
 
-{% if cache == 'redis' -%}
+{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
 # Redis CPU Utilization Alarm
 resource "aws_cloudwatch_metric_alarm" "redis_cpu_high" {
   count = var.enable_monitoring && var.enable_redis ? 1 : 0
@@ -264,7 +264,12 @@ resource "aws_cloudwatch_metric_alarm" "redis_memory_high" {
 }
 {% endif %}
 
-# CloudWatch Dashboard
+# CloudWatch Dashboard. Metrics only have data under their dimensions ("." repeats the row above);
+# CloudWatch reports Aurora per cluster and RDS per instance.
+locals {
+  database_dimension = var.use_aurora_serverless ? ["DBClusterIdentifier", aws_rds_cluster.aurora[0].cluster_identifier] : ["DBInstanceIdentifier", aws_db_instance.postgres[0].identifier]
+}
+
 resource "aws_cloudwatch_dashboard" "main" {
   count = var.enable_monitoring ? 1 : 0
 
@@ -276,8 +281,8 @@ resource "aws_cloudwatch_dashboard" "main" {
         type = "metric"
         properties = {
           metrics = [
-            ["AWS/ECS", "CPUUtilization", { stat = "Average", period = 300, label = "CPU" }],
-            [".", "MemoryUtilization", { stat = "Average", period = 300, label = "Memory" }]
+            ["AWS/ECS", "CPUUtilization", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.app.name, { stat = "Average", period = 300, label = "CPU" }],
+            [".", "MemoryUtilization", ".", ".", ".", ".", { stat = "Average", period = 300, label = "Memory" }]
           ]
           view    = "timeSeries"
           stacked = false
@@ -290,9 +295,9 @@ resource "aws_cloudwatch_dashboard" "main" {
         type = "metric"
         properties = {
           metrics = [
-            ["AWS/ApplicationELB", "RequestCount", { stat = "Sum", period = 300, label = "Requests" }],
-            [".", "HTTPCode_Target_5XX_Count", { stat = "Sum", period = 300, label = "5XX Errors" }],
-            [".", "TargetResponseTime", { stat = "Average", period = 300, label = "Response Time" }]
+            ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", aws_lb.main.arn_suffix, { stat = "Sum", period = 300, label = "Requests" }],
+            [".", "HTTPCode_Target_5XX_Count", ".", ".", { stat = "Sum", period = 300, label = "5XX Errors" }],
+            [".", "TargetResponseTime", ".", ".", { stat = "Average", period = 300, label = "Response Time" }]
           ]
           view    = "timeSeries"
           stacked = false
@@ -305,8 +310,8 @@ resource "aws_cloudwatch_dashboard" "main" {
         type = "metric"
         properties = {
           metrics = [
-            ["AWS/RDS", "CPUUtilization", { stat = "Average", period = 300, label = "CPU" }],
-            [".", "DatabaseConnections", { stat = "Average", period = 300, label = "Connections" }]
+            concat(["AWS/RDS", "CPUUtilization"], local.database_dimension, [{ stat = "Average", period = 300, label = "CPU" }]),
+            [".", "DatabaseConnections", ".", ".", { stat = "Average", period = 300, label = "Connections" }]
           ]
           view    = "timeSeries"
           stacked = false

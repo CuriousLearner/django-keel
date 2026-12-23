@@ -61,12 +61,7 @@ def test_create_user_without_email_raises_error():
 @pytest.mark.django_db
 def test_user_can_login(client, user):
     """Test that a user can log in."""
-    response = client.post("/admin/login/", {
-        "username": user.email,
-        "password": "testpass123"
-    })
-    # Check if login attempt was made (might redirect)
-    assert response.status_code in [200, 302]
+    assert client.login(username=user.email, password="testpass123")
 
 
 @pytest.mark.django_db
@@ -104,6 +99,43 @@ def test_user_email_verification_status(user):
         user=user,
         verified=True
     ).exists()
+
+
+@pytest.mark.django_db
+def test_login_lands_on_the_home_page(client, verified_user):
+    """Django's default target, /accounts/profile/, does not exist in this project."""
+    response = client.post(
+        "/accounts/login/", {"login": verified_user.email, "password": "testpass123"}
+    )
+
+    assert response.url == "/"
+    assert client.get(response.url).status_code == 200
+{% endif -%}
+{% if auth_backend == 'both' and api_style != 'none' %}
+
+
+@pytest.mark.django_db
+def test_jwt_requires_verified_email(client):
+    """The token endpoint refuses a new signup until its email address is verified."""
+    from allauth.account.models import EmailAddress
+
+    credentials = {"email": "new@example.com", "password": "s3cure-Passw0rd"}
+    client.post(
+        "/accounts/signup/",
+        {
+            "email": credentials["email"],
+            "password1": credentials["password"],
+            "password2": credentials["password"],
+        },
+    )
+
+    response = client.post("/api/auth/token/", credentials, content_type="application/json")
+    assert response.status_code == 401
+
+    EmailAddress.objects.filter(email=credentials["email"]).update(verified=True)
+    response = client.post("/api/auth/token/", credentials, content_type="application/json")
+    assert response.status_code == 200
+    assert "access" in response.json()
 {% endif -%}
 
 

@@ -1,16 +1,15 @@
-# Default values for {{ project_slug }}
+# Default values for {{ project_slug_dns }}
 
 replicaCount: 2
 
-# Environment injection for all pods (web, celery worker/beat). Both refs must
-# exist in the namespace before install; the kustomize base ships matching
-# ConfigMap/Secret manifests, or create them from your .env file.
+# Environment injection for all pods (web, celery worker/beat, migrate hook). The
+# chart creates neither; create both before install with the commands in the README.
 envFrom:
-  configMapName: {{ project_slug | replace("_", "-") }}-config
-  secretName: {{ project_slug | replace("_", "-") }}-secrets
+  configMapName: {{ project_slug_dns }}-config
+  secretName: {{ project_slug_dns }}-secrets
 
 image:
-  repository: {{ project_slug }}
+  repository: {{ project_slug_dns }}
   pullPolicy: IfNotPresent
   tag: "latest"
 
@@ -25,14 +24,14 @@ ingress:
   annotations:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
   hosts:
-    - host: {{ project_slug }}.example.com
+    - host: {{ project_slug_dns }}.example.com
       paths:
         - path: /
           pathType: Prefix
   tls:
-    - secretName: {{ project_slug }}-tls
+    - secretName: {{ project_slug_dns }}-tls
       hosts:
-        - {{ project_slug }}.example.com
+        - {{ project_slug_dns }}.example.com
 
 resources:
   limits:
@@ -41,19 +40,6 @@ resources:
   requests:
     cpu: 250m
     memory: 256Mi
-
-postgresql:
-  enabled: true
-  auth:
-    database: {{ project_slug }}_db
-    username: {{ project_slug }}_user
-    password: changeme
-
-{% if cache == 'redis' or background_tasks in ['celery', 'both'] -%}
-redis:
-  enabled: true
-  architecture: standalone
-{% endif %}
 
 {% if background_tasks in ['celery', 'both'] -%}
 celery:

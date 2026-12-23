@@ -299,39 +299,5 @@ class TestFeatureFlagIntegration:
         )
 
         # Test access
-        from apps.core.feature_flags import is_feature_enabled
-
-        assert is_feature_enabled("beta_features", user=beta_user)
-        assert not is_feature_enabled("beta_features", user=regular_user)
-
-
-@pytest.mark.django_db
-@pytest.mark.integration
-class TestImpersonationIntegration:
-    """Test impersonation integration."""
-
-    def test_impersonation_with_feature_flags(self, client, staff_user):
-        """Test that impersonation works with feature flags."""
-        from waffle.models import Flag
-
-        # Create a staff-only flag
-        Flag.objects.create(
-            name="admin_panel",
-            staff=True,
-            everyone=False
-        )
-
-        regular_user = User.objects.create_user(
-            email="regular@example.com",
-            password="testpass123"
-        )
-
-        # Staff user can access
-        client.force_login(staff_user)
-        session = client.session
-        session["impersonate_id"] = regular_user.id
-        session.save()
-
-        # After impersonating, staff user becomes regular user
-        # But middleware should preserve permissions
-        # This tests that the real_user is used for staff checks
+        assert flag.is_active_for_user(beta_user)
+        assert not flag.is_active_for_user(regular_user)

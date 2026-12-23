@@ -4,7 +4,7 @@ Django Keel adapts to your needs with **smart defaults** based on your project t
 
 ## Overview
 
-When you run `copier copy gh:CuriousLearner/django-keel`, the first question is:
+When you run `copier copy --trust gh:CuriousLearner/django-keel your-project-name`, Copier asks for the project type after your project's name and author details:
 
 ```
 What type of project are you building?
@@ -106,7 +106,7 @@ deployment_targets: render     # Easy PaaS hosting
 - ✅ **CORS** - Cross-origin requests configured
 - ✅ **Rate Limiting** - API throttling
 - ✅ **Celery** - Background task processing
-- ✅ **Health Checks** - `/health/` and `/ready/` endpoints
+- ✅ **Health Checks** - `/health/alive/` and `/health/health/` endpoints
 
 ### Use Cases
 
@@ -122,7 +122,6 @@ deployment_targets: render     # Easy PaaS hosting
 project_type: api
 auth_backend: jwt
 use_channels: true          # WebSockets for real-time chat
-use_2fa: true               # TOTP for sensitive operations
 observability_level: standard
 deployment_targets: render
 ```
@@ -132,7 +131,6 @@ deployment_targets: render
 ```yaml
 project_type: api
 api_style: graphql-strawberry  # Override to use GraphQL
-auth_backend: jwt
 background_tasks: celery
 deployment_targets: flyio
 ```

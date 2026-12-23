@@ -57,6 +57,7 @@ THIRD_PARTY_APPS = [
 {% if api_style in ['drf', 'both'] -%}
     "rest_framework",
     "drf_spectacular",
+    "drf_spectacular_sidecar",
     "django_filters",
     "corsheaders",
 {% endif -%}
@@ -72,9 +73,7 @@ THIRD_PARTY_APPS = [
     "rest_framework_simplejwt.token_blacklist",
 {% endif -%}
 {% if use_2fa -%}
-    "django_otp",
-    "django_otp.plugins.otp_totp",
-    "django_otp.plugins.otp_static",
+    "allauth.mfa",
 {% endif -%}
 {% if background_tasks in ['celery', 'both'] -%}
     "django_celery_beat",
@@ -119,8 +118,14 @@ LOCAL_APPS = [
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
+# Probes use plain HTTP, so the health URLs skip SECURE_SSL_REDIRECT (on in prod)
+SECURE_REDIRECT_EXEMPT = [r"^health/"]
+
 MIDDLEWARE = [
+    # Probes send the instance IP or localhost as Host; django-alive's URLs skip ALLOWED_HOSTS
+    "django_alive.middleware.healthcheck_bypass_host_check",
 {% if observability_level == 'full' -%}
+    "apps.core.metrics.MetricsMiddleware",
     "django_prometheus.middleware.PrometheusBeforeMiddleware",
 {% endif -%}
     "django.middleware.security.SecurityMiddleware",
@@ -138,9 +143,6 @@ MIDDLEWARE = [
 {% if auth_backend in ['allauth', 'both'] -%}
     "allauth.account.middleware.AccountMiddleware",
 {% endif -%}
-{% if use_2fa -%}
-    "django_otp.middleware.OTPMiddleware",
-{% endif -%}
     "apps.users.impersonation.ImpersonationMiddleware",
     "waffle.middleware.WaffleMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -153,6 +155,11 @@ MIDDLEWARE = [
 {% endif -%}
 ]
 
+{% if observability_level == 'full' -%}
+# Bearer token Prometheus must send to read /metrics; while empty, nobody can
+METRICS_TOKEN = env("METRICS_TOKEN", default="")
+
+{% endif -%}
 ROOT_URLCONF = "config.urls"
 
 TEMPLATES = [
@@ -170,7 +177,6 @@ TEMPLATES = [
                 "django.template.context_processors.i18n",
 {% endif -%}
                 "apps.users.impersonation.impersonation_context",
-                "apps.core.feature_flags.get_feature_flags_for_template",
             ],
         },
     },
@@ -205,7 +211,10 @@ DATABASES = {
     "default": env.db("DATABASE_URL"),
 }
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
-DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=60)
+{% if use_channels -%}
+# ASGI runs each request in a new thread, so persistent connections would pile up unused
+{% endif -%}
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default={{ 0 if use_channels else 60 }})
 
 # Custom user model
 AUTH_USER_MODEL = "users.User"
@@ -296,10 +305,12 @@ AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", default="")
 AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", default="")
 AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME", default="")
 AWS_S3_REGION_NAME = env("AWS_S3_REGION_NAME", default="us-east-1")
-AWS_S3_CUSTOM_DOMAIN = f"{AWS_STORAGE_BUCKET_NAME}.s3.amazonaws.com"
 AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
-AWS_DEFAULT_ACL = "public-read"
-AWS_QUERYSTRING_AUTH = False
+# Uploads stay private behind presigned URLs. boto3 still presigns with SigV2 in
+# older regions, which S3 rejects for buckets created since June 2020.
+AWS_S3_SIGNATURE_VERSION = "s3v4"
+# A second upload with a taken name gets a new name instead of replacing the file
+AWS_S3_FILE_OVERWRITE = False
 
 # Use S3 for media files
 STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
@@ -307,8 +318,8 @@ STORAGES["default"]["BACKEND"] = "storages.backends.s3boto3.S3Boto3Storage"
 # Google Cloud Storage
 GS_BUCKET_NAME = env("GS_BUCKET_NAME", default="")
 GS_PROJECT_ID = env("GS_PROJECT_ID", default="")
-GS_DEFAULT_ACL = "publicRead"
-GS_AUTO_CREATE_BUCKET = True
+# A second upload with a taken name gets a new name instead of replacing the file
+GS_FILE_OVERWRITE = False
 
 STORAGES["default"]["BACKEND"] = "storages.backends.gcloud.GoogleCloudStorage"
 {% elif media_storage == 'azure-storage' -%}
@@ -316,6 +327,8 @@ STORAGES["default"]["BACKEND"] = "storages.backends.gcloud.GoogleCloudStorage"
 AZURE_ACCOUNT_NAME = env("AZURE_ACCOUNT_NAME", default="")
 AZURE_ACCOUNT_KEY = env("AZURE_ACCOUNT_KEY", default="")
 AZURE_CONTAINER = env("AZURE_CONTAINER", default="media")
+# Signed (SAS) URLs, so the container can stay private
+AZURE_URL_EXPIRATION_SECS = 3600
 
 STORAGES["default"]["BACKEND"] = "storages.backends.azure_storage.AzureStorage"
 {% endif %}
@@ -330,6 +343,11 @@ ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"
 ACCOUNT_USER_MODEL_USERNAME_FIELD = None
+# Confirming the address in the browser that signed up, within 15 minutes, also signs in there,
+# so the page that asked for an account, such as a team invitation, is not lost
+ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
+# Django's default, /accounts/profile/, has no page here
+LOGIN_REDIRECT_URL = "/"
 {% endif %}
 
 {% if api_style in ['drf', 'both'] -%}
@@ -346,7 +364,7 @@ REST_FRAMEWORK: dict[str, Any] = {
 {% endif -%}
     ],
     "DEFAULT_PERMISSION_CLASSES": [
-        "rest_framework.permissions.IsAuthenticatedOrReadOnly",
+        "rest_framework.permissions.IsAuthenticated",
     ],
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
@@ -376,6 +394,9 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": "/api/",
+    # Serve Swagger UI from static files, not a CDN
+    "SWAGGER_UI_DIST": "SIDECAR",
+    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
 }
 
 # CORS
@@ -384,6 +405,14 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:3000", "http://127.0.0.1:3000"],
 )
 CORS_ALLOW_CREDENTIALS = True
+{% elif auth_backend in ['jwt', 'both'] and api_style != 'none' -%}
+# Django REST Framework: only the Simple JWT token views use it
+from typing import Any
+
+REST_FRAMEWORK: dict[str, Any] = {
+    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {"anon": "100/hour"},
+}
 {% endif %}
 
 {% if auth_backend in ['jwt', 'both'] and api_style != 'none' -%}
@@ -397,17 +426,15 @@ SIMPLE_JWT = {
     "BLACKLIST_AFTER_ROTATION": True,
     "ALGORITHM": "HS256",
     "SIGNING_KEY": SECRET_KEY,
+{% if auth_backend == 'both' -%}
+    "USER_AUTHENTICATION_RULE": "apps.api.auth.user_authentication_rule",
+{% endif -%}
 }
 {% endif %}
 
 {% if background_tasks in ['celery', 'both'] -%}
 # Celery
-{% if cache == 'redis' -%}
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/1")
-{% else -%}
-# No Redis in this project: the broker must be provided explicitly.
-CELERY_BROKER_URL = env("CELERY_BROKER_URL")
-{% endif -%}
 CELERY_RESULT_BACKEND = "django-db"
 CELERY_CACHE_BACKEND = "django-cache"
 CELERY_TASK_TRACK_STARTED = True
@@ -416,6 +443,8 @@ CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+# Celery's default setup strips the celery logger's LOGGING handler, silencing its lines
+CELERY_WORKER_HIJACK_ROOT_LOGGER = False
 {% endif %}
 
 {% if background_tasks in ['temporal', 'both'] -%}
@@ -508,7 +537,9 @@ STRIPE_WEBHOOK_SECRET = env("STRIPE_WEBHOOK_SECRET", default="")
 # dj-stripe advanced integration
 STRIPE_PUBLISHABLE_KEY = STRIPE_LIVE_PUBLIC_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_PUBLIC_KEY
 STRIPE_SECRET_KEY = STRIPE_LIVE_SECRET_KEY if STRIPE_LIVE_MODE else STRIPE_TEST_SECRET_KEY
-DJSTRIPE_WEBHOOK_SECRET = env("DJSTRIPE_WEBHOOK_SECRET", default="")
+if STRIPE_SECRET_KEY:
+    # Billing only counts the data of this mode, and either variable can hold a live or a test key.
+    STRIPE_LIVE_MODE = "_live_" in STRIPE_SECRET_KEY
 DJSTRIPE_FOREIGN_KEY_TO_FIELD = "id"
 DJSTRIPE_USE_NATIVE_JSONFIELD = True
 {% endif -%}

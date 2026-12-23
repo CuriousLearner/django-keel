@@ -11,7 +11,7 @@ Welcome to the {{ project_name }} documentation!
 ### Core
 - **Django {{ django_version }}** with Python {{ python_version }}
 - **Package Management**: {{ dependency_manager }}
-- **Database**: {{ database }} with connection pooling
+- **Database**: {{ database }}{% if not use_channels %} with connection pooling{% endif %}
 {% if cache == 'redis' -%}
 - **Caching**: Redis for high performance
 {% endif -%}
@@ -54,7 +54,7 @@ Welcome to the {{ project_name }} documentation!
 {% endif -%}
 {% endif -%}
 - **Feature Flags**: django-waffle for A/B testing and gradual rollouts
-- **User Impersonation**: Staff can impersonate users for support/debugging
+- **User Impersonation**: Superusers can impersonate users for support/debugging
 
 ### Observability & Monitoring
 {% if observability_level != 'minimal' -%}
@@ -66,9 +66,9 @@ Welcome to the {{ project_name }} documentation!
 - **APM**: Application Performance Monitoring
 {% endif -%}
 {% endif -%}
-- **Health Checks**: `/health/` endpoint with database connectivity checks
+- **Health Checks**: `/health/alive/` and `/health/health/` (database connectivity check)
 {% if media_storage == 'aws-s3' -%}
-- **File Storage**: AWS S3 for media and static files
+- **File Storage**: Private AWS S3 bucket for media uploads, linked through presigned URLs
 {% endif -%}
 
 ### Security
@@ -98,7 +98,7 @@ Welcome to the {{ project_name }} documentation!
 - **Render**: Zero-config PaaS deployment with render.yaml
 {% endif -%}
 {% if 'flyio' in deployment_targets -%}
-- **Fly.io**: Global edge deployment across 30+ regions
+- **Fly.io**: Global edge deployment across many regions
 {% endif -%}
 {% if 'aws-ecs-fargate' in deployment_targets -%}
 - **AWS ECS Fargate**: Serverless containers with Terraform IaC
@@ -148,7 +148,7 @@ After starting the development server:
 - **Application**: http://localhost:8000
 - **Admin Panel**: http://localhost:8000/admin/
 {% if api_style in ['drf', 'both'] -%}
-- **API Documentation**: http://localhost:8000/api/schema/swagger/
+- **API Documentation**: http://localhost:8000/api/docs/
 {% endif -%}
 {% if api_style in ['graphql-strawberry', 'both'] -%}
 - **GraphQL (GraphiQL)**: http://localhost:8000/api/graphql/

@@ -1,16 +1,15 @@
-"""Initialize default feature flags, switches, and samples."""
+"""Initialize default feature flags and switches."""
 from django.core.management.base import BaseCommand
 from apps.core.feature_flags import (
     create_default_flags,
     create_default_switches,
-    create_default_samples,
 )
 
 
 class Command(BaseCommand):
     """Initialize feature flags."""
 
-    help = "Initialize default feature flags, switches, and samples"
+    help = "Initialize default feature flags and switches"
 
     def handle(self, *args, **options):
         """Run the command."""
@@ -21,9 +20,6 @@ class Command(BaseCommand):
 
         create_default_switches()
         self.stdout.write(self.style.SUCCESS("✓ Created default switches"))
-
-        create_default_samples()
-        self.stdout.write(self.style.SUCCESS("✓ Created default samples"))
 
         self.stdout.write(
             self.style.SUCCESS("\nFeature flags initialized successfully!")

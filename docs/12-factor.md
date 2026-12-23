@@ -81,13 +81,12 @@ DATABASE_URL=postgres://prod.db.com/mydb      # Remote
 ### Build Stage
 - Creates deployment artifact
 - Installs dependencies
-- Compiles assets
+- Compiles assets and collects static files
 - Creates Docker image
 
 ### Release Stage
 - Combines build with config
 - Runs database migrations
-- Collects static files
 - Executed via `release.sh`
 
 ### Run Stage
@@ -102,7 +101,7 @@ docker build -t myapp:v123 .
 
 **Release command:**
 ```bash
-./release.sh  # Migrations, collectstatic
+./release.sh  # Migrations
 ```
 
 **Run command:**
@@ -185,27 +184,12 @@ docker-compose up --scale worker=10
 ### Fast Startup
 - Minimal initialization time
 - Lazy loading where possible
-- Connection pooling with timeouts
+- Persistent database connections under Gunicorn (`CONN_MAX_AGE`); Channels projects close them after each request
 
 ### Graceful Shutdown
-- SIGTERM handler registered
-- Closes database connections
-- Finishes current requests
+- The app server handles SIGTERM: Gunicorn stops accepting connections and lets each worker finish its current request (up to `--graceful-timeout`) before exiting
 - No orphaned transactions
 - Celery workers finish current tasks
-
-**Signal handler:**
-```python
-def graceful_shutdown(signum, frame):
-    logger.info("Shutting down gracefully...")
-    # Close connections
-    for conn in connections.all():
-        conn.close()
-    sys.exit(0)
-
-
-signal.signal(signal.SIGTERM, graceful_shutdown)
-```
 
 ### Crash Resilience
 - Process supervisor restarts crashed processes
